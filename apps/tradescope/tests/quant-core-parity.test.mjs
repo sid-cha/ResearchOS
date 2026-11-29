@@ -39,10 +39,11 @@ test('QuantCore C++ CLI output matches JS reference predictive baseline on ident
  const bars=buildSampleBars(240);
  const jsRef=evaluatePredictiveBaseline(bars,{symbol:'NVDA',interval:'5Min'});
  const nativeRes=await evaluateWithQuantCore(bars,{symbol:'NVDA',interval:'5Min'});
- if(nativeRes.engine!=='quant-core-cpp'){
+ if(nativeRes.engine!=='quant-core-cpp'&&process.env.REQUIRE_QUANT_CORE!=='1'){
   t.skip('quant_core_cli binary not built in this environment');
   return;
  }
+ assert.equal(nativeRes.engine,'quant-core-cpp','The native QuantCore CLI must run in the parity job');
  assert.equal(nativeRes.result.latestPattern,jsRef.latestPattern);
  assert.equal(nativeRes.result.horizons.length,jsRef.horizons.length);
  for(let i=0;i<jsRef.horizons.length;i++){

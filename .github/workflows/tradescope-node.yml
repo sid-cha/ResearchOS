@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'apps/tradescope/**'
+      - 'engines/quant-core/**'
       - '.github/workflows/tradescope-node.yml'
   push:
     branches:
@@ -27,3 +28,20 @@ jobs:
       - name: Verify static public-asset allowlist
         working-directory: apps/tradescope
         run: npm run build:static
+  quant-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and test native QuantCore
+        run: |
+          cmake -S engines/quant-core -B engines/quant-core/build -DCMAKE_BUILD_TYPE=Debug
+          cmake --build engines/quant-core/build --parallel 2
+          ctest --test-dir engines/quant-core/build --output-on-failure
+      - name: Require native and JavaScript parity
+        env:
+          REQUIRE_QUANT_CORE: '1'
+        run: node --test apps/tradescope/tests/quant-core-parity.test.mjs
