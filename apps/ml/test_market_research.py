@@ -14,6 +14,12 @@ class MarketResearchTests(TestCase):
             "2025-11-26T21:00:00.000Z", "2025-11-28T18:00:00.000Z",
         ])
 
+    def test_single_session_and_closed_day_ranges(self):
+        single = exchange_sessions("XNYS", "2025-11-28", "2025-11-28")
+        self.assertEqual(len(single["sessions"]), 1)
+        closed = exchange_sessions("XNYS", "2025-11-27", "2025-11-27")
+        self.assertEqual(closed["sessions"], [])
+
     def test_trade_uses_prior_available_quote_and_late_quote_cannot_change_decision(self):
         base = "2025-11-28T14:"
         with TemporaryDirectory() as directory:

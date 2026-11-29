@@ -31,7 +31,11 @@ def exchange_sessions(exchange, first, last):
     start, end = date.fromisoformat(first), date.fromisoformat(last)
     if end < start or (end - start).days > 1827:
         raise ValueError("Use a calendar range of at most five years")
-    schedule = calendars.get_calendar(exchange, start=first, end=last).schedule
+    requested_first, requested_last = start.isoformat(), end.isoformat()
+    # The calendar library requires a nonzero construction range even for one requested day.
+    schedule = calendars.get_calendar(
+        exchange, start=(start - timedelta(days=7)).isoformat(), end=(end + timedelta(days=7)).isoformat()
+    ).schedule.loc[requested_first:requested_last]
     sessions = []
     for row in schedule.itertuples(index=False):
         if pd.isna(row.break_start):
