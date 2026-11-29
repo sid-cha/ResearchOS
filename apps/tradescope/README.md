@@ -438,3 +438,27 @@ acceptance notes: [v0.13 monitor chart documentation](docs/V013_MONITOR_DAILY_CA
 Draft PR #14 remains unmerged; real-provider and interactive-browser review
 are outstanding, despite passing CI. The source ZIP is a review build, not a
 packaged release.
+
+### Local intraday replay
+
+Convert a local raw OHLCV export into a checksummed research snapshot, then replay
+it with an optional UTC cutoff and one-way execution cost in basis points:
+
+```sh
+node scripts/intraday-replay.mjs snapshot bars.json snapshot.json
+node scripts/intraday-replay.mjs replay snapshot.json 2026-11-12T21:00:00Z 5
+```
+
+The input is a JSON object with `schemaVersion: 1`, `symbol`, `interval`
+(`1Min` or `5Min`), `source`, `feed`, `adjustment: "raw"`, `capturedAt`,
+`calendar: {source, sessions}`, and `bars`. Each session supplies UTC
+`open` and `close` timestamps. Each bar supplies a UTC start `time` and
+numeric `open`, `high`, `low`, `close`, and `volume`. Include the actual
+exchange session windows for the export, including any shortened sessions.
+The snapshot command creates a new file and prints its SHA-256.
+
+Replay compares one-bar price persistence with taking every eligible long
+opportunity. Both use the next bar's open and that bar's close, report results
+before and after the assumed costs, and reset at session boundaries and data
+gaps. The cutoff limits completed bar times. Historical data revisions and
+executable liquidity require separate validation.
