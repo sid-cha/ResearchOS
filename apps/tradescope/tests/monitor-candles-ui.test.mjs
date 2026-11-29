@@ -88,5 +88,5 @@ test('Monitor renders backend predictiveResearch summary with Wilson CI, baselin
  assert.match(html,/Predictive Intelligence · predictive-baseline-v1/);
  assert.match(html,/Baseline Up/);
  assert.match(html,/52\.0% \(33–70%\)/);
- assert.match(html,/Walk-forward split: withheld/);
+ assert.match(html,/Walk-forward evaluation withheld/);
 });

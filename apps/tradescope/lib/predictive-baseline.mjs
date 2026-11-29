@@ -97,6 +97,89 @@ function collectHorizonReturns(bars,stepMs,horizon,targetPattern,startIndex=1,en
  return {matched,unconditional};
 }
 
+// The label is known only when the last bar of its forward window closes.
+function outcomeClass(change,bandRatio){
+ return change>bandRatio?0:change<-bandRatio?1:2;
+}
+
+function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
+ const embargoBars=maxHorizons+1;
+ const end=bars.length-1;
+ const midpoint=Math.floor(end/2);
+ const folds=Array.from({length:3},(_,i)=>{
+  const boundary=midpoint+Math.floor((end-midpoint)*i/3);
+  return {boundary,start:boundary+embargoBars,end:midpoint+Math.floor((end-midpoint)*(i+1)/3)};
+ }).filter(fold=>fold.boundary>1&&fold.start<fold.end);
+ const horizons=[];
+ for(let horizon=1;horizon<=maxHorizons;horizon++){
+  const observations=[];
+  let contiguous=0;
+  for(let j=1;j<end;j++){
+   contiguous=isContiguousBar(bars[j-1],bars[j],stepMs)?contiguous+1:0;
+   if(contiguous<=horizon)continue;
+   const index=j-horizon;
+   observations.push({
+    index,labelEnd:j,
+    pattern:classifyCandlePattern(bars,index,stepMs),
+    outcome:outcomeClass(bars[j].close/bars[index].close-1,bandRatio),
+    persistence:outcomeClass(bars[index].close/bars[index-1].close-1,bandRatio)
+   });
+  }
+
+  let eligibleN=0,scoredN=0;
+  const loss={pattern:0,unconditional:0,persistence:0};
+  const foldResults=[];
+  for(const fold of folds){
+   const unconditional=[0,0,0],byPattern=new Map();
+   let trainN=0,nextIndex=1;
+   for(const row of observations){
+    if(row.labelEnd>=fold.boundary)break;
+    if(row.index<nextIndex)continue;
+    const counts=byPattern.get(row.pattern)||[0,0,0];
+    counts[row.outcome]++;
+    byPattern.set(row.pattern,counts);
+    unconditional[row.outcome]++;
+    trainN++;
+    nextIndex=row.labelEnd+2;
+   }
+
+   let foldEligibleN=0,foldScoredN=0;
+   nextIndex=fold.start;
+   for(const row of observations){
+    if(row.labelEnd>=fold.end)break;
+    if(row.index<nextIndex)continue;
+    nextIndex=row.labelEnd+2;
+    foldEligibleN++;
+    const counts=byPattern.get(row.pattern);
+    const patternN=counts?.reduce((sum,count)=>sum+count,0)??0;
+    if(patternN<minSamples)continue;
+    foldScoredN++;
+    for(let k=0;k<3;k++){
+     const actual=Number(k===row.outcome);
+     loss.pattern+=(counts[k]/patternN-actual)**2;
+     loss.unconditional+=(unconditional[k]/trainN-actual)**2;
+     loss.persistence+=(Number(k===row.persistence)-actual)**2;
+    }
+   }
+   eligibleN+=foldEligibleN;
+   scoredN+=foldScoredN;
+   foldResults.push({trainThrough:bars[fold.boundary-1].time,testFrom:bars[fold.start].time,
+    testThrough:bars[fold.end-1].time,trainN,eligibleN:foldEligibleN,scoredN:foldScoredN});
+  }
+
+  const abstained=scoredN<minSamples;
+  const brier=abstained?null:Object.fromEntries(Object.entries(loss).map(
+   ([model,total])=>[model,Number((total/scoredN).toFixed(4))]
+  ));
+  horizons.push({horizon,label:`T+${horizon}`,eligibleN,scoredN,
+   coverage:eligibleN?Number((scoredN/eligibleN).toFixed(4)):null,abstained,brier,folds:foldResults});
+ }
+ const abstained=horizons.every(h=>h.abstained);
+ return {method:'expanding-window-v1',abstained,
+  abstentionReason:abstained?`Fewer than ${minSamples} scoreable out-of-sample observations at every horizon.`:null,
+  embargoBars,foldCount:folds.length,horizons};
+}
+
 export function evaluatePredictiveBaseline(bars,{symbol=null,interval='5Min',feedScope='single-venue IEX',
  neutralBandBps=DEFAULT_NEUTRAL_BAND_BPS,minSamples=DEFAULT_MIN_SAMPLES,maxHorizons=5}={}){
  const stepMs=PREDICTIVE_INTERVALS[interval];
@@ -137,25 +220,7 @@ export function evaluatePredictiveBaseline(bars,{symbol=null,interval='5Min',fee
    unconditional:{n:base.n,upRate:base.upRate,downRate:base.downRate,neutralRate:base.neutralRate}});
  }
 
- // Chronological walk-forward split with embargo to prevent target overlap leakage
- const splitIndex=Math.floor((bars.length-1)/2);
- const embargo=maxHorizons+1;
- const wfHorizons=[];
- let anyWfReady=false;
- if(splitIndex>2&&splitIndex+embargo+2<bars.length-1){
-  for(let h=1;h<=maxHorizons;h++){
-   const train=collectHorizonReturns(bars,stepMs,h,latestPattern,1,splitIndex);
-   const test=collectHorizonReturns(bars,stepMs,h,latestPattern,splitIndex+embargo,bars.length-1);
-   const trainSummary=summarizeReturns(train.matched,bandRatio);
-   const testSummary=summarizeReturns(test.matched,bandRatio);
-   const wfAbstained=trainSummary.n<minSamples||testSummary.n<minSamples;
-   if(!wfAbstained)anyWfReady=true;
-   wfHorizons.push({horizon:h,label:`T+${h}`,
-    trainN:trainSummary.n,trainUpRate:trainSummary.upRate,
-    testN:testSummary.n,testUpRate:testSummary.upRate,
-    abstained:wfAbstained});
-  }
- }
+ const walkForward=evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples);
 
  const allAbstained=horizons.every(h=>h.abstained);
  return {schemaVersion:1,modelVersion:PREDICTIVE_MODEL_VERSION,symbol,interval,feedScope,
@@ -164,12 +229,7 @@ export function evaluatePredictiveBaseline(bars,{symbol=null,interval='5Min',fee
   featureAsOf,latestPattern,neutralBandBps,minSamples,
   coverage:{totalBars:bars.length,contiguousPairs,discontinuities},
   horizons,
-  walkForward:{
-   abstained:!anyWfReady,
-   abstentionReason:anyWfReady?null:`Insufficient chronological split samples (need >= ${minSamples} in both train and purged test windows).`,
-   embargoBars:embargo,
-   horizons:wfHorizons
-  },
+  walkForward,
   limitations:[
    'Single-venue IEX historical sample only; not a calibrated forecast or live signal.',
    'No bid/ask, executed order flow, futures, or options inputs in this baseline.',

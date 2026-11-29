@@ -65,9 +65,14 @@
   ).join('');
   const cov=report.coverage||{};
   const wf=report.walkForward||{};
+  const wfRows=(wf.horizons||[]).filter(h=>h.brier).map(h=>
+   '<tr><td>'+escapeText(h.label)+'</td><td>'+h.scoredN+'/'+h.eligibleN+'</td><td>'+
+   h.brier.pattern.toFixed(3)+'</td><td>'+h.brier.unconditional.toFixed(3)+'</td><td>'+
+   h.brier.persistence.toFixed(3)+'</td></tr>'
+  ).join('');
   const wfText=wf.abstained
-   ?'Walk-forward split: withheld ('+escapeText(wf.abstentionReason||'insufficient chronological samples')+')'
-   :'Walk-forward split: evaluated (embargo '+escapeText(String(wf.embargoBars||0))+' bars)';
+   ?'Walk-forward evaluation withheld ('+escapeText(wf.abstentionReason||'insufficient chronological samples')+')'
+   :'Walk-forward evaluation across '+escapeText(String(wf.foldCount||1))+' folds with a '+escapeText(String(wf.embargoBars||0))+'-bar embargo.';
   const patternLine=report.latestPattern
    ?'Latest completed pattern: <strong>'+escapeText(report.latestPattern)+'</strong> · '+escapeText(report.featureAsOf||'')
    :escapeText(report.abstentionReason||'Pattern classification withheld.');
@@ -76,6 +81,7 @@
    '<p>Coverage: '+escapeText(String(cov.totalBars||0))+' bars · '+escapeText(String(cov.contiguousPairs||0))+' contiguous · '+escapeText(String(cov.discontinuities||0))+' gaps. Neutral ±'+escapeText(String(report.neutralBandBps||5))+' bps. Min '+escapeText(String(report.minSamples||20))+' non-overlapping observations per horizon (95% Wilson CI).</p>'+
    (rows?'<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Samples</th><th>Up (95% CI)</th><th>Down (95% CI)</th><th>Neutral</th><th>Baseline Up</th></tr></thead><tbody>'+rows+'</tbody></table>':'')+
    '<p>'+wfText+'</p>'+
+   (wfRows?'<table style="width:100%;text-align:left"><caption>Out-of-sample Brier scores (lower is better)</caption><thead><tr><th>Horizon</th><th>Scored / eligible</th><th>Pattern</th><th>Unconditional</th><th>Persistence</th></tr></thead><tbody>'+wfRows+'</tbody></table>':'')+
    '<p>'+escapeText((report.limitations||[]).join(' '))+'</p></section>';
  }
  function draw(result){
