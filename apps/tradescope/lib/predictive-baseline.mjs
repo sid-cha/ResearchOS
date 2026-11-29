@@ -103,7 +103,8 @@ function outcomeClass(change,bandRatio){
 }
 
 function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
- const embargoBars=maxHorizons+1;
+ const momentumLookbackBars=3;
+ const embargoBars=maxHorizons+momentumLookbackBars;
  const end=bars.length-1;
  const midpoint=Math.floor(end/2);
  const folds=Array.from({length:3},(_,i)=>{
@@ -122,12 +123,15 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
     index,labelEnd:j,
     pattern:classifyCandlePattern(bars,index,stepMs),
     outcome:outcomeClass(bars[j].close/bars[index].close-1,bandRatio),
-    persistence:outcomeClass(bars[index].close/bars[index-1].close-1,bandRatio)
+    persistence:outcomeClass(bars[index].close/bars[index-1].close-1,bandRatio),
+    momentum:contiguous>=horizon+momentumLookbackBars
+     ?outcomeClass((bars[index].close/bars[index-momentumLookbackBars].close)**(1/momentumLookbackBars)-1,bandRatio)
+     :null
    });
   }
 
   let eligibleN=0,scoredN=0;
-  const loss={pattern:0,unconditional:0,persistence:0};
+  const loss={pattern:0,unconditional:0,persistence:0,momentum:0};
   const foldResults=[];
   for(const fold of folds){
    const unconditional=[0,0,0],byPattern=new Map();
@@ -147,8 +151,8 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
    nextIndex=fold.start;
    for(const row of observations){
     if(row.labelEnd>=fold.end)break;
-    if(row.index<nextIndex)continue;
-    nextIndex=row.labelEnd+2;
+    if(row.index<nextIndex||row.momentum===null)continue;
+    nextIndex=row.labelEnd+momentumLookbackBars+1;
     foldEligibleN++;
     const counts=byPattern.get(row.pattern);
     const patternN=counts?.reduce((sum,count)=>sum+count,0)??0;
@@ -159,6 +163,7 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
      loss.pattern+=(counts[k]/patternN-actual)**2;
      loss.unconditional+=(unconditional[k]/trainN-actual)**2;
      loss.persistence+=(Number(k===row.persistence)-actual)**2;
+     loss.momentum+=(Number(k===row.momentum)-actual)**2;
     }
    }
    eligibleN+=foldEligibleN;
@@ -175,9 +180,9 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
    coverage:eligibleN?Number((scoredN/eligibleN).toFixed(4)):null,abstained,brier,folds:foldResults});
  }
  const abstained=horizons.every(h=>h.abstained);
- return {method:'expanding-window-v1',abstained,
+ return {method:'expanding-window-v2',abstained,
   abstentionReason:abstained?`Fewer than ${minSamples} scoreable out-of-sample observations at every horizon.`:null,
-  embargoBars,foldCount:folds.length,horizons};
+  embargoBars,momentumLookbackBars,foldCount:folds.length,horizons};
 }
 
 export function evaluatePredictiveBaseline(bars,{symbol=null,interval='5Min',feedScope='single-venue IEX',

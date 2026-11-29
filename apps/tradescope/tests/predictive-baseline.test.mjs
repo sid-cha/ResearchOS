@@ -200,11 +200,11 @@ test('walk-forward scores the same held-out samples for each baseline without us
   open:100+i,high:102+i,low:99+i,close:101+i
  }));
  const {walkForward}=evaluatePredictiveBaseline(bars);
- assert.equal(walkForward.method,'expanding-window-v1');
+ assert.equal(walkForward.method,'expanding-window-v2');
  assert.equal(walkForward.foldCount,3);
  const first=walkForward.horizons[0];
  assert.equal(first.scoredN,first.eligibleN);
- assert.deepEqual(first.brier,{pattern:0,unconditional:0,persistence:0});
+ assert.deepEqual(first.brier,{pattern:0,unconditional:0,persistence:0,momentum:0});
  for(const [i,fold] of first.folds.entries()){
   assert.equal(Date.parse(fold.testFrom)-Date.parse(fold.trainThrough),(walkForward.embargoBars+1)*STEP_5M);
   if(i)assert.ok(fold.testFrom>first.folds[i-1].testThrough);
