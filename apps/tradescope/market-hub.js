@@ -469,11 +469,6 @@ el('tickerMatches').addEventListener('click',async e=>{
  }
  el('tickerSearch').value='';el('tickerMatches').innerHTML='';selectSymbol(symbol);
 });
-el('modeSwitch').addEventListener('click',()=>{
- const root=document.documentElement;const next=root.dataset.theme==='dark'?'light':'dark';
- root.dataset.theme=next;persist('ts-market-theme-v1',next);
-});
-document.documentElement.dataset.theme=stored('ts-market-theme-v1','dark')==='dark'?'dark':'light';
 el('refreshOverview').addEventListener('click',()=>void overview());
 el('dashboardRange').addEventListener('change',()=>void dashboard());
 el('chartSize').addEventListener('change',()=>{state.savedSize=el('chartSize').value;persist('ts-chart-size-v1',state.savedSize);void dashboard();});

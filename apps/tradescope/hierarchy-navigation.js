@@ -113,6 +113,7 @@ if(nativeNav){nativeNav.hidden=true;nativeNav.setAttribute('aria-hidden','true')
 const shell=document.createElement('section');shell.className='ts-hierarchy';shell.setAttribute('aria-label','ResearchOS three-level navigation');
 shell.id='researchosNavigation';
 document.body.classList?.add('ts-shell-active');
+header.classList.add('ts-workspace-header');
 header.insertAdjacentElement('afterend',shell);
 let selectedGroup=null,selectedSection=null;
 const $=(selector)=>document.querySelector(selector);
