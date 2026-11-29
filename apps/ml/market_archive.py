@@ -1,0 +1,124 @@
+"""Typed, local storage for checksummed TradeScope intraday snapshots."""
+
+import csv
+import json
+import subprocess
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import exchange_calendars as calendars
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+SNAPSHOT_CLI = Path(__file__).resolve().parents[1] / "tradescope/scripts/intraday-replay.mjs"
+MAX_BARS = 100_000
+BAR_SCHEMA = pa.schema([
+    ("time", pa.timestamp("ms", tz="UTC")),
+    *[(name, pa.float64()) for name in ("open", "high", "low", "close")],
+    ("volume", pa.int64()),
+])
+METADATA_KEY = b"researchos.intraday-snapshot.v1"
+
+
+def utc_text(timestamp):
+    return timestamp.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def exchange_sessions(exchange, first, last):
+    start, end = date.fromisoformat(first), date.fromisoformat(last)
+    if end < start or (end - start).days > 1827:
+        raise ValueError("Use a calendar range of at most five years")
+    schedule = calendars.get_calendar(exchange, start=first, end=last).schedule
+    sessions = []
+    for row in schedule.itertuples(index=False):
+        if pd.isna(row.break_start):
+            windows = [(row.open, row.close)]
+        else:
+            windows = [(row.open, row.break_start), (row.break_end, row.close)]
+        sessions.extend({"open": utc_text(opens), "close": utc_text(closes)} for opens, closes in windows)
+    return {"source": f"{exchange} exchange-calendars {calendars.__version__}", "sessions": sessions}
+
+
+def _node(*args):
+    result = subprocess.run(
+        ["node", str(SNAPSHOT_CLI), *map(str, args)], capture_output=True, text=True, check=False
+    )
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or "TradeScope snapshot validation failed")
+    return result.stdout.strip()
+
+
+def read_json(path, *, limit=32 * 1024 * 1024):
+    with Path(path).open("rb") as source:
+        contents = source.read(limit + 1)
+    if len(contents) > limit:
+        raise ValueError("JSON input exceeds the size limit")
+    return json.loads(contents)
+
+
+def prepare_snapshot(raw_path, output, exchange, first, last, actions_path=None, actions_source=None):
+    raw = read_json(raw_path)
+    raw["calendar"] = exchange_sessions(exchange, first, last)
+    if actions_path:
+        with Path(actions_path).open(newline="", encoding="utf-8") as source:
+            reader = csv.DictReader(source)
+            if not {"kind", "effectiveAt", "knownAt"}.issubset(reader.fieldnames or []):
+                raise ValueError("Action CSV requires kind,effectiveAt,knownAt columns")
+            events = []
+            for row in reader:
+                if len(events) >= 5000:
+                    raise ValueError("Action CSV exceeds 5000 rows")
+                events.append({key: row[key] for key in ("kind", "effectiveAt", "knownAt")})
+        raw["corporateActions"] = {"source": actions_source, "events": events}
+    with TemporaryDirectory() as directory:
+        normalized_input = Path(directory) / "input.json"
+        normalized_input.write_text(json.dumps(raw), encoding="utf-8")
+        return _node("snapshot", normalized_input, output)
+
+
+def pack_snapshot(source, output):
+    _node("replay", source)
+    snapshot = read_json(source)
+    rows = snapshot.pop("bars")
+    times = pd.to_datetime([row["time"] for row in rows], utc=True)
+    arrays = [pa.array(times, type=BAR_SCHEMA.field("time").type)]
+    arrays.extend(pa.array([row[field.name] for row in rows], type=field.type) for field in list(BAR_SCHEMA)[1:])
+    table = pa.Table.from_arrays(arrays, schema=BAR_SCHEMA).replace_schema_metadata({
+        METADATA_KEY: json.dumps(snapshot, separators=(",", ":")).encode()
+    })
+    with Path(output).open("xb") as target:
+        pq.write_table(table, target, compression="zstd")
+    return snapshot["sha256"]
+
+
+def read_snapshot(source):
+    with pq.ParquetFile(source) as archive:
+        schema = archive.schema_arrow
+        if not schema.equals(BAR_SCHEMA, check_metadata=False) or not 0 < archive.metadata.num_rows <= MAX_BARS:
+            raise ValueError("Invalid intraday Parquet schema or row count")
+        snapshot = json.loads((schema.metadata or {}).get(METADATA_KEY, b"null"))
+        if not isinstance(snapshot, dict) or snapshot.get("schemaVersion") != 1:
+            raise ValueError("Missing version 1 TradeScope snapshot metadata")
+        rows = archive.read().to_pylist()
+    for row in rows:
+        row["time"] = utc_text(row["time"])
+    snapshot["bars"] = rows
+    return snapshot
+
+
+def validated_snapshot(source):
+    snapshot = read_snapshot(source)
+    with TemporaryDirectory() as directory:
+        restored = Path(directory) / "snapshot.json"
+        restored.write_text(json.dumps(snapshot, separators=(",", ":")), encoding="utf-8")
+        _node("replay", restored)
+    return snapshot
+
+
+def unpack_snapshot(source, output):
+    snapshot = validated_snapshot(source)
+    with Path(output).open("x", encoding="utf-8") as target:
+        json.dump(snapshot, target, separators=(",", ":"))
+    return snapshot["sha256"]

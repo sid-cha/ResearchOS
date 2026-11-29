@@ -41,8 +41,21 @@ export function createIntradaySnapshot(input){
   }
   return {time:utc(time),open,high,low,close,volume};
  }).sort((a,b)=>a.time.localeCompare(b.time));
+ let corporateActions;
+ if(input.corporateActions!==undefined){
+  const actions=input.corporateActions;
+  if(!Array.isArray(actions?.events)||actions.events.length>5000)throw new Error('Invalid corporate-action records');
+  const events=actions.events.map(({kind,effectiveAt,knownAt})=>{
+   if(!['split','dividend'].includes(kind))throw new Error('Unsupported corporate-action kind');
+   const event={kind,effectiveAt:utc(effectiveAt),knownAt:utc(knownAt)};
+   if(event.knownAt>capturedAt)throw new Error('Corporate action was unavailable at snapshot capture');
+   return event;
+  }).sort((a,b)=>a.effectiveAt.localeCompare(b.effectiveAt)||a.kind.localeCompare(b.kind)||a.knownAt.localeCompare(b.knownAt));
+  corporateActions={source:label(actions.source),events};
+ }
  const step=PREDICTIVE_INTERVALS[interval];
- let sessionIndex=0,previousTime=-Infinity;
+ let sessionIndex=0,actionIndex=0,previousTime=-Infinity;
+ const actionEvents=corporateActions?.events??[];
  for(const bar of bars){
   const time=Date.parse(bar.time);
   while(sessionIndex<sessions.length&&bar.time>=sessions[sessionIndex].close)sessionIndex++;
@@ -51,10 +64,14 @@ export function createIntradaySnapshot(input){
    throw new Error('Every bar must fit within a supplied exchange session');
   }
   if(time<previousTime+step||time+step>captureTime)throw new Error('Overlapping or incomplete snapshot bar');
+  while(actionIndex<actionEvents.length&&actionEvents[actionIndex].effectiveAt<=bar.time)actionIndex++;
+  if(actionIndex<actionEvents.length&&Date.parse(actionEvents[actionIndex].effectiveAt)<time+step){
+   throw new Error('A raw bar straddles a corporate-action boundary');
+  }
   previousTime=time;
  }
  const data={schemaVersion:1,symbol,interval,source,feed,adjustment:'raw',capturedAt,
-  calendar:{source:calendarSource,sessions},bars};
+  calendar:{source:calendarSource,sessions},bars,...(corporateActions?{corporateActions}:{})};
  const sha256=createHash('sha256').update(JSON.stringify(data)).digest('hex');
  return {...data,sha256};
 }
@@ -74,14 +91,19 @@ export function replayIntradaySnapshot(snapshot,{asOf=snapshot?.capturedAt,oneWa
   alwaysLong:{trades:0,gross:0,net:0}
  };
  let sessionIndex=0,previousEpoch=-Infinity,previousClose=null,priorReturn=null;
- let eligibleN=0,completedBarN=0;
+ const actions=data.corporateActions?.events??[];
+ let eligibleN=0,completedBarN=0,actionIndex=0,actionResets=0;
  for(const bar of data.bars){
   const epoch=Date.parse(bar.time);
   if(epoch+step>cutoffTime)break;
   completedBarN++;
   const previousSession=sessionIndex;
   while(bar.time>=data.calendar.sessions[sessionIndex].close)sessionIndex++;
-  const contiguous=sessionIndex===previousSession&&epoch-previousEpoch===step;
+  const previousActionIndex=actionIndex;
+  while(actionIndex<actions.length&&actions[actionIndex].effectiveAt<=bar.time)actionIndex++;
+  const actionBoundary=actionIndex!==previousActionIndex&&previousClose!==null;
+  if(actionBoundary)actionResets++;
+  const contiguous=!actionBoundary&&sessionIndex===previousSession&&epoch-previousEpoch===step;
   if(contiguous&&priorReturn!==null){
    eligibleN++;
    const closeToOpen=bar.close/bar.open;
@@ -104,6 +126,7 @@ export function replayIntradaySnapshot(snapshot,{asOf=snapshot?.capturedAt,oneWa
   schemaVersion:1,method:'next-open-one-bar-persistence-v1',snapshotSha256:data.sha256,
   symbol:data.symbol,interval:data.interval,source:data.source,feed:data.feed,calendarSource:data.calendar.source,
   adjustment:data.adjustment,asOf:cutoff,oneWayCostBps,completedBarN,eligibleN,
+  corporateActions:data.corporateActions?{source:data.corporateActions.source,resets:actionResets}:null,
   strategies:Object.fromEntries(Object.entries(strategies).map(([name,{trades,gross,net}])=>[
    name,{trades,grossMeanBpsPerOpportunity:eligibleN?gross*10000/eligibleN:null,
     netMeanBpsPerOpportunity:eligibleN?net*10000/eligibleN:null}
@@ -111,7 +134,7 @@ export function replayIntradaySnapshot(snapshot,{asOf=snapshot?.capturedAt,oneWa
   limitations:[
    'Retrospective raw OHLCV and caller-supplied session windows; original data vintage is not established.',
    'Signals use the preceding completed close-to-close return. Fills assume next open and same-bar close, with flat exposure across gaps and sessions.',
-   'Returns are equal-notional averages per eligible opportunity. Costs are a fixed assumption. Spreads, fill availability and corporate-action corrections are not modeled.'
+   'Returns are equal-notional averages per eligible opportunity. Costs are a fixed assumption. Spreads and fill availability are unverified. Supplied effective corporate actions reset history on raw prices; no price adjustments are estimated.'
   ]
  };
 }

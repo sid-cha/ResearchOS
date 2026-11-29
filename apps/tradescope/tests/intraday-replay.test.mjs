@@ -38,3 +38,13 @@ test('replay fills only after a known signal and resets at both sessions and gap
  assert.equal(replayIntradaySnapshot(snapshot,{asOf:time(30)}).strategies.alwaysLong.netMeanBpsPerOpportunity,null);
  assert.throws(()=>replayIntradaySnapshot(snapshot,{asOf:time(56)}),/capture time/);
 });
+
+test('supplied effective actions reset the raw-price signal and cannot straddle a bar',()=>{
+ const actions={source:'Fixture actions',events:[{kind:'split',effectiveAt:time(32),knownAt:time(30)}]};
+ const snapshot=createIntradaySnapshot({...input,corporateActions:actions});
+ const report=replayIntradaySnapshot(snapshot);
+ assert.equal(report.corporateActions.resets,1);
+ assert.equal(report.eligibleN,2);
+ const invalid={...actions,events:[{...actions.events[0],effectiveAt:'2026-11-12T14:32:30Z'}]};
+ assert.throws(()=>createIntradaySnapshot({...input,corporateActions:invalid}),/straddles/);
+});
