@@ -15,6 +15,7 @@ def main():
     prepare.add_argument("--exchange", required=True)
     prepare.add_argument("--start", required=True)
     prepare.add_argument("--end", required=True)
+    prepare.add_argument("--regular-only", action="store_true", help="Discard bars outside generated session windows")
     prepare.add_argument("--actions")
     prepare.add_argument("--actions-source")
     for name in ("pack", "unpack"):
@@ -42,7 +43,8 @@ def main():
             if bool(args.actions) != bool(args.actions_source):
                 parser.error("--actions and --actions-source must be supplied together")
             digest = prepare_snapshot(
-                args.input, args.output, args.exchange, args.start, args.end, args.actions, args.actions_source
+                args.input, args.output, args.exchange, args.start, args.end, args.actions, args.actions_source,
+                regular_only=args.regular_only,
             )
         elif args.command == "pack":
             digest = pack_snapshot(args.input, args.output)

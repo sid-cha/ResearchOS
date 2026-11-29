@@ -503,3 +503,22 @@ time as `knownAt`. Quotes older than 30 seconds and derivatives summaries older
 than one day are treated as unavailable. `--spread-aware` uses the larger of
 5 bps and the decision-time spread and requires a fresh quote for a sample.
 Reports keep the supplied feed labels and report observed feature coverage.
+
+With your configured Alpaca credentials, fetch a bounded raw IEX or SIP bar
+export. SIP requires an entitled account. TradeScope Monitor keeps using IEX.
+
+```sh
+node --env-file-if-exists=apps/tradescope/.env apps/tradescope/scripts/export-research-input.mjs bars SPY 5Min 5 sip bars.json
+```
+
+Pass `--regular-only` with the dates covered by the export when preparing a
+regular-session archive. The option drops bars outside the chosen exchange windows.
+
+To use locally captured quote and trade observations, convert the same verified
+TradeScope capture into separate input files:
+
+```sh
+node apps/tradescope/scripts/export-research-input.mjs capture PATH_TO_CAPTURES CAPTURE_ID SPY quotes quotes.json
+node apps/tradescope/scripts/export-research-input.mjs capture PATH_TO_CAPTURES CAPTURE_ID SPY trades trades.json
+python apps/ml/market_research.py train archive.parquet --quotes quotes.json --trades trades.json --spread-aware
+```

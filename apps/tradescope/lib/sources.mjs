@@ -108,24 +108,24 @@ export function makeSources({fetchImpl=fetch,env=process.env,instrumentResolver}
     return {symbol,source:`ALPACA_${feed.toUpperCase()}`,feed,coverage:feed==='iex'?'single-venue':'entitled SIP',bars,hasMore,partialHistory:hasMore,pages,adjustment,start:first,end:last,fetchedAt:new Date().toISOString()};
    });
   },
-  async intradayBars(symbol,{interval='5Min',days=7,feed='iex'}={}){
+  async intradayBars(symbol,{interval='5Min',days=7,feed='iex',adjustment='split'}={}){
    const intervals=new Set(['1Min','5Min','15Min','1Hour']);
-   if(!intervals.has(interval)||!Number.isInteger(days)||days<1||days>14||feed!=='iex')throw sourceError('Choose a bounded intraday interval and IEX feed');
+   if(!intervals.has(interval)||!Number.isInteger(days)||days<1||days>14||!['iex','sip'].includes(feed)||!['raw','split'].includes(adjustment))throw sourceError('Choose a bounded intraday interval, supported feed and adjustment');
    await requireInstrument(symbol);
-   return cached('intraday:'+symbol+':'+interval+':'+days,45000,async()=>{
+   return cached('intraday:'+symbol+':'+interval+':'+days+':'+feed+':'+adjustment,45000,async()=>{
     const first=new Date(Date.now()-days*86400000).toISOString(),last=new Date().toISOString();
     const bars=[],seenTokens=new Set();let token=null,pages=0,hasMore=false;
     do{
-     const params=new URLSearchParams({timeframe:interval,start:first,end:last,feed:'iex',adjustment:'split',limit:'1000',sort:'asc'});
+     const params=new URLSearchParams({timeframe:interval,start:first,end:last,feed,adjustment,limit:'1000',sort:'asc'});
      if(token)params.set('page_token',token);
      const data=await alpaca('/v2/stocks/'+encodeURIComponent(symbol)+'/bars?'+params);
-     if(!Array.isArray(data.bars)||data.bars.length>1000)throw sourceError('Malformed intraday IEX bars',502);
+     if(!Array.isArray(data.bars)||data.bars.length>1000)throw sourceError('Malformed intraday market bars',502);
      bars.push(...data.bars);pages++;
      const next=data.next_page_token;hasMore=typeof next==='string'&&next.length>0;
      if(hasMore&&(next.length>2048||seenTokens.has(next)))throw sourceError('Invalid intraday pagination',502);
      if(hasMore)seenTokens.add(next);token=hasMore?next:null;
     }while(token&&pages<4);
-    return {source:'ALPACA_IEX',feed:'iex',coverage:'single-venue',interval,adjustment:'split',symbol,
+    return {source:`ALPACA_${feed.toUpperCase()}`,feed,coverage:feed==='iex'?'single-venue':'entitled SIP',interval,adjustment,symbol,
      bars,hasMore,partialHistory:hasMore,pages,start:first,end:last,fetchedAt:new Date().toISOString()};
    });
   },

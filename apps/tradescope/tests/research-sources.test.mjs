@@ -181,3 +181,22 @@ test('invalid directory schema and unregistered injected symbols fail without un
  await assert.rejects(unregistered.researchBars('COST',RANGE),error=>error.status===400&&!error.message.includes('PRIVATE'));assert.equal(calls,0);
  const absent=makeSources({env:{},fetchImpl:async()=>{calls++;throw Error();}});await assert.rejects(absent.searchInstruments('cost'),{status:503});assert.equal(calls,0);
 });
+
+test('raw SIP intraday export uses a separate cache from the split-adjusted IEX chart',async()=>{
+ const requests=[];
+ const sources=makeSources({env:ENV,fetchImpl:async url=>{
+  requests.push(new URL(url));
+  return response({bars:[bar(0)]});
+ }});
+ const iex=await sources.intradayBars('SPY');
+ const sip=await sources.intradayBars('SPY',{feed:'sip',adjustment:'raw'});
+ assert.equal(iex.source,'ALPACA_IEX');
+ assert.equal(iex.adjustment,'split');
+ assert.equal(sip.source,'ALPACA_SIP');
+ assert.equal(sip.adjustment,'raw');
+ assert.equal(requests[1].origin,'https://data.alpaca.markets');
+ assert.equal(requests[1].searchParams.get('feed'),'sip');
+ assert.equal(requests[1].searchParams.get('adjustment'),'raw');
+ await assert.rejects(sources.intradayBars('SPY',{feed:'unknown'}),{status:400});
+ assert.equal(requests.length,2);
+});

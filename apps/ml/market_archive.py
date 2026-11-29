@@ -1,9 +1,10 @@
 """Typed, local storage for checksummed TradeScope intraday snapshots."""
 
+from bisect import bisect_right
 import csv
 import json
 import subprocess
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -58,9 +59,23 @@ def read_json(path, *, limit=32 * 1024 * 1024):
     return json.loads(contents)
 
 
-def prepare_snapshot(raw_path, output, exchange, first, last, actions_path=None, actions_source=None):
+def prepare_snapshot(
+    raw_path, output, exchange, first, last, actions_path=None, actions_source=None, *, regular_only=False
+):
     raw = read_json(raw_path)
     raw["calendar"] = exchange_sessions(exchange, first, last)
+    if regular_only:
+        intervals = [(datetime.fromisoformat(row["open"]), datetime.fromisoformat(row["close"]))
+                     for row in raw["calendar"]["sessions"]]
+        opens = [session[0] for session in intervals]
+        step = timedelta(minutes={"1Min": 1, "5Min": 5}[raw["interval"]])
+        regular = []
+        for row in raw["bars"]:
+            start = datetime.fromisoformat(row["time"])
+            position = bisect_right(opens, start) - 1
+            if position >= 0 and start + step <= intervals[position][1]:
+                regular.append(row)
+        raw["bars"] = regular
     if actions_path:
         with Path(actions_path).open(newline="", encoding="utf-8") as source:
             reader = csv.DictReader(source)
