@@ -121,12 +121,22 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
    contiguous=isContiguousBar(bars[j-1],bars[j],stepMs)?contiguous+1:0;
    if(contiguous<=horizon)continue;
    const index=j-horizon;
+   const hasLookback=contiguous>=horizon+momentumLookbackBars;
+   let meanAbsoluteReturn=null;
+   if(hasLookback){
+    let total=0;
+    for(let k=index-momentumLookbackBars+1;k<=index;k++){
+     total+=Math.abs(bars[k].close/bars[k-1].close-1);
+    }
+    meanAbsoluteReturn=total/momentumLookbackBars;
+   }
    observations.push({
     index,labelEnd:j,
     pattern:classifyCandlePattern(bars,index,stepMs),
     outcome:outcomeClass(bars[j].close/bars[index].close-1,bandRatio),
     persistence:outcomeClass(bars[index].close/bars[index-1].close-1,bandRatio),
-    momentum:contiguous>=horizon+momentumLookbackBars
+    meanAbsoluteReturn,
+    momentum:hasLookback
      ?outcomeClass((bars[index].close/bars[index-momentumLookbackBars].close)**(1/momentumLookbackBars)-1,bandRatio)
      :null
    });
@@ -138,8 +148,13 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
    n:0,probabilitySum:0,observed:0
   })));
   const foldResults=[];
+  const regimes={
+   lowerVolatility:{eligibleN:0,scoredN:0,patternLoss:0,unconditionalLoss:0},
+   higherVolatility:{eligibleN:0,scoredN:0,patternLoss:0,unconditionalLoss:0}
+  };
   for(const fold of folds){
    const unconditional=[0,0,0],byPattern=new Map();
+   const trainingVolatility=[];
    let trainN=0,nextIndex=1;
    for(const row of observations){
     if(row.labelEnd>=fold.boundary)break;
@@ -149,9 +164,15 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
     byPattern.set(row.pattern,counts);
     unconditional[row.outcome]++;
     trainN++;
+    if(row.meanAbsoluteReturn!==null)trainingVolatility.push(row.meanAbsoluteReturn);
     nextIndex=row.labelEnd+2;
    }
 
+   trainingVolatility.sort((a,b)=>a-b);
+   const middle=Math.floor(trainingVolatility.length/2);
+   const volatilityThreshold=trainingVolatility.length
+    ?(trainingVolatility[middle]+trainingVolatility[Math.floor((trainingVolatility.length-1)/2)])/2
+    :null;
    let foldEligibleN=0,foldScoredN=0;
    nextIndex=fold.start;
    for(const row of observations){
@@ -159,20 +180,30 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
     if(row.index<nextIndex||row.momentum===null)continue;
     nextIndex=row.labelEnd+momentumLookbackBars+1;
     foldEligibleN++;
+    const regime=volatilityThreshold===null?null:row.meanAbsoluteReturn>volatilityThreshold
+     ?regimes.higherVolatility:regimes.lowerVolatility;
+    if(regime)regime.eligibleN++;
     const counts=byPattern.get(row.pattern);
     const patternN=counts?.reduce((sum,count)=>sum+count,0)??0;
     if(patternN<minSamples)continue;
     foldScoredN++;
+    if(regime)regime.scoredN++;
     for(let k=0;k<3;k++){
      const actual=Number(k===row.outcome);
      const probability=counts[k]/patternN;
-     loss.pattern+=(probability-actual)**2;
+     const patternLoss=(probability-actual)**2;
+     const unconditionalLoss=(unconditional[k]/trainN-actual)**2;
+     loss.pattern+=patternLoss;
+     loss.unconditional+=unconditionalLoss;
+     if(regime){
+      regime.patternLoss+=patternLoss;
+      regime.unconditionalLoss+=unconditionalLoss;
+     }
      const binIndex=Math.min(calibrationBinCount-1,Math.floor(probability*calibrationBinCount));
      const bin=calibration[k][binIndex];
      bin.n++;
      bin.probabilitySum+=probability;
      bin.observed+=actual;
-     loss.unconditional+=(unconditional[k]/trainN-actual)**2;
      loss.persistence+=(Number(k===row.persistence)-actual)**2;
      loss.momentum+=(Number(k===row.momentum)-actual)**2;
     }
@@ -180,7 +211,7 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
    eligibleN+=foldEligibleN;
    scoredN+=foldScoredN;
    foldResults.push({trainThrough:bars[fold.boundary-1].time,testFrom:bars[fold.start].time,
-    testThrough:bars[fold.end-1].time,trainN,eligibleN:foldEligibleN,scoredN:foldScoredN});
+    testThrough:bars[fold.end-1].time,volatilityThreshold,trainN,eligibleN:foldEligibleN,scoredN:foldScoredN});
   }
 
   const abstained=scoredN<minSamples;
@@ -194,8 +225,15 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
     observedRate:Number((observed/n).toFixed(4)),observedCi95:wilsonInterval(observed,n)
    }]:[])
   ]));
+  const volatilityRegimes=Object.fromEntries(Object.entries(regimes).map(
+   ([name,{eligibleN,scoredN,patternLoss,unconditionalLoss}])=>[name,{eligibleN,scoredN,
+    brier:scoredN<minSamples?null:{
+     pattern:Number((patternLoss/scoredN).toFixed(4)),
+     unconditional:Number((unconditionalLoss/scoredN).toFixed(4))
+    }}]
+  ));
   horizons.push({horizon,label:`T+${horizon}`,eligibleN,scoredN,
-   coverage:eligibleN?Number((scoredN/eligibleN).toFixed(4)):null,abstained,brier,reliability,folds:foldResults});
+   coverage:eligibleN?Number((scoredN/eligibleN).toFixed(4)):null,abstained,brier,reliability,volatilityRegimes,folds:foldResults});
  }
  const abstained=horizons.every(h=>h.abstained);
  return {method:'expanding-window-v2',abstained,
