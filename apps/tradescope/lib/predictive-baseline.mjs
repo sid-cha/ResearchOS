@@ -102,7 +102,7 @@ function outcomeClass(change,bandRatio){
  return change>bandRatio?0:change<-bandRatio?1:2;
 }
 
-function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
+function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples,{volatilityScaled=false}={}){
  const momentumLookbackBars=3;
  const classes=['up','down','neutral'];
  const calibrationBinCount=5;
@@ -133,16 +133,16 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
    observations.push({
     index,labelEnd:j,
     pattern:classifyCandlePattern(bars,index,stepMs),
-    outcome:outcomeClass(bars[j].close/bars[index].close-1,bandRatio),
-    persistence:outcomeClass(bars[index].close/bars[index-1].close-1,bandRatio),
+    forwardReturn:bars[j].close/bars[index].close-1,
+    priorReturn:bars[index].close/bars[index-1].close-1,
     meanAbsoluteReturn,
-    momentum:hasLookback
-     ?outcomeClass((bars[index].close/bars[index-momentumLookbackBars].close)**(1/momentumLookbackBars)-1,bandRatio)
+    momentumReturn:hasLookback
+     ?(bars[index].close/bars[index-momentumLookbackBars].close)**(1/momentumLookbackBars)-1
      :null
    });
   }
 
-  let eligibleN=0,scoredN=0;
+  let eligibleN=0,scoredN=0,neutralN=0;
   const loss={pattern:0,unconditional:0,persistence:0,momentum:0};
   const calibration=classes.map(()=>Array.from({length:calibrationBinCount},()=>({
    n:0,probabilitySum:0,observed:0
@@ -154,16 +154,12 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
   };
   for(const fold of folds){
    const unconditional=[0,0,0],byPattern=new Map();
-   const trainingVolatility=[];
-   let trainN=0,nextIndex=1;
+   const trainingRows=[],trainingVolatility=[];
+   let nextIndex=1;
    for(const row of observations){
     if(row.labelEnd>=fold.boundary)break;
     if(row.index<nextIndex)continue;
-    const counts=byPattern.get(row.pattern)||[0,0,0];
-    counts[row.outcome]++;
-    byPattern.set(row.pattern,counts);
-    unconditional[row.outcome]++;
-    trainN++;
+    trainingRows.push(row);
     if(row.meanAbsoluteReturn!==null)trainingVolatility.push(row.meanAbsoluteReturn);
     nextIndex=row.labelEnd+2;
    }
@@ -173,11 +169,25 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
    const volatilityThreshold=trainingVolatility.length
     ?(trainingVolatility[middle]+trainingVolatility[Math.floor((trainingVolatility.length-1)/2)])/2
     :null;
+   // Fit one threshold per horizon and fold using earlier observations only.
+   const foldBand=volatilityScaled
+    ?(volatilityThreshold===null?null:Math.max(bandRatio,volatilityThreshold*Math.sqrt(horizon)))
+    :bandRatio;
+   const trainN=trainingRows.length;
+   if(foldBand!==null){
+    for(const row of trainingRows){
+     const outcome=outcomeClass(row.forwardReturn,foldBand);
+     const counts=byPattern.get(row.pattern)||[0,0,0];
+     counts[outcome]++;
+     byPattern.set(row.pattern,counts);
+     unconditional[outcome]++;
+    }
+   }
    let foldEligibleN=0,foldScoredN=0;
    nextIndex=fold.start;
    for(const row of observations){
     if(row.labelEnd>=fold.end)break;
-    if(row.index<nextIndex||row.momentum===null)continue;
+    if(row.index<nextIndex||row.momentumReturn===null)continue;
     nextIndex=row.labelEnd+momentumLookbackBars+1;
     foldEligibleN++;
     const regime=volatilityThreshold===null?null:row.meanAbsoluteReturn>volatilityThreshold
@@ -186,10 +196,14 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
     const counts=byPattern.get(row.pattern);
     const patternN=counts?.reduce((sum,count)=>sum+count,0)??0;
     if(patternN<minSamples)continue;
+    const outcome=outcomeClass(row.forwardReturn,foldBand);
+    const persistence=outcomeClass(row.priorReturn,volatilityScaled?foldBand/horizon:foldBand);
+    const momentum=outcomeClass(row.momentumReturn,volatilityScaled?foldBand/horizon:foldBand);
+    neutralN+=Number(outcome===2);
     foldScoredN++;
     if(regime)regime.scoredN++;
     for(let k=0;k<3;k++){
-     const actual=Number(k===row.outcome);
+     const actual=Number(k===outcome);
      const probability=counts[k]/patternN;
      const patternLoss=(probability-actual)**2;
      const unconditionalLoss=(unconditional[k]/trainN-actual)**2;
@@ -204,14 +218,14 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
      bin.n++;
      bin.probabilitySum+=probability;
      bin.observed+=actual;
-     loss.persistence+=(Number(k===row.persistence)-actual)**2;
-     loss.momentum+=(Number(k===row.momentum)-actual)**2;
+     loss.persistence+=(Number(k===persistence)-actual)**2;
+     loss.momentum+=(Number(k===momentum)-actual)**2;
     }
    }
    eligibleN+=foldEligibleN;
    scoredN+=foldScoredN;
    foldResults.push({trainThrough:bars[fold.boundary-1].time,testFrom:bars[fold.start].time,
-    testThrough:bars[fold.end-1].time,volatilityThreshold,trainN,eligibleN:foldEligibleN,scoredN:foldScoredN});
+    testThrough:bars[fold.end-1].time,volatilityThreshold,neutralBandBps:foldBand===null?null:foldBand*10000,trainN,eligibleN:foldEligibleN,scoredN:foldScoredN});
   }
 
   const abstained=scoredN<minSamples;
@@ -233,10 +247,11 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
     }}]
   ));
   horizons.push({horizon,label:`T+${horizon}`,eligibleN,scoredN,
-   coverage:eligibleN?Number((scoredN/eligibleN).toFixed(4)):null,abstained,brier,reliability,volatilityRegimes,folds:foldResults});
+   coverage:eligibleN?Number((scoredN/eligibleN).toFixed(4)):null,abstained,observedNeutralRate:abstained?null:Number((neutralN/scoredN).toFixed(4)),
+   brier,reliability,volatilityRegimes,folds:foldResults});
  }
  const abstained=horizons.every(h=>h.abstained);
- return {method:'expanding-window-v2',abstained,
+ return {method:'expanding-window-v2',neutralBandMethod:volatilityScaled?'training-volatility-scaled':'fixed',abstained,
   abstentionReason:abstained?`Fewer than ${minSamples} scoreable out-of-sample observations at every horizon.`:null,
   embargoBars,momentumLookbackBars,foldCount:folds.length,horizons};
 }
@@ -290,7 +305,7 @@ export function evaluatePredictiveBaseline(bars,{symbol=null,interval='5Min',fee
   featureAsOf,latestPattern,neutralBandBps,minSamples,
   coverage:{totalBars:bars.length,contiguousPairs,discontinuities},
   horizons,
-  walkForward,
+  walkForward:{...walkForward,volatilityScaled:evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples,{volatilityScaled:true})},
   limitations:[
    'Single-venue IEX historical sample only; not a calibrated forecast or live signal.',
    'No bid/ask, executed order flow, futures, or options inputs in this baseline.',

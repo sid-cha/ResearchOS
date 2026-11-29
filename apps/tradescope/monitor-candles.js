@@ -77,6 +77,11 @@
     fmtPct(bin.meanProbability)+'</td><td>'+fmtCi(bin.observedRate,bin.observedCi95)+'</td></tr>'
    ))
   ).join('');
+  const scaledRows=(wf.volatilityScaled?.horizons||[]).map((h,i)=>
+   '<tr><td>'+escapeText(h.label)+'</td><td>'+escapeText(String(h.scoredN))+'</td><td>'+
+   fmtPct(wf.horizons?.[i]?.observedNeutralRate)+'</td><td>'+fmtPct(h.observedNeutralRate)+'</td><td>'+
+   h.folds.map(f=>f.neutralBandBps===null?'—':f.neutralBandBps.toFixed(1)).join(' / ')+'</td></tr>'
+  ).join('');
   const wfText=wf.abstained
    ?'Walk-forward evaluation withheld ('+escapeText(wf.abstentionReason||'insufficient chronological samples')+')'
    :'Walk-forward evaluation across '+escapeText(String(wf.foldCount||1))+' folds with a '+escapeText(String(wf.embargoBars||0))+'-bar embargo.';
@@ -89,6 +94,9 @@
    (rows?'<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Samples</th><th>Up (95% CI)</th><th>Down (95% CI)</th><th>Neutral</th><th>Baseline Up</th></tr></thead><tbody>'+rows+'</tbody></table>':'')+
    '<p>'+wfText+'</p>'+
    (wfRows?'<table style="width:100%;text-align:left"><caption>Out-of-sample Brier scores (lower is better)</caption><thead><tr><th>Horizon</th><th>Scored / eligible</th><th>Pattern</th><th>Unconditional</th><th>Persistence</th><th>Momentum</th></tr></thead><tbody>'+wfRows+'</tbody></table>':'')+
+   (scaledRows?'<details><summary>Experimental volatility-scaled neutral band</summary>'+
+    '<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Scored</th><th>Fixed neutral rate</th>'+
+    '<th>Scaled neutral rate</th><th>Band by fold (bps)</th></tr></thead><tbody>'+scaledRows+'</tbody></table></details>':'')+
    (reliabilityRows?'<details><summary>Out-of-sample probability reliability</summary>'+
     '<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Outcome</th><th>Probability bin</th>'+
     '<th>Samples</th><th>Mean probability</th><th>Observed (95% CI)</th></tr></thead><tbody>'+reliabilityRows+'</tbody></table></details>':'')+

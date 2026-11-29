@@ -202,6 +202,15 @@ test('walk-forward scores the same held-out samples for each baseline without us
  const {walkForward}=evaluatePredictiveBaseline(bars);
  assert.equal(walkForward.method,'expanding-window-v2');
  assert.equal(walkForward.foldCount,3);
+ const scaled=walkForward.volatilityScaled;
+ assert.equal(scaled.neutralBandMethod,'training-volatility-scaled');
+ for(const [i,horizon] of scaled.horizons.entries()){
+  assert.equal(horizon.scoredN,walkForward.horizons[i].scoredN);
+  for(const fold of horizon.folds){
+   assert.equal(fold.neutralBandBps,10000*Math.max(0.0005,fold.volatilityThreshold*Math.sqrt(horizon.horizon)));
+  }
+ }
+ assert.ok(scaled.horizons[0].observedNeutralRate>walkForward.horizons[0].observedNeutralRate);
  const first=walkForward.horizons[0];
  assert.equal(first.scoredN,first.eligibleN);
  assert.deepEqual(first.brier,{pattern:0,unconditional:0,persistence:0,momentum:0});
