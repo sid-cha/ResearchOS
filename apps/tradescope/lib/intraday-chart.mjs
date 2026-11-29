@@ -1,4 +1,5 @@
 /** Authenticated-to-provider on server; no synthetic intraday candles. */
+import {evaluatePredictiveBaseline,PREDICTIVE_INTERVALS} from './predictive-baseline.mjs';
 const SYMBOLS=new Set(['NVDA','AAPL','MSFT','TSLA','SPY','AMD','QQQ','META','AMZN','PLTR']);
 const DURATIONS={ '1Min':60000,'5Min':300000,'15Min':900000,'1Hour':3600000 };
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
@@ -16,11 +17,16 @@ export function normalizeIntradayBars(payload,{symbol,interval='5Min',now=Date.n
   if(unique.has(time)){rejected++;continue;}
   unique.set(time,{time,open:bar.o,high:bar.h,low:bar.l,close:bar.c,volume:bar.v});
  }
- const bars=[...unique.values()].sort((a,b)=>a.time.localeCompare(b.time)).slice(-400);
+ const allBars=[...unique.values()].sort((a,b)=>a.time.localeCompare(b.time));
+ const bars=allBars.slice(-400);
+ const predictiveResearch=Object.hasOwn(PREDICTIVE_INTERVALS,interval)
+  ?evaluatePredictiveBaseline(allBars,{symbol,interval,feedScope:'single-venue IEX'})
+  :null;
  return {schemaVersion:1,source:'ALPACA_IEX',symbol,interval,mode:'HISTORICAL_COMPLETED_INTRADAY_BARS',
   feed:'iex',provider:'alpaca',coverage:'single-venue',adjustment:'split',bars,includesLivePrice:false,
   asOf:bars.at(-1)?.time||null,fetchedAt:new Date(current).toISOString(),
-  quality:{returnedBars:bars.length,rejectedBars:rejected,partialHistory:Boolean(payload.partialHistory),hasMore:Boolean(payload.hasMore),sourcePages:payload.pages??null},
+  predictiveResearch,
+  quality:{returnedBars:bars.length,totalCompletedBars:allBars.length,rejectedBars:rejected,partialHistory:Boolean(payload.partialHistory),hasMore:Boolean(payload.hasMore),sourcePages:payload.pages??null},
   limitations:['IEX single-venue historical intraday bars, not consolidated SIP or the complete market tape.',
   'Only completed intervals are presented. Gaps are never filled with synthetic zero-volume candles.',
   'No realtime streaming trade, quote, inferred VWAP, or calibrated forecast is inserted into this bar series.']};

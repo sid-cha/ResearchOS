@@ -52,39 +52,31 @@
  }
 
  function predictiveResearch(result){
-  const bars=result.bars, step={'1Min':60000,'5Min':300000}[result.interval];
-  if(!step)return '';
-  const label=b=>{
-   const range=b.high-b.low, body=Math.abs(b.close-b.open);
-   if(range===0||body<=range*.1)return 'Doji';
-   if(Math.min(b.open,b.close)-b.low>=2*body&&b.high-Math.max(b.open,b.close)<=body)return 'Hammer-shaped';
-   if(b.high-Math.max(b.open,b.close)>=2*body&&Math.min(b.open,b.close)-b.low<=body)return 'Shooting-star-shaped';
-   return b.close>b.open?'Up candle':'Down candle';
-  };
-  const contiguous=(a,b)=>Date.parse(b.time)-Date.parse(a.time)===step;
-  const last=bars.at(-1),prev=bars.at(-2);
-  let pattern=label(last);
-  if(prev&&contiguous(prev,last)&&prev.close<prev.open&&last.close>last.open&&last.open<=prev.close&&last.close>=prev.open)pattern='Bullish engulfing';
-  else if(prev&&contiguous(prev,last)&&prev.close>prev.open&&last.close<last.open&&last.open>=prev.close&&last.close<=prev.open)pattern='Bearish engulfing';
-  // Empirical conditional frequencies, not a calibrated ML forecast.
-  // Non-overlapping historical windows, excluding the current observation.
-  const rows=[];
-  for(let h=1;h<=5;h++){
-   const returns=[];
-   for(let i=1;i+h<bars.length-1;){
-    const a=bars[i-1],b=bars[i];
-    let match=label(b)===pattern;
-    if(pattern==='Bullish engulfing')match=a.close<a.open&&b.close>b.open&&b.open<=a.close&&b.close>=a.open;
-    if(pattern==='Bearish engulfing')match=a.close>a.open&&b.close<b.open&&b.open>=a.close&&b.close<=a.open;
-    if(contiguous(a,b)&&match&&bars.slice(i+1,i+h+1).every((v,j)=>contiguous(bars[i+j],v))){
-     returns.push(bars[i+h].close/b.close-1);i+=h+2;
-    }else i++;
-   }
-   const n=returns.length, pct=k=>(100*k/n).toFixed(1)+'%';
-   const up=returns.filter(v=>v>.0005).length,down=returns.filter(v=>v<-.0005).length;
-   rows.push('<tr><td>T+'+h+'</td><td>'+n+'</td><td>'+(n>=20?pct(up):'—')+'</td><td>'+(n>=20?pct(down):'—')+'</td><td>'+(n>=20?pct(n-up-down):'—')+'</td></tr>');
-  }
-  return '<section class="candle-metrics" style="display:block"><h3>Predictive Intelligence · experimental baseline</h3><p>Latest completed pattern: <strong>'+escapeText(pattern)+'</strong> · '+escapeText(last.time)+' UTC</p><p>Historical matching-pattern outcomes, relative to the signal close. Neutral ±5 basis points. Minimum 20 non-overlapping observations per horizon; missing values are withheld.</p><table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Samples</th><th>Up</th><th>Down</th><th>Neutral</th></tr></thead><tbody>'+rows.join('')+'</tbody></table><p>Single-venue IEX historical sample only; not a calibrated forecast or live signal. No bid/ask, executed order flow, futures or options inputs in this version. No transaction costs or out-of-sample validation.</p></section>';
+  const report=result?.predictiveResearch;
+  if(!report||!['1Min','5Min'].includes(result.interval))return '';
+  const fmtPct=v=>v===null||v===undefined?'—':(100*v).toFixed(1)+'%';
+  const fmtCi=(rate,ci)=>rate===null||!ci?'—':fmtPct(rate)+' ('+(100*ci.low).toFixed(0)+'–'+(100*ci.high).toFixed(0)+'%)';
+  const rows=(report.horizons||[]).map(h=>
+   '<tr><td>'+escapeText(h.label)+'</td><td>'+h.n+'</td><td>'+
+   (h.abstained?'—':fmtCi(h.upRate,h.upCi95))+'</td><td>'+
+   (h.abstained?'—':fmtCi(h.downRate,h.downCi95))+'</td><td>'+
+   (h.abstained?'—':fmtPct(h.neutralRate))+'</td><td>'+
+   (h.unconditional?.n?fmtPct(h.unconditional.upRate)+' (n='+h.unconditional.n+')':'—')+'</td></tr>'
+  ).join('');
+  const cov=report.coverage||{};
+  const wf=report.walkForward||{};
+  const wfText=wf.abstained
+   ?'Walk-forward split: withheld ('+escapeText(wf.abstentionReason||'insufficient chronological samples')+')'
+   :'Walk-forward split: evaluated (embargo '+escapeText(String(wf.embargoBars||0))+' bars)';
+  const patternLine=report.latestPattern
+   ?'Latest completed pattern: <strong>'+escapeText(report.latestPattern)+'</strong> · '+escapeText(report.featureAsOf||'')
+   :escapeText(report.abstentionReason||'Pattern classification withheld.');
+  return '<section class="candle-metrics" style="display:block"><h3>Predictive Intelligence · '+escapeText(report.modelVersion||'baseline')+'</h3>'+
+   '<p>'+patternLine+'</p>'+
+   '<p>Coverage: '+escapeText(String(cov.totalBars||0))+' bars · '+escapeText(String(cov.contiguousPairs||0))+' contiguous · '+escapeText(String(cov.discontinuities||0))+' gaps. Neutral ±'+escapeText(String(report.neutralBandBps||5))+' bps. Min '+escapeText(String(report.minSamples||20))+' non-overlapping observations per horizon (95% Wilson CI).</p>'+
+   (rows?'<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Samples</th><th>Up (95% CI)</th><th>Down (95% CI)</th><th>Neutral</th><th>Baseline Up</th></tr></thead><tbody>'+rows+'</tbody></table>':'')+
+   '<p>'+wfText+'</p>'+
+   '<p>'+escapeText((report.limitations||[]).join(' '))+'</p></section>';
  }
  function draw(result){
   const bars=result.bars;
