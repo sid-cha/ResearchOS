@@ -221,6 +221,9 @@ def train_research_models(archive, market_paths, *, as_of=None, spread_aware=Fal
         "snapshotSha256": snapshot["sha256"], "symbol": snapshot["symbol"], "asOf": utc_text(cutoff),
         "barFeed": snapshot["feed"], "marketInputs": inputs.provenance, "featureCoverage": coverage,
         "completedBars": len(rows), "calendarSource": snapshot["calendar"]["source"],
+        "corporateActionsWithoutPublicationTime": sum(
+            event["knownAt"] is None for event in snapshot.get("corporateActions", {}).get("events", [])
+        ),
         "horizons": [evaluate_horizon(rows, horizon, bool(coverage)) for horizon in range(1, 6)],
         "limitations": [
             "Offline evaluation of supplied archives. Raw bar publication vintage and historical quote coverage are user-supplied.",

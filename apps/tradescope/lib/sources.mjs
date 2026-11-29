@@ -108,6 +108,46 @@ export function makeSources({fetchImpl=fetch,env=process.env,instrumentResolver}
     return {symbol,source:`ALPACA_${feed.toUpperCase()}`,feed,coverage:feed==='iex'?'single-venue':'entitled SIP',bars,hasMore,partialHistory:hasMore,pages,adjustment,start:first,end:last,fetchedAt:new Date().toISOString()};
    });
   },
+  async corporateActions(symbol,{start,end}={}){
+   const day=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
+    Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+   if(!day(start)||!day(end)||start>end||Date.parse(end)-Date.parse(start)>366*86400000){
+    throw sourceError('Choose an inclusive corporate-action process-date range of at most 367 days');
+   }
+   await requireInstrument(symbol);
+   const kinds={cash_dividends:'dividend',forward_splits:'split',reverse_splits:'split'};
+   const records=new Map(),tokens=new Set();
+   let token=null;
+   for(let page=0;page<5;page++){
+    const params=new URLSearchParams({symbols:symbol,start,end,types:'cash_dividend,forward_split,reverse_split',
+     region:'us',data_quality:'complete',sort:'asc',limit:'1000'});
+    if(token)params.set('page_token',token);
+    const data=await alpaca('/v1/corporate-actions?'+params);
+    const groups=data?.corporate_actions;
+    if(!groups||typeof groups!=='object'||Array.isArray(groups))throw sourceError('Malformed corporate-action response',502);
+    let count=0;
+    for(const [group,kind] of Object.entries(kinds)){
+     const rows=Object.hasOwn(groups,group)?groups[group]:[];
+     if(!Array.isArray(rows)||(count+=rows.length)>1000)throw sourceError('Malformed corporate-action page',502);
+     for(const row of rows){
+      if(row?.symbol!==symbol||typeof row.id!=='string'||!row.id||row.id.length>120||
+         !day(row.ex_date)||!day(row.process_date)){
+       throw sourceError('Malformed corporate-action record',502);
+      }
+      const event={sourceEventId:row.id,kind,exDate:row.ex_date,processDate:row.process_date};
+      const prior=records.get(row.id);
+      if(prior&&JSON.stringify(prior)!==JSON.stringify(event))throw sourceError('Conflicting corporate-action records',502);
+      records.set(row.id,event);
+     }
+    }
+    const next=data.next_page_token;
+    if(next===null||next==='')return {schemaVersion:1,source:'ALPACA_CORPORATE_ACTIONS',symbol,
+     processStart:start,processEnd:end,observedAt:new Date().toISOString(),events:[...records.values()]};
+    if(typeof next!=='string'||next.length>2048||tokens.has(next))throw sourceError('Invalid corporate-action pagination',502);
+    tokens.add(next);token=next;
+   }
+   throw sourceError('Corporate-action response was truncated; narrow the process-date range',502);
+  },
   async intradayBars(symbol,{interval='5Min',days=7,feed='iex',adjustment='split'}={}){
    const intervals=new Set(['1Min','5Min','15Min','1Hour']);
    if(!intervals.has(interval)||!Number.isInteger(days)||days<1||days>14||!['iex','sip'].includes(feed)||!['raw','split'].includes(adjustment))throw sourceError('Choose a bounded intraday interval, supported feed and adjustment');

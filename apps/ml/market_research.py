@@ -16,7 +16,9 @@ def main():
     prepare.add_argument("--start", required=True)
     prepare.add_argument("--end", required=True)
     prepare.add_argument("--regular-only", action="store_true", help="Discard bars outside generated session windows")
-    prepare.add_argument("--actions")
+    action_input = prepare.add_mutually_exclusive_group()
+    action_input.add_argument("--actions")
+    action_input.add_argument("--alpaca-actions")
     prepare.add_argument("--actions-source")
     for name in ("pack", "unpack"):
         command = commands.add_parser(name)
@@ -44,7 +46,7 @@ def main():
                 parser.error("--actions and --actions-source must be supplied together")
             digest = prepare_snapshot(
                 args.input, args.output, args.exchange, args.start, args.end, args.actions, args.actions_source,
-                regular_only=args.regular_only,
+                regular_only=args.regular_only, alpaca_actions=args.alpaca_actions,
             )
         elif args.command == "pack":
             digest = pack_snapshot(args.input, args.output)

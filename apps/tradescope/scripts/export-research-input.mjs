@@ -57,13 +57,19 @@ async function exportCapture(dir,id,symbol,kind,output){
  })+'\n',{flag:'wx',mode:0o600});
 }
 
+async function exportActions(symbol,start,end,output){
+ const data=await makeSources().corporateActions(symbol,{start,end});
+ await writeFile(output,JSON.stringify(data)+'\n',{flag:'wx',mode:0o600});
+}
+
 try{
  const [command,...args]=process.argv.slice(2);
- if(args.length!==5||!['bars','capture'].includes(command)){
-  throw new Error('Usage: export-research-input.mjs bars SYMBOL INTERVAL DAYS FEED OUTPUT | capture DIR ID SYMBOL KIND OUTPUT');
+ if(!((command==='actions'&&args.length===4)||(['bars','capture'].includes(command)&&args.length===5))){
+  throw new Error('Usage: export-research-input.mjs bars SYMBOL INTERVAL DAYS FEED OUTPUT | capture DIR ID SYMBOL KIND OUTPUT | actions SYMBOL PROCESS_START PROCESS_END OUTPUT');
  }
  if(command==='bars')await exportBars(...args);
- else await exportCapture(...args);
+ else if(command==='capture')await exportCapture(...args);
+ else await exportActions(...args);
 }catch(error){
  console.error(error.message);
  process.exitCode=1;

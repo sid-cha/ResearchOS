@@ -522,3 +522,18 @@ node apps/tradescope/scripts/export-research-input.mjs capture PATH_TO_CAPTURES 
 node apps/tradescope/scripts/export-research-input.mjs capture PATH_TO_CAPTURES CAPTURE_ID SPY trades trades.json
 python apps/ml/market_research.py train archive.parquet --quotes quotes.json --trades trades.json --spread-aware
 ```
+
+To enrich a US-equity snapshot with Alpaca split and cash-dividend records:
+
+```sh
+node --env-file-if-exists=apps/tradescope/.env apps/tradescope/scripts/export-research-input.mjs actions SPY 2025-11-01 2025-12-31 actions.json
+python apps/ml/market_research.py prepare bars.json snapshot.json --exchange XNYS --start 2025-11-12 --end 2025-11-28 --alpaca-actions actions.json
+```
+
+The first command queries Alpaca's corporate-action date window. Allow for
+records processed outside the bar range. Archive preparation uses the ex-date
+and the selected exchange's regular session open to place each raw-price reset.
+It preserves Alpaca's process date, record ID, and the time the export was
+observed. Original publication time is unknown for these records, so they
+are used as retrospective reset markers. Use the timestamped CSV path when
+you have independent availability evidence.

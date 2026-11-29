@@ -7,6 +7,7 @@ import subprocess
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zoneinfo import ZoneInfo
 
 import exchange_calendars as calendars
 import pandas as pd
@@ -63,8 +64,39 @@ def read_json(path, *, limit=32 * 1024 * 1024):
     return json.loads(contents)
 
 
+def import_alpaca_actions(path, symbol, sessions, first, last):
+    export = read_json(path)
+    if not isinstance(export, dict) or (export.get("schemaVersion"), export.get("source"), export.get("symbol")) != (
+        1, "ALPACA_CORPORATE_ACTIONS", symbol
+    ):
+        raise ValueError("Expected a version 1 Alpaca corporate-action export for the bar symbol")
+    rows = export.get("events")
+    if not isinstance(rows, list) or len(rows) > 5000:
+        raise ValueError("Expected at most 5000 Alpaca corporate actions")
+    if not isinstance(export.get("observedAt"), str):
+        raise ValueError("Missing Alpaca corporate-action observation time")
+    eastern = ZoneInfo("America/New_York")
+    opens = {}
+    for row in sessions:
+        session_day = datetime.fromisoformat(row["open"]).astimezone(eastern).date().isoformat()
+        opens.setdefault(session_day, row["open"])
+    events = []
+    for row in rows:
+        ex_date = date.fromisoformat(row["exDate"]).isoformat()
+        if not first <= ex_date <= last:
+            continue
+        if ex_date not in opens:
+            raise ValueError(f"Alpaca ex-date {ex_date} has no matching session in the chosen US exchange calendar")
+        events.append({
+            "kind": row["kind"], "effectiveAt": opens[ex_date], "knownAt": None,
+            "observedAt": export["observedAt"], "sourceEventId": row["sourceEventId"],
+            "exDate": ex_date, "processDate": row["processDate"],
+        })
+    return {"source": export["source"], "events": events}
+
+
 def prepare_snapshot(
-    raw_path, output, exchange, first, last, actions_path=None, actions_source=None, *, regular_only=False
+    raw_path, output, exchange, first, last, actions_path=None, actions_source=None, *, regular_only=False, alpaca_actions=None
 ):
     raw = read_json(raw_path)
     raw["calendar"] = exchange_sessions(exchange, first, last)
@@ -80,6 +112,10 @@ def prepare_snapshot(
             if position >= 0 and start + step <= intervals[position][1]:
                 regular.append(row)
         raw["bars"] = regular
+    if alpaca_actions:
+        raw["corporateActions"] = import_alpaca_actions(
+            alpaca_actions, raw["symbol"], raw["calendar"]["sessions"], first, last
+        )
     if actions_path:
         with Path(actions_path).open(newline="", encoding="utf-8") as source:
             reader = csv.DictReader(source)

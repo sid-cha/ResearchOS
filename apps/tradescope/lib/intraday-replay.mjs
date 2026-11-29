@@ -45,12 +45,19 @@ export function createIntradaySnapshot(input){
  if(input.corporateActions!==undefined){
   const actions=input.corporateActions;
   if(!Array.isArray(actions?.events)||actions.events.length>5000)throw new Error('Invalid corporate-action records');
-  const events=actions.events.map(({kind,effectiveAt,knownAt})=>{
+  const events=actions.events.map(({kind,effectiveAt,knownAt,observedAt,sourceEventId,exDate,processDate})=>{
    if(!['split','dividend'].includes(kind))throw new Error('Unsupported corporate-action kind');
-   const event={kind,effectiveAt:utc(effectiveAt),knownAt:utc(knownAt)};
+   const event={kind,effectiveAt:utc(effectiveAt),knownAt:knownAt===null?null:utc(knownAt)};
+   if(knownAt===null){
+    const validDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
+     Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+    if(!validDay(exDate)||!validDay(processDate))throw new Error('Invalid corporate-action source dates');
+    return {...event,observedAt:utc(observedAt),sourceEventId:label(sourceEventId),exDate,processDate};
+   }
    if(event.knownAt>capturedAt)throw new Error('Corporate action was unavailable at snapshot capture');
    return event;
-  }).sort((a,b)=>a.effectiveAt.localeCompare(b.effectiveAt)||a.kind.localeCompare(b.kind)||a.knownAt.localeCompare(b.knownAt));
+  }).sort((a,b)=>a.effectiveAt.localeCompare(b.effectiveAt)||a.kind.localeCompare(b.kind)||(a.knownAt??a.observedAt).localeCompare(b.knownAt??b.observedAt)||
+   (a.sourceEventId??'').localeCompare(b.sourceEventId??''));
   corporateActions={source:label(actions.source),events};
  }
  const step=PREDICTIVE_INTERVALS[interval];
@@ -126,7 +133,8 @@ export function replayIntradaySnapshot(snapshot,{asOf=snapshot?.capturedAt,oneWa
   schemaVersion:1,method:'next-open-one-bar-persistence-v1',snapshotSha256:data.sha256,
   symbol:data.symbol,interval:data.interval,source:data.source,feed:data.feed,calendarSource:data.calendar.source,
   adjustment:data.adjustment,asOf:cutoff,oneWayCostBps,completedBarN,eligibleN,
-  corporateActions:data.corporateActions?{source:data.corporateActions.source,resets:actionResets}:null,
+  corporateActions:data.corporateActions?{source:data.corporateActions.source,resets:actionResets,
+   recordsWithoutPublicationTime:actions.filter(action=>action.knownAt===null).length}:null,
   strategies:Object.fromEntries(Object.entries(strategies).map(([name,{trades,gross,net}])=>[
    name,{trades,grossMeanBpsPerOpportunity:eligibleN?gross*10000/eligibleN:null,
     netMeanBpsPerOpportunity:eligibleN?net*10000/eligibleN:null}
@@ -134,7 +142,7 @@ export function replayIntradaySnapshot(snapshot,{asOf=snapshot?.capturedAt,oneWa
   limitations:[
    'Retrospective raw OHLCV and caller-supplied session windows; original data vintage is not established.',
    'Signals use the preceding completed close-to-close return. Fills assume next open and same-bar close, with flat exposure across gaps and sessions.',
-   'Returns are equal-notional averages per eligible opportunity. Costs are a fixed assumption. Spreads and fill availability are unverified. Supplied effective corporate actions reset history on raw prices; no price adjustments are estimated.'
+   'Returns are equal-notional averages per eligible opportunity. Costs are a fixed assumption. Spreads and fill availability are unverified. Effective corporate actions reset raw-price history retrospectively. Original availability is unknown for records with a null knownAt.'
   ]
  };
 }
