@@ -4,7 +4,7 @@
  * enforce uniform pattern-classification precedence, report Wilson 95% CIs,
  * compare against unconditional baselines, and enforce chronological splits.
  */
-import {normalizeIntradayBars} from './intraday-chart.mjs';
+import {createIntradayResearch} from './intraday-chart.mjs';
 
 export const PREDICTIVE_INTERVALS=Object.freeze({'1Min':60000,'5Min':300000});
 export const PREDICTIVE_MODEL_VERSION='predictive-baseline-v1';
@@ -177,8 +177,8 @@ export function evaluatePredictiveBaseline(bars,{symbol=null,interval='5Min',fee
   ]};
 }
 
-export function createPredictiveBaselineApi({sources,now=Date.now,evaluate=null}={}){
- if(typeof sources?.intradayBars!=='function')throw new TypeError('Predictive baseline API requires a bounded intraday source adapter');
+export function createPredictiveBaselineApi({sources,now=Date.now,evaluate=null,
+ loadIntraday=createIntradayResearch({sources,now,evaluate})}={}){
  return async(req,res,url)=>{
   if(url.pathname!=='/api/research/predictive')return false;
   const reply=(status,data)=>{if(!res.writableEnded){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));}};
@@ -186,15 +186,8 @@ export function createPredictiveBaselineApi({sources,now=Date.now,evaluate=null}
    if(req.method!=='GET')throw fail('Method not allowed',405);
    const symbol=url.searchParams.get('symbol')||'',interval=url.searchParams.get('interval')||'5Min';
    if(!SYMBOLS.has(symbol)||!Object.hasOwn(PREDICTIVE_INTERVALS,interval))throw fail('Choose supported security and 1Min or 5Min interval');
-   const source=await sources.intradayBars(symbol,{interval,days:7,feed:'iex'});
-   const normalized=normalizeIntradayBars(source,{symbol,interval,now:now()});
-   if(typeof evaluate==='function'){
-    const evaluated=await evaluate(normalized.bars,{symbol,interval,feedScope:'single-venue IEX'});
-    const payload=evaluated?.result?{...evaluated.result,engine:evaluated.engine}:{...evaluated,engine:'custom'};
-    reply(200,payload);
-   }else{
-    reply(200,{...normalized.predictiveResearch,engine:'js-reference'});
-   }
+   const {predictiveResearch}=await loadIntraday(symbol,interval);
+   reply(200,predictiveResearch);
   }catch(error){
    const status=[400,405,429,503,504].includes(error?.status)?error.status:502;
    reply(status,{error:status===502?'Predictive baseline unavailable; check source configuration, entitlement and coverage.':error.message});

@@ -8,7 +8,7 @@ import {
  createPredictiveBaselineApi,
  PREDICTIVE_MODEL_VERSION
 } from '../lib/predictive-baseline.mjs';
-import {normalizeIntradayBars} from '../lib/intraday-chart.mjs';
+import {createIntradayChartApi,createIntradayResearch,normalizeIntradayBars} from '../lib/intraday-chart.mjs';
 
 const STEP_5M=300000;
 const START=Date.parse('2026-11-10T14:30:00.000Z');
@@ -149,4 +149,48 @@ test('createPredictiveBaselineApi validates parameters, rejects POST and masks p
  const badRes=await fetch(badBase+'/api/research/predictive?symbol=NVDA&interval=5Min');
  assert.equal(badRes.status,502);
  assert.doesNotMatch(JSON.stringify(await badRes.json()),/SECRET_PROVIDER_TOKEN/);
+});
+
+test('chart and predictive endpoints share one evaluation of all completed bars',async t=>{
+ const rawBars=Array.from({length:501},(_,i)=>{
+  const {time,open,high,low,close,volume}=makeBar(i);
+  return {t:time,o:open,h:high,l:low,c:close,v:volume};
+ });
+ let loads=0,evaluations=0;
+ const loadIntraday=createIntradayResearch({
+  now:()=>START+500*STEP_5M,
+  sources:{async intradayBars(symbol,{interval}){
+   loads++;
+   return {source:'ALPACA_IEX',feed:'iex',interval,bars:rawBars};
+  }},
+  async evaluate(bars,options){
+   evaluations++;
+   assert.equal(bars.length,500);
+   return {result:evaluatePredictiveBaseline(bars,options),engine:'quant-core-cpp'};
+  }
+ });
+ const chartApi=createIntradayChartApi({loadIntraday});
+ const predictiveApi=createPredictiveBaselineApi({loadIntraday});
+ const base=await serve(t,async(req,res,url)=>{
+  if(await chartApi(req,res,url))return;
+  if(await predictiveApi(req,res,url))return;
+  res.writeHead(404).end();
+ });
+ const query='?symbol=NVDA&interval=5Min';
+ const [chartResponse,predictiveResponse]=await Promise.all([
+  fetch(base+'/api/chart/intraday'+query),
+  fetch(base+'/api/research/predictive'+query)
+ ]);
+ assert.equal(chartResponse.status,200);
+ assert.equal(predictiveResponse.status,200);
+ const chart=await chartResponse.json();
+ const report=await predictiveResponse.json();
+ assert.equal(chart.bars.length,400);
+ assert.equal(chart.quality.rejectedBars,1);
+ assert.equal(report.coverage.totalBars,500);
+ assert.equal(report.engine,'quant-core-cpp');
+ assert.deepEqual(chart.predictiveResearch,report);
+ assert.deepEqual(await (await fetch(base+'/api/research/predictive'+query)).json(),report);
+ assert.equal(loads,1);
+ assert.equal(evaluations,1);
 });
