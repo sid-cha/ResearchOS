@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PredictiveBaselineResult",
+  "description": "Versioned predictive baseline output contract with explicit source coverage, confidence intervals, and abstention.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "modelVersion",
+    "interval",
+    "feedScope",
+    "abstained",
+    "featureAsOf",
+    "coverage",
+    "horizons",
+    "walkForward",
+    "limitations"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "modelVersion": { "type": "string" },
+    "symbol": { "type": ["string", "null"] },
+    "interval": { "type": "string" },
+    "feedScope": { "type": "string" },
+    "abstained": { "type": "boolean" },
+    "abstentionReason": { "type": ["string", "null"] },
+    "featureAsOf": { "type": ["string", "null"] },
+    "latestPattern": { "type": ["string", "null"] },
+    "neutralBandBps": { "type": "number" },
+    "minSamples": { "type": "integer", "minimum": 1 },
+    "coverage": {
+      "type": "object",
+      "required": ["totalBars", "contiguousPairs", "discontinuities"],
+      "properties": {
+        "totalBars": { "type": "integer", "minimum": 0 },
+        "contiguousPairs": { "type": "integer", "minimum": 0 },
+        "discontinuities": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "horizons": { "type": "array" },
+    "walkForward": { "type": "object" },
+    "limitations": { "type": "array", "items": { "type": "string" } }
+  }
+}
