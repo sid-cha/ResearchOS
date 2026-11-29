@@ -5,6 +5,7 @@
  * compare against unconditional baselines, and enforce chronological splits.
  */
 import {createIntradayResearch} from './intraday-chart.mjs';
+import {buildMarketContexts,CONTEXT_FEATURES,CONTEXT_LOOKBACK_BARS} from './predictive-market-context.mjs';
 
 export const PREDICTIVE_INTERVALS=Object.freeze({'1Min':60000,'5Min':300000});
 export const PREDICTIVE_MODEL_VERSION='predictive-baseline-v1';
@@ -102,8 +103,8 @@ function outcomeClass(change,bandRatio){
  return change>bandRatio?0:change<-bandRatio?1:2;
 }
 
-function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples,{volatilityScaled=false}={}){
- const momentumLookbackBars=3;
+function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples,{volatilityScaled=false,contexts=null}={}){
+ const momentumLookbackBars=CONTEXT_LOOKBACK_BARS;
  const classes=['up','down','neutral'];
  const calibrationBinCount=5;
  const embargoBars=maxHorizons+momentumLookbackBars;
@@ -148,12 +149,16 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples,{volat
    n:0,probabilitySum:0,observed:0
   })));
   const foldResults=[];
+  const contextResults=contexts?Object.fromEntries(CONTEXT_FEATURES.map(feature=>[
+   feature,{scoredN:0,contextLoss:0,patternLoss:0}
+  ])):null;
   const regimes={
    lowerVolatility:{eligibleN:0,scoredN:0,patternLoss:0,unconditionalLoss:0},
    higherVolatility:{eligibleN:0,scoredN:0,patternLoss:0,unconditionalLoss:0}
   };
   for(const fold of folds){
    const unconditional=[0,0,0],byPattern=new Map();
+   const byContext=new Map();
    const trainingRows=[],trainingVolatility=[];
    let nextIndex=1;
    for(const row of observations){
@@ -181,6 +186,16 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples,{volat
      counts[outcome]++;
      byPattern.set(row.pattern,counts);
      unconditional[outcome]++;
+     if(contextResults){
+      for(const feature of CONTEXT_FEATURES){
+       const value=contexts[row.index]?.[feature];
+       if(value==null)continue;
+       const key=JSON.stringify([row.pattern,feature,value]);
+       const contextCounts=byContext.get(key)||[0,0,0];
+       contextCounts[outcome]++;
+       byContext.set(key,contextCounts);
+      }
+     }
     }
    }
    let foldEligibleN=0,foldScoredN=0;
@@ -221,6 +236,21 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples,{volat
      loss.persistence+=(Number(k===persistence)-actual)**2;
      loss.momentum+=(Number(k===momentum)-actual)**2;
     }
+    if(contextResults){
+     for(const feature of CONTEXT_FEATURES){
+      const value=contexts[row.index]?.[feature];
+      const contextCounts=value==null?null:byContext.get(JSON.stringify([row.pattern,feature,value]));
+      const support=contextCounts?.reduce((sum,count)=>sum+count,0)??0;
+      if(support<minSamples)continue;
+      const result=contextResults[feature];
+      result.scoredN++;
+      for(let k=0;k<3;k++){
+       const actual=Number(k===outcome);
+       result.contextLoss+=(contextCounts[k]/support-actual)**2;
+       result.patternLoss+=(counts[k]/patternN-actual)**2;
+      }
+     }
+    }
    }
    eligibleN+=foldEligibleN;
    scoredN+=foldScoredN;
@@ -246,9 +276,17 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples,{volat
      unconditional:Number((unconditionalLoss/scoredN).toFixed(4))
     }}]
   ));
+  const marketContext=contextResults?Object.fromEntries(Object.entries(contextResults).map(
+   ([feature,{scoredN:matchedN,contextLoss,patternLoss}])=>[feature,{
+    scoredN:matchedN,coverage:eligibleN?Number((matchedN/eligibleN).toFixed(4)):null,
+    brier:matchedN<minSamples?null:{
+     context:Number((contextLoss/matchedN).toFixed(4)),pattern:Number((patternLoss/matchedN).toFixed(4))
+    }
+   }]
+  )):null;
   horizons.push({horizon,label:`T+${horizon}`,eligibleN,scoredN,
    coverage:eligibleN?Number((scoredN/eligibleN).toFixed(4)):null,abstained,observedNeutralRate:abstained?null:Number((neutralN/scoredN).toFixed(4)),
-   brier,reliability,volatilityRegimes,folds:foldResults});
+   brier,reliability,volatilityRegimes,...(marketContext?{marketContext}:{}),folds:foldResults});
  }
  const abstained=horizons.every(h=>h.abstained);
  return {method:'expanding-window-v2',neutralBandMethod:volatilityScaled?'training-volatility-scaled':'fixed',abstained,
@@ -296,7 +334,8 @@ export function evaluatePredictiveBaseline(bars,{symbol=null,interval='5Min',fee
    unconditional:{n:base.n,upRate:base.upRate,downRate:base.downRate,neutralRate:base.neutralRate}});
  }
 
- const walkForward=evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples);
+ const contexts=buildMarketContexts(bars,stepMs,bandRatio);
+ const walkForward=evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples,{contexts});
 
  const allAbstained=horizons.every(h=>h.abstained);
  return {schemaVersion:1,modelVersion:PREDICTIVE_MODEL_VERSION,symbol,interval,feedScope,
@@ -305,6 +344,9 @@ export function evaluatePredictiveBaseline(bars,{symbol=null,interval='5Min',fee
   featureAsOf,latestPattern,neutralBandBps,minSamples,
   coverage:{totalBars:bars.length,contiguousPairs,discontinuities},
   horizons,
+  marketContext:{method:'ohlcv-context-v1',lookbackBars:CONTEXT_LOOKBACK_BARS,
+   sessionBasis:'US Eastern time-of-day buckets; exchange closures and early closes are not inferred.',
+   latest:contexts.at(-1)},
   walkForward:{...walkForward,volatilityScaled:evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples,{volatilityScaled:true})},
   limitations:[
    'Single-venue IEX historical sample only; not a calibrated forecast or live signal.',

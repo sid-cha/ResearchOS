@@ -82,6 +82,21 @@
    fmtPct(wf.horizons?.[i]?.observedNeutralRate)+'</td><td>'+fmtPct(h.observedNeutralRate)+'</td><td>'+
    h.folds.map(f=>f.neutralBandBps===null?'—':f.neutralBandBps.toFixed(1)).join(' / ')+'</td></tr>'
   ).join('');
+  const contextNames={trend:'Trend',relativeVolume:'Relative volume',session:'Session time'};
+  const contextRows=(wf.horizons||[]).flatMap(h=>
+   Object.entries(h.marketContext||{}).map(([feature,score])=>
+    '<tr><td>'+escapeText(h.label)+'</td><td>'+escapeText(contextNames[feature]||feature)+'</td><td>'+
+    escapeText(String(score.scoredN))+'</td><td>'+fmtPct(score.coverage)+'</td><td>'+
+    (score.brier?.pattern.toFixed(3)??'—')+'</td><td>'+(score.brier?.context.toFixed(3)??'—')+'</td></tr>'
+   )
+  ).join('');
+  const context=report.marketContext?.latest;
+  const sessionNames={openingHour:'Opening hour',midSession:'Mid-session',closingHour:'Closing hour',outsideRegularHours:'Outside regular hours'};
+  const contextLine=context
+   ?'<p>Latest context · trend '+escapeText(context.trend??'unavailable')+' · relative volume '+
+    (context.volumeRatio==null?'unavailable':context.volumeRatio.toFixed(2)+'×')+' · '+
+    escapeText(sessionNames[context.session]||context.session)+' (ET clock)</p>'
+   :'';
   const wfText=wf.abstained
    ?'Walk-forward evaluation withheld ('+escapeText(wf.abstentionReason||'insufficient chronological samples')+')'
    :'Walk-forward evaluation across '+escapeText(String(wf.foldCount||1))+' folds with a '+escapeText(String(wf.embargoBars||0))+'-bar embargo.';
@@ -94,6 +109,10 @@
    (rows?'<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Samples</th><th>Up (95% CI)</th><th>Down (95% CI)</th><th>Neutral</th><th>Baseline Up</th></tr></thead><tbody>'+rows+'</tbody></table>':'')+
    '<p>'+wfText+'</p>'+
    (wfRows?'<table style="width:100%;text-align:left"><caption>Out-of-sample Brier scores (lower is better)</caption><thead><tr><th>Horizon</th><th>Scored / eligible</th><th>Pattern</th><th>Unconditional</th><th>Persistence</th><th>Momentum</th></tr></thead><tbody>'+wfRows+'</tbody></table>':'')+
+   (contextRows?'<details><summary>Point-in-time market context</summary>'+contextLine+
+    '<table style="width:100%;text-align:left"><caption>Matched out-of-sample Brier scores (lower is better)</caption>'+
+    '<thead><tr><th>Horizon</th><th>Feature</th><th>Scored</th><th>Coverage</th><th>Pattern</th>'+
+    '<th>Pattern + feature</th></tr></thead><tbody>'+contextRows+'</tbody></table></details>':contextLine)+
    (scaledRows?'<details><summary>Experimental volatility-scaled neutral band</summary>'+
     '<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Scored</th><th>Fixed neutral rate</th>'+
     '<th>Scaled neutral rate</th><th>Band by fold (bps)</th></tr></thead><tbody>'+scaledRows+'</tbody></table></details>':'')+

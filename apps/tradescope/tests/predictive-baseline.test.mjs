@@ -227,3 +227,25 @@ test('walk-forward scores the same held-out samples for each baseline without us
  assert.deepEqual(evaluatePredictiveBaseline(bars).walkForward,walkForward);
  assert.equal(evaluatePredictiveBaseline(bars,{minSamples:500}).walkForward.horizons[0].brier,null);
 });
+
+
+test('market context uses completed lookbacks without bridging gaps and compares matched samples',()=>{
+ const bars=Array.from({length:500},(_,i)=>makeBar(i,{open:100+i,high:102+i,low:99+i,close:101+i}));
+ const report=evaluatePredictiveBaseline(bars);
+ assert.equal(report.marketContext.latest.trend,'up');
+ assert.equal(report.marketContext.latest.volumeRatio,1);
+ assert.equal(report.marketContext.latest.completedAt,new Date(START+500*STEP_5M).toISOString());
+ const trend=report.walkForward.horizons[0].marketContext.trend;
+ assert.ok(trend.scoredN>20);
+ assert.deepEqual(trend.brier,{context:0,pattern:0});
+
+ const opening=bars.slice(0,4);
+ opening[3]={...opening[3],volume:2000};
+ const short=evaluatePredictiveBaseline(opening).marketContext.latest;
+ assert.equal(short.session,'openingHour');
+ assert.equal(short.relativeVolume,'high');
+ assert.equal(short.volumeRatio,2);
+ const gapped=evaluatePredictiveBaseline([opening[0],...opening.slice(2)]).marketContext.latest;
+ assert.equal(gapped.trend,null);
+ assert.equal(gapped.relativeVolume,null);
+});
