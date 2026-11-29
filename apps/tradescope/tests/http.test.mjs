@@ -30,7 +30,10 @@ test('historical SIP only accepts previous dates and response identifies the tru
   const oldGlobalFetch=global.fetch;
   global.fetch=async (url,opts)=>{
     if(String(url).includes('data.alpaca.markets')){
-      assert.ok(String(url).includes('feed=sip'));
+      const query=new URL(url).searchParams;
+      assert.equal(query.get('feed'),'sip');
+      assert.equal(query.get('start'),'2026-11-10T05:00:00.000Z');
+      assert.equal(query.get('end'),'2026-11-11T05:00:00.000Z');
       return new Response(JSON.stringify({trades:[{i:101,t:'2026-11-10T15:00:00Z',p:250.2,s:125,x:'V'}],next_page_token:null}),{status:200});
     }
     return oldGlobalFetch(url,opts);
@@ -40,7 +43,7 @@ test('historical SIP only accepts previous dates and response identifies the tru
     const base=`http://127.0.0.1:${s.address().port}`;
     const r=await oldGlobalFetch(`${base}/api/history?symbol=AAPL&date=2026-11-10&feed=sip`);
     assert.equal(r.status,200);
-    const data=await r.json();assert.equal(data.source,'ALPACA_SIP_HISTORY');assert.equal(data.trades[0].price,250.2);
+    const data=await r.json();assert.equal(data.source,'ALPACA_SIP_HISTORY');assert.equal(data.timezone,'America/New_York');assert.equal(data.trades[0].price,250.2);
     const invalid=await oldGlobalFetch(`${base}/api/history?symbol=AAPL&date=2099-11-10&feed=sip`);
     assert.equal(invalid.status,400);
   }finally{await new Promise(r=>s.close(r));global.fetch=oldGlobalFetch;}

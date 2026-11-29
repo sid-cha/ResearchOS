@@ -13,7 +13,7 @@ const TREE=[
    {id:'recordings',label:'Capture & Replay',href:'/market-capture.html'},
    {id:'replay',label:'Replay Lab',href:'/#replay'}]},
   {id:'market-data',label:'Market Data',tools:[
-   {id:'overview',label:'Market Overview',href:'/market-hub.html#overview'},
+   {id:'overview',label:'Market Dashboard',href:'/market-hub.html#overview'},
    {id:'dashboard',label:'Stock Dashboard',href:'/market-hub.html#dashboard'},
    {id:'compare',label:'Compare',href:'/market-hub.html#compare'},
    {id:'financials',label:'Financials',href:'/market-hub.html#financials'},
@@ -112,6 +112,7 @@ const nativeNav=header.querySelector('nav:not(.ts-hierarchy-nav)');
 if(nativeNav){nativeNav.hidden=true;nativeNav.setAttribute('aria-hidden','true');}
 const shell=document.createElement('section');shell.className='ts-hierarchy';shell.setAttribute('aria-label','ResearchOS three-level navigation');
 shell.id='researchosNavigation';
+document.body.classList?.add('ts-shell-active');
 header.insertAdjacentElement('afterend',shell);
 let selectedGroup=null,selectedSection=null;
 const $=(selector)=>document.querySelector(selector);
@@ -153,8 +154,7 @@ function render(){
   },{links:true,active:active.group===group.id&&active.section===section.id?active.id:null})
  );
  const detail=document.createElement('p');detail.className='ts-hierarchy-caption';
- detail.textContent='ACTIVE WORKSPACE  /  '+active.groupLabel+'  ›  '+active.sectionLabel+'  ›  '+active.label+
-  '  ·  Provider coverage is source-specific; pilot and simulated results remain labeled.';
+ detail.textContent=active.groupLabel+' / '+active.sectionLabel+' / '+active.label;
  shell.append(detail);
 }
 function selectFromLocation(){

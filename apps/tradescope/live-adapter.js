@@ -363,10 +363,15 @@
       state.pollLastEvent = rows.at(-1)?.eventTime || null;
       state.pollIngestedAt = data.fetchedAt || null;
       addRows(rows);
-      setStatus(`${rows.length} real ${state.feed.toUpperCase()} historical trades · ${symbol} · ${date}${data.hasMore ? ' · newest 1,000 only' : ''}`,'ok');
+      if(rows.length) setStatus(`${rows.length} real ${state.feed.toUpperCase()} historical trades · ${symbol} · ${date} ET${data.hasMore ? ' · newest 1,000 only' : ''}`,'ok');
+      else setStatus(`No trades returned for ${symbol} on ${date} ET. Try another trading date or check the selected feed's coverage.`,'pending');
       renderHealth();
     } catch (error) {
-      if (current(generation,'HISTORY') && state.historyRequest===controller && (!controller.signal.aborted || controller.deadlineExpired)) setStatus('HISTORY ERROR: '+(controller.deadlineExpired ? 'Historical request timed out' : error.message),'failed');
+      if (current(generation,'HISTORY') && state.historyRequest===controller && (!controller.signal.aborted || controller.deadlineExpired)){
+        const message=controller.deadlineExpired?'Historical request timed out':error.message;
+        const hint=feed==='sip'&&/authentication|entitlement/i.test(message)?'. Check your SIP entitlement or choose IEX.':'';
+        setStatus('HISTORY ERROR: '+message+hint,'failed');
+      }
     } finally {
       if (state.historyRequest === controller) state.historyRequest = null;
     }
@@ -376,9 +381,11 @@
   byId('modeHistory').addEventListener('click',history);
   byId('loadHistory').addEventListener('click',loadHistory);
   window.addEventListener('pagehide',() => resetMarketState('DEMO'));
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate()-1);
-  byId('historyDate').value = yesterday.toISOString().slice(0,10);
-  byId('historyDate').max = new Date().toISOString().slice(0,10);
+  const easternDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+  const today=easternDate.format(new Date());
+  const prior=new Date(today+'T00:00:00Z');
+  do{prior.setUTCDate(prior.getUTCDate()-1);}while([0,6].includes(prior.getUTCDay()));
+  byId('historyDate').value=prior.toISOString().slice(0,10);
+  byId('historyDate').max=today;
   renderHealth();
 })();
