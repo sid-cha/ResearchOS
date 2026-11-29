@@ -70,6 +70,13 @@
    h.brier.pattern.toFixed(3)+'</td><td>'+h.brier.unconditional.toFixed(3)+'</td><td>'+
    h.brier.persistence.toFixed(3)+'</td><td>'+(h.brier.momentum?.toFixed(3)??'—')+'</td></tr>'
   ).join('');
+  const reliabilityRows=(wf.horizons||[]).flatMap(h=>
+   Object.entries(h.reliability||{}).flatMap(([outcome,bins])=>bins.map(bin=>
+    '<tr><td>'+escapeText(h.label)+'</td><td>'+escapeText(outcome)+'</td><td>'+
+    fmtPct(bin.lower)+'–'+fmtPct(bin.upper)+'</td><td>'+escapeText(String(bin.n))+'</td><td>'+
+    fmtPct(bin.meanProbability)+'</td><td>'+fmtCi(bin.observedRate,bin.observedCi95)+'</td></tr>'
+   ))
+  ).join('');
   const wfText=wf.abstained
    ?'Walk-forward evaluation withheld ('+escapeText(wf.abstentionReason||'insufficient chronological samples')+')'
    :'Walk-forward evaluation across '+escapeText(String(wf.foldCount||1))+' folds with a '+escapeText(String(wf.embargoBars||0))+'-bar embargo.';
@@ -82,6 +89,9 @@
    (rows?'<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Samples</th><th>Up (95% CI)</th><th>Down (95% CI)</th><th>Neutral</th><th>Baseline Up</th></tr></thead><tbody>'+rows+'</tbody></table>':'')+
    '<p>'+wfText+'</p>'+
    (wfRows?'<table style="width:100%;text-align:left"><caption>Out-of-sample Brier scores (lower is better)</caption><thead><tr><th>Horizon</th><th>Scored / eligible</th><th>Pattern</th><th>Unconditional</th><th>Persistence</th><th>Momentum</th></tr></thead><tbody>'+wfRows+'</tbody></table>':'')+
+   (reliabilityRows?'<details><summary>Out-of-sample probability reliability</summary>'+
+    '<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Outcome</th><th>Probability bin</th>'+
+    '<th>Samples</th><th>Mean probability</th><th>Observed (95% CI)</th></tr></thead><tbody>'+reliabilityRows+'</tbody></table></details>':'')+
    '<p>'+escapeText((report.limitations||[]).join(' '))+'</p></section>';
  }
  function draw(result){
