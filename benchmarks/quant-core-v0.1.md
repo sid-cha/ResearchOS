@@ -23,3 +23,20 @@
 ## Cross-Language Parity
 
 Verified via `apps/tradescope/tests/quant-core-parity.test.mjs` against `apps/tradescope/lib/predictive-baseline.mjs` on 240-bar intraday series with injected discontinuities (`2/2` tests passing, `0` skipped when `quant_core_cli.exe` is built; automatic `js-reference` fallback when binary is absent or disabled).
+
+## TradeScope predictive API
+
+Run the loopback benchmark from the repository root after building QuantCore.
+Set `QUANT_CORE_CLI_PATH` if the CLI is outside the default build directory.
+
+```sh
+node apps/tradescope/scripts/benchmark-predictive.mjs 1000 20
+```
+
+Arguments set the number of synthetic five-minute bars and measured iterations
+per mode. Both modes use the real predictive HTTP handler, normalization,
+walk-forward evaluation and JSON encoding/decoding. Each cache miss is followed
+by a cache hit. The native adapter currently computes the JS result as well as
+invoking the C++ executable, so this measures the cost of that whole path. The
+script reports p50, p95, serial throughput and runtime metadata. It uses an
+in-memory source fixture and excludes vendor network latency.
