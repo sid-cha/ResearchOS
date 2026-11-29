@@ -104,6 +104,8 @@ function outcomeClass(change,bandRatio){
 
 function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
  const momentumLookbackBars=3;
+ const classes=['up','down','neutral'];
+ const calibrationBinCount=5;
  const embargoBars=maxHorizons+momentumLookbackBars;
  const end=bars.length-1;
  const midpoint=Math.floor(end/2);
@@ -132,6 +134,9 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
 
   let eligibleN=0,scoredN=0;
   const loss={pattern:0,unconditional:0,persistence:0,momentum:0};
+  const calibration=classes.map(()=>Array.from({length:calibrationBinCount},()=>({
+   n:0,probabilitySum:0,observed:0
+  })));
   const foldResults=[];
   for(const fold of folds){
    const unconditional=[0,0,0],byPattern=new Map();
@@ -160,7 +165,13 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
     foldScoredN++;
     for(let k=0;k<3;k++){
      const actual=Number(k===row.outcome);
-     loss.pattern+=(counts[k]/patternN-actual)**2;
+     const probability=counts[k]/patternN;
+     loss.pattern+=(probability-actual)**2;
+     const binIndex=Math.min(calibrationBinCount-1,Math.floor(probability*calibrationBinCount));
+     const bin=calibration[k][binIndex];
+     bin.n++;
+     bin.probabilitySum+=probability;
+     bin.observed+=actual;
      loss.unconditional+=(unconditional[k]/trainN-actual)**2;
      loss.persistence+=(Number(k===row.persistence)-actual)**2;
      loss.momentum+=(Number(k===row.momentum)-actual)**2;
@@ -176,8 +187,15 @@ function evaluateWalkForward(bars,stepMs,maxHorizons,bandRatio,minSamples){
   const brier=abstained?null:Object.fromEntries(Object.entries(loss).map(
    ([model,total])=>[model,Number((total/scoredN).toFixed(4))]
   ));
+  const reliability=abstained?null:Object.fromEntries(classes.map((label,k)=>[
+   label,calibration[k].flatMap(({n,probabilitySum,observed},i)=>n?[{
+    lower:i/calibrationBinCount,upper:(i+1)/calibrationBinCount,n,
+    meanProbability:Number((probabilitySum/n).toFixed(4)),
+    observedRate:Number((observed/n).toFixed(4)),observedCi95:wilsonInterval(observed,n)
+   }]:[])
+  ]));
   horizons.push({horizon,label:`T+${horizon}`,eligibleN,scoredN,
-   coverage:eligibleN?Number((scoredN/eligibleN).toFixed(4)):null,abstained,brier,folds:foldResults});
+   coverage:eligibleN?Number((scoredN/eligibleN).toFixed(4)):null,abstained,brier,reliability,folds:foldResults});
  }
  const abstained=horizons.every(h=>h.abstained);
  return {method:'expanding-window-v2',abstained,
