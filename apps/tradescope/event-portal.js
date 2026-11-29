@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id);
 const esc=v=>String(v??'—').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const safeLink=v=>{try{const u=new URL(v);return u.protocol==='https:'?u.href:null;}catch{return null;}};
 const link=(url,label)=>{const s=safeLink(url);return s?'<a href="'+esc(s)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+' ↗</a>':'Source unavailable';};
-const load=async(path)=>{const r=await fetch('/api/event-intelligence/'+path,{cache:'no-store'});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'Research API unavailable');return j;};
+const load=async(path,options={})=>{const r=await fetch('/api/event-intelligence/'+path,{cache:'no-store',...options});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'Research API unavailable');return j;};
 let catalog=null,caseSeq=0,faaSeq=0;
 const familyName=id=>catalog?.families.find(f=>f.id===id)?.label||id;
 function renderCatalog(){
@@ -53,20 +53,36 @@ async function runCase(){
  }catch(e){if(version===caseSeq){$('caseStatus').textContent='Case unavailable: '+e.message;}}
  finally{if(version===caseSeq)button.disabled=false;}
 }
+function renderFaa(d){
+ $('faaStatus').innerHTML='<strong>FAA current airport snapshot</strong> · Captured '+esc(d.fetchedAt)+
+  ' · '+esc(d.counts.groundStops)+' ground stops / '+esc(d.counts.groundDelays)+' ground delay programs / '+esc(d.counts.airportClosures)+' closures. <strong>Nationwide order not verified from this feed.</strong> '+link('https://nasstatus.faa.gov/','Official FAA status');
+ $('faaResults').innerHTML=d.events.length?d.events.slice(0,32).map(x=>
+  '<article class="faa-item"><strong>'+esc(x.airport)+' · '+esc(x.type.replaceAll('_',' '))+'</strong><small>'+esc(x.reason||'Reason unavailable')+'</small></article>').join(''):'<div class="empty">No normalized ground stops, delays or closures in this response. This cannot establish systemwide normal operations.</div>';
+}
 async function refreshFaa(){
  const version=++faaSeq,button=$('refreshFaa');
  button.disabled=true;$('faaStatus').textContent='Requesting FAA current airport events…';$('faaResults').innerHTML='';
  try{
   const d=await load('faa-live');if(version!==faaSeq)return;
-  $('faaStatus').innerHTML='<strong>FAA current airport snapshot</strong> · Captured '+esc(d.fetchedAt)+
-  ' · '+esc(d.counts.groundStops)+' ground stops / '+esc(d.counts.groundDelays)+' ground delay programs / '+esc(d.counts.airportClosures)+' closures. <strong>Nationwide order not verified from this feed.</strong> '+link('https://nasstatus.faa.gov/','Official FAA status');
-  $('faaResults').innerHTML=d.events.length?d.events.slice(0,32).map(x=>
-   '<article class="faa-item"><strong>'+esc(x.airport)+' · '+esc(x.type.replaceAll('_',' '))+'</strong><small>'+esc(x.reason||'Reason unavailable')+'</small></article>').join(''):'<div class="empty">No normalized ground stops, delays or closures in this response. This cannot establish systemwide normal operations.</div>';
+  renderFaa(d);
  }catch(e){if(version===faaSeq){$('faaStatus').textContent='FAA status unavailable: '+e.message+'. No fallback live data is assumed.';}}
  finally{if(version===faaSeq)button.disabled=false;}
+}
+async function captureFaa(){
+ const version=++faaSeq,button=$('captureFaa');
+ button.disabled=true;$('captureStatus').textContent='Requesting the current FAA snapshot for explicit local archiving…';
+ try{
+  const d=await load('faa-capture',{method:'POST'});
+  if(version===faaSeq)renderFaa(d.snapshot);
+  $('captureStatus').textContent=d.archive.snapshotPersisted?
+   'Local archive · '+d.archive.created+' created / '+d.archive.revised+' revised / '+d.archive.observed+' unchanged observations.':
+   'No normalized FAA events to archive; empty source responses are not persisted.';
+ }catch(e){$('captureStatus').textContent='FAA snapshot not archived: '+e.message;}
+ finally{button.disabled=false;}
 }
 $('loadCase').addEventListener('click',runCase);
 $('asOf').addEventListener('change',runCase);
 $('refreshFaa').addEventListener('click',refreshFaa);
+$('captureFaa').addEventListener('click',captureFaa);
 void initCatalog();void runCase();
 })();

@@ -1,0 +1,17 @@
+.company-price-card{margin:0 0 14px;padding:14px;background:var(--panel);border:1px solid var(--border);color:var(--text)}
+.company-price-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.company-price-heading h3{margin:0;color:var(--head-text);font-size:14px}
+.company-price-heading p{margin:5px 0 0;color:var(--muted);font:10px/1.5 var(--mono)}
+.company-price-controls{display:flex;align-items:center;gap:7px;color:var(--muted);font:10px var(--mono)}
+.company-price-controls select{padding:7px;background:var(--surface-2);border:1px solid var(--border);border-radius:3px;color:var(--text)}
+.company-price-status{margin:12px 0 8px;color:var(--muted);font:10px/1.5 var(--mono)}
+.company-price-source{margin:9px 0 0;color:var(--muted);font:9px/1.5 var(--mono)}
+.company-price-chart{display:block;width:100%;height:auto;min-height:180px;overflow:visible}
+.company-price-chart[hidden]{display:none}
+.company-price-grid{stroke:var(--border-soft);stroke-width:1}
+.company-price-axis{fill:var(--muted);font:10px var(--mono)}
+.company-price-candle line{stroke-width:1.4}
+.company-price-candle rect{stroke-width:1}
+.company-price-candle.is-up line,.company-price-candle.is-up rect{stroke:var(--teal);fill:var(--teal)}
+.company-price-candle.is-down line,.company-price-candle.is-down rect{stroke:var(--red);fill:var(--red)}
+@media(max-width:620px){.company-price-card{padding:10px}.company-price-heading{flex-direction:column}.company-price-chart{min-height:145px}}

@@ -13,8 +13,9 @@
   const validTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
   const time = value => validTime(value) ? value : 'Not supplied';
   const tabs = ['company','signals','screener','filings','discovery','analogues','crisis','atlas','monitoring'];
+  const requestedTab = new URLSearchParams(location.search).get('researchTab');
   const state = {
-    tab:'company',symbol:'AAPL',generation:0,screenGeneration:0,eventGeneration:0,
+    tab:'company',symbol:window.TradeScopeResearchContext?.getSymbol?.()||'AAPL',generation:0,screenGeneration:0,eventGeneration:0,
     catalog:null,catalogPromise:null,company:null,evaluations:[],alerts:null,screens:[],presets:[],
     screenName:'My research screen',screenMatch:'all',conditions:[],selectedSymbols:new Set(),selectedScreen:null,screenResults:null,
     filings:[],filing:null,selectedAccession:null,earthquakes:[],eventId:'',analogues:null,outcomes:null,outcomeEvent:null,theme:'corporate',
@@ -123,7 +124,9 @@
     state.catalogPromise = read('/api/research/catalog',{key:'catalog',timeoutMs:20000}).then(data => {
       if (!Array.isArray(data.definitions) || !Array.isArray(data.instruments)) throw Error('The research catalog response is incomplete.');
       state.catalog=data;state.presets=array(data.presets);
-      if (!data.instruments.some(item => item.symbol===state.symbol) && data.instruments[0]) state.symbol=data.instruments[0].symbol;
+      if (!data.instruments.some(item => item.symbol===state.symbol) && data.instruments[0]) {
+        state.symbol=data.instruments[0].symbol;window.TradeScopeResearchContext?.setSymbol(state.symbol);
+      }
       if (!state.selectedSymbols.size) data.instruments.forEach(item => state.selectedSymbols.add(item.symbol));
       if (!state.conditions.length && data.definitions.length) state.conditions=[{metricId:data.definitions.find(d=>d.id==='technical.rsi14')?.id||data.definitions[0].id,operator:'lt',value:30}];
       renderCatalog();return data;
@@ -545,6 +548,7 @@
   function changeSymbol(value) {
     if(value===state.symbol)return;
     state.generation++;abortScope('symbol');state.symbol=value;
+    window.TradeScopeResearchContext?.setSymbol(value);
     state.company=null;state.evaluations=[];state.filings=[];state.filing=null;state.selectedAccession=null;state.outcomes=null;
     renderCompany();renderEvaluations();renderFilings();renderFilingDetail();renderOutcomes();renderAnalogues();
     status('Selected '+value+'. Previous-company metrics, rule evidence and document content were cleared; load this security to continue.');
@@ -554,6 +558,13 @@
   on('researchLoad','click',loadCompany);
   on('researchCatalogRetry','click',()=>action('catalog','global','Refreshing the metric and instrument catalog…',async()=>{await ensureCatalog(true);status('Research catalog loaded. Sources remain requested explicitly.','success');}));
   on('researchSymbol','change',event=>changeSymbol(event.target.value));
+  window.addEventListener('tradescope:research-symbol',event=>{
+    const symbol=event.detail?.symbol;
+    if(typeof symbol!=='string'||!/^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol)||
+      state.catalog&&!state.catalog.instruments.some(item=>item.symbol===symbol))return;
+    if($('researchSymbol')?.options.length)$('researchSymbol').value=symbol;
+    changeSymbol(symbol);
+  });
   for(const id of ['researchMetricSearch','researchMetricGroup','researchMetricAvailability'])on(id,id==='researchMetricSearch'?'input':'change',renderCompany);
   delegated('researchGroups',data=>{if(data.researchGroup!==undefined){$('researchMetricGroup').value=data.researchGroup;renderCompany();}});
   on('researchEvaluate','click',evaluate);on('researchRefreshAlerts','click',loadAlerts);
@@ -593,8 +604,12 @@
   document.addEventListener('tradescope:workspace',event=>{
     workspaceActive=event.detail?.view==='research';
     if(!workspaceActive){watchAlerts();return;}
-    showTab(event.detail.nav==='signals'?'signals':event.detail.nav==='screener'?'screener':'company');
+    showTab(event.detail.nav==='signals'?'signals':event.detail.nav==='screener'?'screener':tabs.includes(requestedTab)?requestedTab:'company');
     void action('catalog','global','Loading research catalog…',async()=>{await ensureCatalog();status('Research catalog ready. Choose a security and load sources, or open a research tool.','success');});
+  });
+  window.addEventListener('message',event=>{
+    if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!=='research-hub-research-tab')return;
+    if(tabs.includes(event.data.tab))showTab(event.data.tab);
   });
   document.addEventListener('tradescope:research-investigation-result',event=>{if(event.detail?.error)status(event.detail.error,'error');else if(event.detail?.id)status('Research evidence saved in investigation '+event.detail.id+'.','success');});
   document.addEventListener('tradescope:research-alerts-changed',()=>{void loadAlerts();});

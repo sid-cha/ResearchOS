@@ -31,8 +31,8 @@ const evidence={metricId:'technical.rsi14',operator:'lt',value:25,threshold:30,p
 const trigger={ruleId:'oversold',name:'Observed RSI below 30',ruleVersion:'rules-v1',symbol:'AAPL',status:'triggered',triggered:true,reason:'RSI was below the threshold.',evidence:[evidence]};
 const alert={id:'alert:1',revision:2,ruleId:'oversold',ruleName:trigger.name,ruleVersion:'rules-v1',symbol:'AAPL',status:'active',createdAt:'2026-11-12T10:00:00Z',evidence:[evidence]};
 
-function harness(fetchImpl=async()=>response({}),timerFunctions={setTimeout,clearTimeout}){
- const elements=new Map(),requests=[],events=[],listeners=new Map(),tabs=[],panels=[],nav=[];
+function harness(fetchImpl=async()=>response({}),timerFunctions={setTimeout,clearTimeout},search=''){
+ const elements=new Map(),requests=[],events=[],listeners=new Map(),windowListeners=new Map(),tabs=[],panels=[],nav=[];
  class Element{
   constructor(id=''){this.id=id;this.handlers=new Map();this.textContent='';this.innerHTML='';this.value='';this.disabled=false;this.hidden=false;this.className='';this.dataset={};this.attributes={};this.tabIndex=0;this.focused=false;this.classList={toggle:(name,active)=>{this.attributes['class:'+name]=active;}};}
   addEventListener(name,handler){if(!this.handlers.has(name))this.handlers.set(name,[]);this.handlers.get(name).push(handler);}
@@ -43,27 +43,28 @@ function harness(fetchImpl=async()=>response({}),timerFunctions={setTimeout,clea
   async fire(name,event={}){return Promise.all((this.handlers.get(name)||[]).map(handler=>handler({target:this,...event})));}
  }
  const element=id=>{if(!elements.has(id))elements.set(id,new Element(id));return elements.get(id);};
- for(const tab of ['company','signals','screener','filings','analogues']){
+ for(const tab of ['company','signals','screener','filings','crisis','analogues']){
   const button=new Element();button.dataset.researchTab=tab;tabs.push(button);
   const panel=new Element();panel.dataset.researchPanel=tab;panel.hidden=tab!=='company';panels.push(panel);
  }
- for(const name of ['monitor','blotter','research','signals','replay','intel','cases']){const button=new Element();button.dataset.nav=name;nav.push(button);}
+ for(const name of ['monitor','blotter','research','research-hub','signals','replay','intel','cases']){const button=new Element();button.dataset.nav=name;nav.push(button);}
  const document={documentElement:{dataset:{}},getElementById:element,
   querySelectorAll:selector=>selector==='[data-research-tab]'?tabs:selector==='[data-research-panel]'?panels:selector==='[data-nav]'?nav:[],
   querySelector:selector=>nav.find(button=>selector==='[data-nav="'+button.dataset.nav+'"]')||null,
   addEventListener:(name,handler)=>{if(!listeners.has(name))listeners.set(name,[]);listeners.get(name).push(handler);},
   dispatchEvent:event=>{events.push(event);for(const handler of listeners.get(event.type)||[])handler(event);return true;}
  };
- const window={addEventListener(){},scrollTo(){}};
+ const parent={};
+ const window={parent,addEventListener:(name,handler)=>{if(!windowListeners.has(name))windowListeners.set(name,[]);windowListeners.get(name).push(handler);},scrollTo(){}};
  element('researchMetricGroup').value='ALL';element('researchMetricAvailability').value='ALL';
  element('researchScreenName').value='My research screen';element('researchScreenMatch').value='all';
- const context=vm.createContext({document,window,URL,Date,structuredClone,AbortController,...timerFunctions,
+ const context=vm.createContext({document,window,URL,URLSearchParams,location:{search,origin:'https://tradescope.test'},Date,structuredClone,AbortController,...timerFunctions,
   CustomEvent:class {constructor(type,options={}){this.type=type;this.detail=options.detail;}},
   requestAnimationFrame:callback=>callback(),
   fetch:(url,options)=>{requests.push({url,options});return fetchImpl(url,options);}
  });
  vm.runInContext(source,context,{filename:'research-workspace.js'});
- return {element,requests,events,tabs,panels,nav,document,context,selection:()=>window.TradeScopeResearch.getSelection(),
+ return {element,requests,events,tabs,panels,nav,document,context,window,windowListeners,parent,selection:()=>window.TradeScopeResearch.getSelection(),
   open:async(name='research')=>{document.dispatchEvent({type:'tradescope:workspace',detail:{view:'research',nav:name}});await settle();},
   click:id=>element(id).fire('click'),
   change:(id,value)=>{element(id).value=value;return element(id).fire('change');},
@@ -73,6 +74,26 @@ function harness(fetchImpl=async()=>response({}),timerFunctions={setTimeout,clea
  };
 }
 function route(fn){return async(url,options)=>url==='/api/research/catalog'?response(catalog):fn(url,options);}
+
+test('Research hub directly opens and switches retained analogue and crisis panels',async()=>{
+ for(const tab of ['analogues','crisis']){
+  const h=harness(route(async()=>response({})),undefined,'?embed=1&workspace=research&researchTab='+tab);
+  await h.open();
+  assert.equal(h.tabs.find(button=>button.dataset.researchTab===tab).attributes['aria-selected'],'true');
+  assert.equal(h.panels.find(panel=>panel.dataset.researchPanel===tab).hidden,false);
+ }
+ const h=harness(route(async()=>response({})));
+ await h.open();
+ h.element('researchTheme').value='natural';
+ const receive=h.windowListeners.get('message')[0];
+ receive({origin:'https://tradescope.test',source:h.parent,data:{type:'research-hub-research-tab',tab:'crisis'}});
+ assert.equal(h.panels.find(panel=>panel.dataset.researchPanel==='crisis').hidden,false);
+ assert.equal(h.panels.find(panel=>panel.dataset.researchPanel==='analogues').hidden,true);
+ assert.equal(h.element('researchTheme').value,'natural');
+ receive({origin:'https://other.test',source:h.parent,data:{type:'research-hub-research-tab',tab:'analogues'}});
+ receive({origin:'https://tradescope.test',source:{},data:{type:'research-hub-research-tab',tab:'analogues'}});
+ assert.equal(h.panels.find(panel=>panel.dataset.researchPanel==='crisis').hidden,false);
+});
 
 test('visible Signals refreshes scheduled alerts without reverting acknowledgements and stops watching when hidden',async()=>{
  let serial=0,remote=[{...alert}],reads=0;const timers=new Map();
@@ -296,6 +317,18 @@ test('research tabs support keyboard navigation and primary routes preserve Moni
  assert.equal(h.selection().tab,'analogues');assert.equal(h.tabs.at(-1).focused,true);
  assert.equal(h.tabs.at(-1).attributes['aria-selected'],'true');
  assert.equal(h.panels.find(panel=>panel.dataset.researchPanel==='analogues').hidden,false);
+});
+
+test('Research opens inside the existing terminal shell and lazy-loads its workspace only once',async()=>{
+ const h=harness();
+ vm.runInContext(navigation,h.context,{filename:'workspace-nav.js'});
+ await h.nav.find(button=>button.dataset.nav==='research-hub').click();
+ assert.equal(h.document.documentElement.dataset.workspace,'research-hub');
+ assert.equal(h.element('researchHubFrame').src,'/research-hub.html?embed=1');
+ assert.equal(h.element('researchHubFrame').dataset.loaded,'true');
+ await h.nav.find(button=>button.dataset.nav==='monitor').click();
+ await h.nav.find(button=>button.dataset.nav==='research-hub').click();
+ assert.equal(h.element('researchHubFrame').src,'/research-hub.html?embed=1');
 });
 
 test('historical investigations preserve the selected past event and its exact captured study without asserting symbol exposure',async()=>{

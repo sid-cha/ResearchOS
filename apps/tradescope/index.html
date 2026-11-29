@@ -1,10 +1,12 @@
 <!doctype html>
-<html lang="en" data-workspace="monitor">
+<html lang="en" data-theme="dark" data-workspace="monitor">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0a0d10">
 <meta name="description" content="TradeScope Terminal — synthetic market surveillance and explainable transaction blotter demo.">
+<script src="./theme-init.js"></script>
+<script src="./workspace-embed.js"></script>
 <title>TradeScope Terminal — Market Surveillance Workstation</title>
 <link rel="stylesheet" href="./styles.css">
 <link rel="stylesheet" href="./intelligence.css">
@@ -13,24 +15,28 @@
 <link rel="stylesheet" href="./monitor-candles.css">
 <link rel="stylesheet" href="./crisis-workspace.css">
 <link rel="stylesheet" href="./research.css">
+<link rel="stylesheet" href="./company-price-chart.css">
 <link rel="stylesheet" href="./research-operations.css">
 <link rel="stylesheet" href="./discovery-workspace.css">
+<link rel="stylesheet" href="./research-embed.css">
 </head>
 <body>
 <div class="terminal" id="terminal">
   <header class="global-header">
     <div class="brand"><div class="brand-glyph">T<span>.</span></div><div class="brand-name">TRADE<span>SCOPE</span><small>MARKET INTELLIGENCE</small></div></div>
     <nav class="primary-nav" aria-label="Primary navigation">
-      <button type="button" class="nav-link active" data-nav="monitor">MONITOR</button>
-      <button type="button" class="nav-link" data-nav="blotter">TRADE BLOTTER</button>
-      <button type="button" class="nav-link" data-nav="research">RESEARCH</button><a class="nav-link" href="/market-hub.html">MARKET DATA</a><a class="nav-link" href="/source-control.html">DATA SOURCES</a><a class="nav-link" href="/transmission-lab.html">ECONOMIC TRANSMISSION</a><a class="nav-link" href="/fred-research.html">FRED EXPLORER</a><a class="nav-link" href="/evidence-ledger.html">EVIDENCE LEDGER</a><a class="nav-link" href="/geo-exposure.html">GEO EXPOSURE</a><a class="nav-link" href="/exposure-review.html">EXPOSURE PROOF</a><a class="nav-link" href="/commodity.html">COMMODITY INTELLIGENCE</a>
-      <button type="button" class="nav-link" data-nav="signals">SIGNALS <span class="nav-counter" id="navCount" title="Saved research alerts have not loaded.">—</span></button>
-      <button type="button" class="nav-link" data-nav="replay">REPLAY LAB</button>
-      <button type="button" class="nav-link" data-nav="intel">EVENT INTELLIGENCE</button><a class="nav-link" href="/event-portal.html">GLOBAL EVENTS</a>
-      <button type="button" class="nav-link" data-nav="cases">INVESTIGATIONS <span class="nav-counter" id="caseNavCount">0</span></button>
+      <button type="button" class="nav-link active" data-nav="monitor" data-primary-nav="true">Monitor</button>
+      <button type="button" class="nav-link" data-nav="blotter" data-primary-nav="true">Trade blotter</button>
+      <button type="button" class="nav-link" data-nav="research-hub" data-primary-nav="true">Research</button>
     </nav>
     <div class="global-actions"><button type="button" id="assistOpen" class="header-action assist-jump" title="Open Evidence Assistant">✦ ASSIST</button><button type="button" id="densityToggle" class="header-action preference-button" aria-label="Change display density">▤ COMPACT</button><button type="button" id="themeToggle" class="header-action preference-button" aria-label="Switch display theme">☀ LIGHT</button><span class="env-badge"><i></i> SYNTHETIC DATA</span><span class="utc-clock" id="clock">UTC 14:32:08</span><button id="export" type="button" class="header-action" title="Export visible events to CSV">↓ EXPORT</button></div>
   </header>
+  <div class="workspace-nav-compat" hidden aria-hidden="true">
+    <span id="navCount">—</span><span id="caseNavCount">0</span>
+    <button type="button" data-nav="research"></button><button type="button" data-nav="signals"></button>
+    <button type="button" data-nav="screener"></button><button type="button" data-nav="intel"></button>
+    <button type="button" data-nav="cases"></button><button type="button" data-nav="replay"></button>
+  </div>
   <div class="ticker-tape" aria-label="Synthetic watchlist prices" id="tickerTape"></div>
   <main>
     <div class="command-header">
@@ -92,6 +98,14 @@
       <div class="research-tabs" role="tablist" aria-label="Research tools"><button id="researchTabCompany" type="button" role="tab" aria-controls="researchPanelCompany" aria-selected="true" data-research-tab="company">COMPANY RESEARCH</button><button id="researchTabSignals" type="button" role="tab" aria-controls="researchPanelSignals" aria-selected="false" data-research-tab="signals">SIGNALS</button><button id="researchTabScreener" type="button" role="tab" aria-controls="researchPanelScreener" aria-selected="false" data-research-tab="screener">SCREENER</button><button id="researchTabAtlas" type="button" role="tab" aria-controls="researchPanelAtlas" aria-selected="false" data-research-tab="atlas">MARKET ATLAS</button><button id="researchTabMonitoring" type="button" role="tab" aria-controls="researchPanelMonitoring" aria-selected="false" data-research-tab="monitoring">LOCAL MONITORING</button><button id="researchTabFilings" type="button" role="tab" aria-controls="researchPanelFilings" aria-selected="false" data-research-tab="filings">FILING READER</button><button id="researchTabDiscovery" type="button" role="tab" aria-controls="researchPanelDiscovery" aria-selected="false" data-research-tab="discovery">ISSUER DISCOVERY</button><button id="researchTabCrisis" type="button" role="tab" aria-controls="researchPanelCrisis" aria-selected="false" data-research-tab="crisis">CRISIS & CLIMATE</button><button id="researchTabAnalogues" type="button" role="tab" aria-controls="researchPanelAnalogues" aria-selected="false" data-research-tab="analogues">HISTORICAL ANALOGUES</button></div>
       <section id="researchPanelCompany" class="research-tab-panel" role="tabpanel" aria-labelledby="researchTabCompany" data-research-panel="company">
         <div id="researchSummary" class="research-summary"><div class="research-empty">Load company research to see actual values, fiscal periods, calculation methods and missing-data reasons.</div></div>
+        <section class="company-price-card" aria-labelledby="companyPriceTitle">
+          <div class="company-price-heading"><div><h3 id="companyPriceTitle">Observed daily price history</h3><p>Completed-session OHLC candles from the selected issuer’s market history.</p></div>
+            <label class="company-price-controls" for="companyPricePeriod">PERIOD<select id="companyPricePeriod" aria-label="Daily history period"><option value="20">20 sessions</option><option value="60" selected>60 sessions</option><option value="120">120 sessions</option><option value="250">250 sessions</option></select></label>
+          </div>
+          <p id="companyPriceStatus" class="company-price-status" role="status" aria-live="polite">Open Company Research to load observed daily history.</p>
+          <svg id="companyPriceSvg" class="company-price-chart" hidden></svg>
+          <p id="companyPriceSource" class="company-price-source">Source not yet requested.</p>
+        </section>
         <div class="research-card"><div class="research-card-heading"><h3>Metric catalog and company snapshot</h3><span id="researchMetricCount">NO METRICS LOADED</span></div><div class="research-filters"><label class="research-search" for="researchMetricSearch">SEARCH METRICS<input id="researchMetricSearch" type="search" placeholder="Name, metric, source or definition…"></label><label for="researchMetricGroup">GROUP<select id="researchMetricGroup"><option value="ALL">All groups</option></select></label><label for="researchMetricAvailability">AVAILABILITY<select id="researchMetricAvailability"><option value="ALL">All states</option><option value="available">Available</option><option value="unavailable">Unavailable / warming up</option></select></label></div><div id="researchGroups" class="research-groups"></div><div class="research-table-scroll"><table class="research-table" aria-label="Company metrics with source and readiness"><thead><tr><th>METRIC / DEFINITION</th><th class="research-number">VALUE</th><th>AVAILABILITY</th><th>PERIOD / AS OF</th><th>SOURCE / METHOD</th></tr></thead><tbody id="researchMetricRows"><tr><td colspan="5" class="research-empty">Load a company to populate sourced metric observations.</td></tr></tbody></table></div><div id="researchCompanyErrors" class="research-source-errors"></div></div>
       </section>
       <section id="researchPanelSignals" class="research-tab-panel" role="tabpanel" aria-labelledby="researchTabSignals" data-research-panel="signals" hidden>
@@ -265,17 +279,23 @@
       <div class="case-disclaimer">LOCAL SINGLE-USER RESEARCH TOOL · SOURCE LINKS AND TIME LABELS PRESERVED · ASSOCIATION DOES NOT ESTABLISH CAUSALITY · NO ORDER EXECUTION · MULTI-USER AUTHENTICATION NOT IMPLEMENTED</div>
     </section>
 
+    <section class="research-hub-shell" id="researchHubWorkspace" aria-label="Unified research workspace">
+      <iframe id="researchHubFrame" title="Research workspace" loading="lazy" referrerpolicy="same-origin"></iframe>
+    </section>
+
     <footer class="statusbar"><span><i class="status-led"></i> LOCAL REPLAY ENGINE <b id="footerEngine">READY</b></span><span>RULESET <b>V2.1</b></span><span>EVENT SOURCE <b>SYNTHETIC</b></span><span>DETECTION <b>DETERMINISTIC</b></span><span class="status-end">TRADESCOPE TERMINAL · RESEARCH DEMO · NOT INVESTMENT ADVICE</span></footer>
   </main>
 </div>
 <script src="./theme-controls.js"></script>
 <script src="./monitor-candles.js"></script>
+<script src="./research-context.js"></script>
 <script src="./app.js"></script>
 <script src="./live-adapter.js"></script>
 <script src="./event-workspace.js"></script>
 <script src="./case-workspace.js"></script>
 <script src="./assistant-workspace.js"></script>
 <script src="./research-workspace.js"></script>
+<script src="./company-price-chart.js"></script>
 <script src="./research-operations.js"></script>
 <script src="./discovery-workspace.js"></script>
 <script src="./crisis-workspace.js"></script>

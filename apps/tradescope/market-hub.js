@@ -17,8 +17,13 @@ const tone=n=>!validNum(n)?'neutral':n<0?'negative':'positive';
 const setStatus=s=>el('notice').textContent=s;
 const stored=(key,fallback)=>{try{const v=JSON.parse(localStorage.getItem(key));return v??fallback;}catch{return fallback;}};
 const persist=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
+const themeKey='tradescope.theme.v1';
 const DEFAULT_METRICS=['price','revenue','revenueGrowth','netIncome','netMargin','eps','grossProfit','assets','operatingCashFlow'];
-const state={catalog:null,instruments:[],symbol:'AAPL',view:'overview',activeWatch:null,
+const params=new URLSearchParams(location.search);
+const requestedView=params.get('view'),requestedPeriod=params.get('period');
+const initialView=['overview','dashboard','compare','financials','watchlists','screener','themes','macro'].includes(requestedView)?requestedView:'overview';
+const state={catalog:null,instruments:[],symbol:window.TradeScopeResearchContext?.getSymbol?.()||'AAPL',view:initialView,
+ financialPeriod:requestedPeriod==='quarterly'?'quarterly':'annual',financialHistory:'8',latestFinancial:null,activeWatch:null,
  watchlists:[],comparison:stored('ts-compare-selection-v1',['AAPL','MSFT','NVDA','AMZN','META']),
  layout:stored('ts-market-layout-v1',DEFAULT_METRICS),savedSize:stored('ts-chart-size-v1','S'),latestChart:null};
 const palette=['#2263e5','#ed7c34','#15918e','#885bc9','#c99526','#ce4b6e','#34868b','#607bb7','#5a9561','#99614c'];
@@ -33,9 +38,9 @@ async function json(route,opts={}){
 }
 const hub=(route)=>json('/api/market-hub/'+route);
 const series=(symbols,range)=>hub('series?symbols='+enc(symbols.join(','))+'&range='+enc(range));
-const fin=async(symbol)=>{
- const key='fin:'+symbol;if(cache.has(key))return cache.get(key);
- const p=hub('financials?symbol='+enc(symbol));cache.set(key,p);
+const fin=async(symbol,period='annual')=>{
+ const key='fin:'+symbol+':'+period;if(cache.has(key))return cache.get(key);
+ const p=hub('financials?symbol='+enc(symbol)+'&period='+enc(period));cache.set(key,p);
  try{return await p;}catch(e){cache.delete(key);throw e;}
 };
 const recent=(rows)=>Array.isArray(rows)?rows.filter(x=>validNum(x?.value)&&x.fiscalEnd).at(-1)||null:null;
@@ -75,7 +80,8 @@ function plotLines(collection,{height=190,normalized=false}={}){
 function selectSymbol(symbol){
  if(!/^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol))return;
  if(!allowed().has(symbol)){setStatus(symbol+' is not registered. Use the search dropdown to register it first.');return;}
- state.symbol=symbol;renderTickers();
+ const changed=state.symbol!==symbol;state.symbol=symbol;renderTickers();
+ if(changed)window.TradeScopeResearchContext?.setSymbol(symbol);
  if(state.view==='dashboard')void dashboard();
  else if(state.view==='financials')void financials();
  else if(state.view==='compare'&&!state.comparison.includes(symbol))addComparison(symbol);
@@ -180,31 +186,51 @@ async function dashboard(){
   ' · Missing records remain unavailable.';
  setStatus('Reusable chart layout; source dates and unavailable metrics are displayed in every card.');
 }
+function configureFinancialHistory(){
+ const choices=state.financialPeriod==='quarterly'?[4,8,12,20]:[4,8,12];
+ if(!choices.includes(Number(state.financialHistory)))state.financialHistory=String(choices[Math.min(1,choices.length-1)]);
+ el('financialHistory').innerHTML=choices.map(count=>'<option value="'+count+'">'+count+' periods</option>').join('');
+ el('financialHistory').value=state.financialHistory;
+}
+function renderFinancialTable(){
+ const d=state.latestFinancial;if(!d)return;
+ const samples=new Map(Object.values(d.series).flat().map(point=>[point.fiscalEnd,point]));
+ const periods=[...new Set(Object.values(d.series).flatMap(rows=>rows.map(point=>point.fiscalEnd)))]
+  .sort().reverse().slice(0,Number(state.financialHistory));
+ const label=end=>{
+  const point=samples.get(end),year=point?.fiscalYear||end.slice(0,4);
+  return state.financialPeriod==='quarterly'?(point?.fiscalQuarter||'Q?')+' FY'+year:'FY '+year;
+ };
+ const header='<tr><th>Reported metric</th>'+periods.map(end=>'<th title="Fiscal period ended '+esc(end)+'">'+esc(label(end))+'</th>').join('')+'</tr>';
+ const body=d.metrics.map(metric=>{
+  const values=new Map((d.series[metric.id]||[]).map(point=>[point.fiscalEnd,point]));
+  return '<tr><td><button type="button" data-finmetric="'+esc(metric.id)+'">'+esc(metric.label)+'</button></td>'+
+   periods.map(end=>{const val=values.get(end);return '<td title="'+esc(val?.filedAt?'Filed '+val.filedAt+' · '+val.tag+' · '+(val.derivation||'reported fact'):'No compatible filing')+'">'+
+    financialValue(val?.value,metric.unit)+'</td>';}).join('')+'</tr>';
+ }).join('');
+ el('financialTable').innerHTML='<table class="data-table"><thead>'+header+'</thead><tbody>'+body+'</tbody></table>';
+}
 async function financials(){
  el('financialSymbol').textContent=state.symbol;
- el('financialTable').innerHTML='<div class="empty">Loading SEC annual XBRL filings…</div>';
- const symbol=state.symbol;
+ configureFinancialHistory();
+ el('financialTable').innerHTML='<div class="empty">Loading SEC '+state.financialPeriod+' XBRL filings…</div>';
+ const symbol=state.symbol,period=state.financialPeriod;
  try{
-  const d=await fin(symbol);if(symbol!==state.symbol)return;
+  const d=await fin(symbol,period);if(symbol!==state.symbol||period!==state.financialPeriod)return;
+  state.latestFinancial=d;
   el('financialSource').textContent=esc(d.company||symbol)+' · '+d.source+
-   ' · '+d.sourceUrl+' · historical annual periods limited to what SEC reports and filing dates support.';
-  const years=[...new Set(Object.values(d.series).flatMap(arr=>arr.map(x=>x.fiscalEnd)))].sort().reverse().slice(0,12);
-  const header='<tr><th>Reported metric</th>'+years.map(y=>'<th>'+esc(y)+'</th>').join('')+'</tr>';
-  const body=d.metrics.map(metric=>{
-   const values=new Map((d.series[metric.id]||[]).map(x=>[x.fiscalEnd,x]));
-   return '<tr><td><button type="button" data-finmetric="'+esc(metric.id)+'">'+esc(metric.label)+'</button></td>'+
-    years.map(y=>{const val=values.get(y);return '<td title="'+esc(val?.filedAt?'Filed '+val.filedAt+' · '+val.tag:'No compatible filing')+'">'+
-     financialValue(val?.value,metric.unit)+'</td>';}).join('')+'</tr>';
-  }).join('');
-  el('financialTable').innerHTML='<table class="data-table"><thead>'+header+'</thead><tbody>'+body+'</tbody></table>';
-  state.latestFinancial=d;renderFinancialDetail('revenue');
-  setStatus('Financial statements show SEC filing dates and annual fiscal periods; no analyst consensus or intraday values.');
+   ' · '+d.sourceUrl+' · '+period+' fiscal periods as available by '+d.asOf+
+   (period==='quarterly'?' · standalone quarters may be derived from reported year-to-date facts.':' · annual filings only.');
+  renderFinancialTable();renderFinancialDetail(state.financialMetric||'revenue');
+  setStatus('Financial statements show SEC filing dates and fiscal periods; missing records remain blank and no analyst consensus is implied.');
  }catch(e){el('financialTable').innerHTML='<div class="empty">'+esc(e.message)+'</div>';el('financialSource').textContent='SEC original data unavailable.';}
 }
 function renderFinancialDetail(metricId){
  const d=state.latestFinancial,metric=d?.metrics?.find(x=>x.id===metricId);if(!metric)return;
- el('financialDetailTitle').textContent=metric.label+' · '+state.symbol+' · annual reported observations';
- el('financialDetailPlot').innerHTML=plotLines([{name:metric.label,points:(d.series[metricId]||[]).filter(x=>validNum(x.value)).map(x=>({date:x.fiscalEnd,value:x.value}))}],{height:205});
+ state.financialMetric=metricId;
+ const rows=(d.series[metricId]||[]).slice(-Number(state.financialHistory));
+ el('financialDetailTitle').textContent=metric.label+' · '+state.symbol+' · '+state.financialPeriod+' observations';
+ el('financialDetailPlot').innerHTML=plotLines([{name:metric.label,points:rows.filter(x=>validNum(x.value)).map(x=>({date:x.fiscalEnd,value:x.value}))}],{height:205});
 }
 function addComparison(symbol){
  if(state.comparison.includes(symbol)){setStatus('Already included: '+symbol);return;}
@@ -351,6 +377,8 @@ async function init(){
   state.catalog=await hub('catalog');
   const instrument=await json('/api/discovery/instruments').catch(()=>({instruments:state.catalog.equities}));
   state.instruments=instrument.instruments||state.catalog.equities;
+  const sharedSymbol=window.TradeScopeResearchContext?.getSymbol?.();
+  if(sharedSymbol&&(state.catalog.equities.some(item=>item.symbol===sharedSymbol)||state.instruments.some(item=>item.symbol===sharedSymbol)))state.symbol=sharedSymbol;
   state.layout=(Array.isArray(state.layout)?state.layout:DEFAULT_METRICS).filter(x=>x==='price'||state.catalog.financialMetrics.some(y=>y.id===x));
   state.comparison=(Array.isArray(state.comparison)?state.comparison:[]).filter((x,i,arr)=>/^[A-Z][A-Z0-9.-]{0,11}$/.test(x)&&arr.indexOf(x)===i).slice(0,10);
   if(!state.comparison.length)state.comparison=['AAPL','MSFT'];
@@ -362,12 +390,19 @@ async function init(){
   el('themeGroup').innerHTML=state.catalog.groups.map(g=>'<option value="'+esc(g)+'">'+esc(g)+'</option>').join('');
   el('themeGroup').value='Technology Themes';
   el('compareAdd').innerHTML='<option value="">Add ticker…</option>';
+  el('financialPeriod').value=state.financialPeriod;configureFinancialHistory();
   el('providerStatus').textContent='IEX '+(state.catalog.credentials.marketDataConfigured?'configured':'not configured')+
    ' · FRED '+(state.catalog.credentials.fredConfigured?'configured':'not configured');
   el('sourceMode').textContent='SEC · IEX · FRED';
-  renderTickers();changeView('overview');
+  renderTickers();changeView(state.view);
  }catch(e){setStatus('Market hub initialization failed: '+e.message);}
 }
+window.addEventListener('tradescope:research-symbol',event=>{
+ const symbol=event.detail?.symbol;
+ if(typeof symbol!=='string'||symbol===state.symbol||!allowed().has(symbol))return;
+ state.symbol=symbol;renderTickers();
+ if(state.view==='dashboard')void dashboard();else if(state.view==='financials')void financials();
+});
 
 function downloadCsv(filename,headers,rows){
  const csv=[headers,...rows].map(row=>row.map(v=>{
@@ -391,9 +426,12 @@ function exportFinancial(){
  const d=state.latestFinancial;if(!d){setStatus('Load an SEC financial statement before exporting.');return;}
  const days=[...new Set(Object.values(d.series).flatMap(arr=>arr.map(x=>x.fiscalEnd)))].sort();
  const indexed=new Map(d.metrics.map(m=>[m.id,new Map((d.series[m.id]||[]).map(x=>[x.fiscalEnd,x]))]));
- downloadCsv('tradescope-sec-'+d.symbol+'.csv',['Fiscal end',...d.metrics.map(m=>m.label+' ['+m.unit+']'), 'SEC source'],
-  days.map(day=>[day,...d.metrics.map(m=>indexed.get(m.id)?.get(day)?.value??null),d.sourceUrl]));
- setStatus('Exported filed SEC annual records, with dates and source URL; missing metrics remain empty.');
+ const sample=new Map(Object.values(d.series).flat().map(point=>[point.fiscalEnd,point]));
+ const periodLabel=day=>{const point=sample.get(day);return d.period==='quarterly'?
+  (point?.fiscalQuarter||'Quarter')+' FY'+(point?.fiscalYear||day.slice(0,4)):'FY '+(point?.fiscalYear||day.slice(0,4));};
+ downloadCsv('tradescope-sec-'+d.period+'-'+d.symbol+'.csv',['Fiscal period','Fiscal end',...d.metrics.map(m=>m.label+' ['+m.unit+']'), 'SEC source'],
+  days.map(day=>[periodLabel(day),day,...d.metrics.map(m=>indexed.get(m.id)?.get(day)?.value??null),d.sourceUrl]));
+ setStatus('Exported filed SEC '+d.period+' records with fiscal periods and source URL; missing metrics remain empty.');
 }
 function exportThemes(){
  const entry=state.latestThemes;if(!entry){setStatus('Load a theme group before exporting.');return;}
@@ -430,9 +468,11 @@ el('tickerMatches').addEventListener('click',async e=>{
 });
 el('modeSwitch').addEventListener('click',()=>{
  const root=document.documentElement;const next=root.dataset.theme==='dark'?'light':'dark';
- root.dataset.theme=next;persist('ts-market-theme-v1',next);
+ root.dataset.theme=next;try{localStorage.setItem(themeKey,next);}catch{}
 });
-document.documentElement.dataset.theme=stored('ts-market-theme-v1','light')==='dark'?'dark':'light';
+const savedTheme=(()=>{try{const saved=localStorage.getItem(themeKey);if(saved==='dark'||saved==='light')return saved;const legacy=JSON.parse(localStorage.getItem('ts-market-theme-v1'));if(legacy==='dark'||legacy==='light'){localStorage.setItem(themeKey,legacy);return legacy;}}catch{}return 'dark';})();
+document.documentElement.dataset.theme=savedTheme;
+window.addEventListener('storage',event=>{if(event.key===themeKey&&(event.newValue==='dark'||event.newValue==='light'))document.documentElement.dataset.theme=event.newValue;});
 el('refreshOverview').addEventListener('click',()=>void overview());
 el('dashboardRange').addEventListener('change',()=>void dashboard());
 el('chartSize').addEventListener('change',()=>{state.savedSize=el('chartSize').value;persist('ts-chart-size-v1',state.savedSize);void dashboard();});
@@ -441,7 +481,13 @@ el('dashboardAdd').addEventListener('change',e=>{const id=e.target.value;if(!id|
 el('dashboardCharts').addEventListener('click',e=>{const id=e.target.closest('[data-remove]')?.dataset.remove;
  if(!id)return;state.layout=state.layout.filter(x=>x!==id);void dashboard();});
 el('dashboardSave').addEventListener('click',()=>{persist('ts-market-layout-v1',state.layout);setStatus('Dashboard metric layout saved in this browser and reused across supported tickers.');});
-el('financialRefresh').addEventListener('click',()=>{cache.delete('fin:'+state.symbol);void financials();});
+el('financialRefresh').addEventListener('click',()=>{cache.delete('fin:'+state.symbol+':'+state.financialPeriod);void financials();});
+el('financialPeriod').addEventListener('change',event=>{
+ state.financialPeriod=event.target.value;state.latestFinancial=null;configureFinancialHistory();void financials();
+});
+el('financialHistory').addEventListener('change',event=>{
+ state.financialHistory=event.target.value;renderFinancialTable();renderFinancialDetail(state.financialMetric||'revenue');
+});
 el('financialTable').addEventListener('click',e=>{const id=e.target.closest('[data-finmetric]')?.dataset.finmetric;if(id)renderFinancialDetail(id);});
 el('compareAdd').addEventListener('change',e=>{if(e.target.value)addComparison(e.target.value);e.target.value='';});
 el('compareChips').addEventListener('click',e=>{const id=e.target.closest('[data-compare-remove]')?.dataset.compareRemove;

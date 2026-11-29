@@ -2,6 +2,7 @@
  * Research hypotheses ≠ verified causal pathways, forecasts, or active nationwide orders.
  */
 import {SCENARIO_REGISTRY} from './scenario-registry.mjs';
+import {createHash} from 'node:crypto';
 
 export const EVENT_FAMILIES = Object.freeze([
  {id:'aviation',label:'Aviation & Transport',description:'Airspace controls, airports, air cargo and mobility'},
@@ -76,6 +77,14 @@ const isAsOf=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.te
 const clone=v=>structuredClone(v);
 const boundedString=(v,n=150)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,n):null;
 const isoOrNull=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))?new Date(v).toISOString():null;
+const FAA_EVENT_ID=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
+const HASH=/^[a-f0-9]{64}$/;
+const loopback=req=>['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket?.remoteAddress);
+const sameOrigin=req=>{
+ if(req.headers?.['sec-fetch-site']==='cross-site')return false;
+ if(!req.headers?.origin)return true;
+ try{return new URL(req.headers.origin).host===req.headers.host&&new URL(req.headers.origin).protocol==='http:';}catch{return false;}
+};
 const domainOf=eventClass=>({
  climate:'climate',natural_hazard:'climate',energy:'energy',geopolitical:'geopolitical',
  logistics:'industrial',industry:'industrial',commodity:'industrial',macro:'macro',
@@ -91,8 +100,9 @@ export function normalizeFaaAirportEvents(raw,{fetchedAt=new Date().toISOString(
   if(!airport||!/^[A-Z0-9]{3,4}$/.test(airport))continue;
   for(const [field,type] of [['groundStop','GROUND_STOP'],['groundDelay','GROUND_DELAY'],['airportClosure','AIRPORT_CLOSURE']]){
    const d=item[field];if(!d||typeof d!=='object'||Array.isArray(d))continue;
+   const rawId=boundedString(d.id,80),id=rawId&&FAA_EVENT_ID.test(rawId)?rawId:airport+':'+type;
    events.push({
-    id:boundedString(d.id,80)||airport+':'+type,airport,type,
+    id,airport,type,
     reason:boundedString(d.reason||d.reasonForDelay||d.simpleText||d.comment,240),
     startAt:isoOrNull(d.startTime||d.startDate||d.start),
     endAt:isoOrNull(d.endTime||d.endDate||d.end),
@@ -110,6 +120,30 @@ export function normalizeFaaAirportEvents(raw,{fetchedAt=new Date().toISOString(
    groundDelays:events.filter(x=>x.type==='GROUND_DELAY').length,
    airportClosures:events.filter(x=>x.type==='AIRPORT_CLOSURE').length},
   caveat:'A current airport-level status snapshot is not an archival national ground-stop notice. Empty results do not certify no disruption; the source is time-varying.'};
+}
+async function boundedFaaJson(response){
+  const limit=750000,declared=Number(response.headers?.get?.('content-length'));
+  if(Number.isFinite(declared)&&declared>limit)throw Object.assign(new Error('FAA response exceeds configured bound'),{status:502});
+  let bytes;
+  if(response.body?.getReader){
+   const reader=response.body.getReader(),chunks=[];let total=0;
+   try{
+    for(;;){
+     const {done,value}=await reader.read();if(done)break;
+     total+=value.byteLength;if(total>limit){await reader.cancel();throw Object.assign(new Error('FAA response exceeds configured bound'),{status:502});}
+     chunks.push(Buffer.from(value));
+    }
+   }finally{reader.releaseLock();}
+   bytes=Buffer.concat(chunks);
+  }else if(typeof response.arrayBuffer==='function'){
+   bytes=Buffer.from(await response.arrayBuffer());
+  }else if(typeof response.text==='function'){
+   bytes=Buffer.from(await response.text(),'utf8');
+  }else throw Object.assign(new Error('FAA response body is unavailable'),{status:502});
+  if(bytes.byteLength>limit)throw Object.assign(new Error('FAA response exceeds configured bound'),{status:502});
+  let data;try{data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+  catch{throw Object.assign(new Error('Invalid FAA feed response'),{status:502});}
+  return {data,sourceHash:createHash('sha256').update(bytes).digest('hex')};
 }
 export function buildEventCase({asOf=null,now=new Date().toISOString()}={}){
  if(asOf!==null&&(!isAsOf(asOf)||Date.parse(asOf)>Date.parse(now)||Date.parse(asOf)>=Date.parse(CASE.eventTime)))throw new TypeError('Historical replay requires a valid pre-event UTC cutoff');
@@ -166,21 +200,63 @@ export function createFaaLiveService({fetchImpl=globalThis.fetch,now=()=>new Dat
    if(!response.ok)throw Object.assign(new Error('FAA feed unavailable'),{status:502});
    const mime=response.headers?.get?.('content-type')||'';
    if(mime&&!/json/i.test(mime))throw Object.assign(new Error('Unexpected FAA feed format'),{status:502});
-   if(Number(response.headers?.get?.('content-length')||0)>750000)throw Object.assign(new Error('FAA response exceeds configured bound'),{status:502});
-   const body=await response.text();
-   if(body.length>750000)throw Object.assign(new Error('FAA response exceeds configured bound'),{status:502});
-   let json;try{json=JSON.parse(body);}catch{throw Object.assign(new Error('Invalid FAA feed response'),{status:502});}
-   return normalizeFaaAirportEvents(json,{fetchedAt:now()});
+   const {data,sourceHash}=await boundedFaaJson(response);
+   return {...normalizeFaaAirportEvents(data,{fetchedAt:now()}),sourceHash};
   }catch(e){throw Object.assign(new Error(e.name==='AbortError'?'FAA feed timed out':'FAA live source unavailable'),{status:503});}
   finally{clearTimeout(timer);}
  };
 }
 function send(res,status,body){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));}
-export function createEventIntelligenceApi({live=createFaaLiveService(),now=()=>new Date().toISOString()}={}){
+export function createEventIntelligenceApi({live=createFaaLiveService(),archive=null,now=()=>new Date().toISOString()}={}){
  return async function handle(req,res,url){
   if(!url.pathname.startsWith('/api/event-intelligence/'))return false;
-  if(req.method!=='GET'){send(res,405,{error:'Read-only event intelligence API'});return true;}
   const route=url.pathname.slice('/api/event-intelligence/'.length);
+  if(route==='faa-capture'){
+   if(req.method!=='POST'){send(res,405,{error:'FAA snapshot capture requires POST'});return true;}
+   const contentLength=req.headers?.['content-length'];
+   if([...url.searchParams].length||req.headers?.['transfer-encoding']||contentLength!==undefined&&String(contentLength)!=='0'){
+    send(res,400,{error:'FAA snapshot capture does not accept query parameters or a request body'});return true;
+   }
+   if(!loopback(req)||!sameOrigin(req)){send(res,403,{error:'FAA snapshot capture requires same-origin loopback access'});return true;}
+   if(!archive){send(res,503,{error:'Local FAA event archive is unavailable'});return true;}
+   try{
+    const snapshot=await live();
+    if(!Array.isArray(snapshot?.events)||typeof snapshot.sourceHash!=='string'||!HASH.test(snapshot.sourceHash)){
+     throw Object.assign(new Error('FAA response lacks a validated source snapshot hash'),{status:502});
+    }
+    if(snapshot.events.length>200){send(res,413,{error:'FAA snapshot exceeds the atomic archive batch limit'});return true;}
+    if(snapshot.events.some(item=>!item||typeof item.id!=='string'||!FAA_EVENT_ID.test(item.id)||
+     typeof item.airport!=='string'||!/^[A-Z0-9]{3,4}$/.test(item.airport)||
+     !['GROUND_STOP','GROUND_DELAY','AIRPORT_CLOSURE'].includes(item.type))){
+     throw Object.assign(new Error('FAA response contains an invalid normalized event'),{status:502});
+    }
+    const records=snapshot.events.map(item=>{
+     const id=`faa:${item.airport}:${item.id}`;
+     return {source:'FAA_NAS_STATUS',event:{
+      id,source:'FAA_NAS_STATUS',sourceUrl:FAA_URL,
+      headline:`${item.airport} ${item.type.replaceAll('_',' ')}`,type:item.type,category:'AVIATION',summary:item.reason,
+      occurredAt:item.startAt,
+      canonical:{schemaVersion:1,family:'aviation',subtype:item.type.toLowerCase(),
+       region:{code:item.airport,name:item.airport,level:'airport'},
+       uncertainty:{level:'unverified',basis:'Current airport-level status does not establish a nationwide order or issuer impact.'},
+       clocks:{occurredAt:item.startAt,releasedAt:null,firstSeenAt:null},
+       sourceHashes:[snapshot.sourceHash]}
+     }};
+    });
+    const archived=records.length?await archive.ingestBatch(records):[];
+    send(res,200,{snapshot,archive:{
+     snapshotPersisted:records.length>0,
+     total:archived.length,created:archived.filter(item=>item.action==='created').length,
+     revised:archived.filter(item=>item.action==='revised').length,
+     observed:archived.filter(item=>item.action==='observed').length
+    }});
+   }catch(error){
+    const status=[400,409,413,429,502,503,504].includes(error?.status)?error.status:503;
+    send(res,status,{error:error?.status?error.message:'FAA snapshot could not be archived'});
+   }
+   return true;
+  }
+  if(req.method!=='GET'){send(res,405,{error:'Read-only event intelligence API'});return true;}
   if(route==='catalog'&&![...url.searchParams].length){send(res,200,eventCatalog());return true;}
   if(route==='case'){
    if([...url.searchParams.keys()].some(x=>!['id','asOf'].includes(x))||url.searchParams.get('id')!==CASE_ID){

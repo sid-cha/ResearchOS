@@ -1,0 +1,77 @@
+html[data-workspace-embed=true]{
+ color-scheme:dark;
+ --bg:#0b1118;--bg2:#101923;--paper:#131f2a;--surface:#131f2a;--surface-2:#192735;
+ --muted-bg:#192735;--text:#e9f1f7;--sub:#a8bccb;--muted:#a8bccb;--border:#344755;--line:#344755;
+ --stroke:#344755;--stroke-soft:#263744;--accent:#7bd8e9;--blue:#78c7ed;--teal:#61ddc3;
+ --red:#ff8e92;--amber:#ffd07c;--input:#101c26;--panel:#131f2a;--panel-alt:#192735;
+ background:var(--bg);color:var(--text);scrollbar-color:var(--border) var(--bg);
+}
+html[data-workspace-embed=true][data-theme=light]{
+ color-scheme:light;
+ --bg:#f2f5f8;--bg2:#eaf0f5;--paper:#fff;--surface:#fff;--surface-2:#edf3f7;
+ --muted-bg:#edf3f7;--text:#162937;--sub:#50697b;--muted:#50697b;--border:#cad7e0;--line:#cad7e0;
+ --stroke:#cad7e0;--stroke-soft:#dce5ec;--accent:#08789d;--blue:#096a90;--teal:#08775c;
+ --red:#b33342;--amber:#91530d;--input:#fff;--panel:#fff;--panel-alt:#edf3f7;
+}
+html[data-workspace-embed=true],html[data-workspace-embed=true] body{min-height:100%;background:var(--bg)!important;color:var(--text)!important}
+html[data-workspace-embed=true] body{font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;overflow-x:hidden}
+html[data-workspace-embed=true] .global-header,
+html[data-workspace-embed=true] .ticker-tape,
+html[data-workspace-embed=true] .statusbar,
+html[data-workspace-embed=true] .brand-header,
+html[data-workspace-embed=true] body>header,
+html[data-workspace-embed=true] .shell>.top,
+html[data-workspace-embed=true] .shell>header,
+html[data-workspace-embed=true] .topbar{display:none!important}
+html[data-workspace-embed=true] .shell,
+html[data-workspace-embed=true] .terminal{max-width:none!important;min-height:0!important;margin:0!important;background:var(--bg)!important;color:var(--text)!important}
+html[data-workspace-embed=true] main{max-width:none!important;margin:0!important;padding:18px!important;background:transparent!important}
+html[data-workspace-embed=true] .research-workspace,
+html[data-workspace-embed=true] .intel-workspace,
+html[data-workspace-embed=true] .cases-workspace{margin:0!important}
+html[data-workspace-embed=true] h1,
+html[data-workspace-embed=true] h2,
+html[data-workspace-embed=true] h3,
+html[data-workspace-embed=true] h4,
+html[data-workspace-embed=true] .brand{color:var(--text)!important}
+html[data-workspace-embed=true] p,
+html[data-workspace-embed=true] small,
+html[data-workspace-embed=true] label,
+html[data-workspace-embed=true] .muted,
+html[data-workspace-embed=true] .aside,
+html[data-workspace-embed=true] .subtle,
+html[data-workspace-embed=true] [role=status]{color:var(--sub)}
+html[data-workspace-embed=true] input,
+html[data-workspace-embed=true] select,
+html[data-workspace-embed=true] textarea{background:var(--input)!important;color:var(--text)!important;border-color:var(--border)!important}
+html[data-workspace-embed=true] button:not(.primary):not(.research-primary){background:var(--surface-2);color:var(--text);border-color:var(--border)}
+html[data-workspace-embed=true] button:not(:disabled):hover{border-color:var(--accent)}
+html[data-workspace-embed=true] .panel,
+html[data-workspace-embed=true] .pane,
+html[data-workspace-embed=true] .surface,
+html[data-workspace-embed=true] .chart-box,
+html[data-workspace-embed=true] .panel-card,
+html[data-workspace-embed=true] .research-card,
+html[data-workspace-embed=true] .metrics>div,
+html[data-workspace-embed=true] .metrics article,
+html[data-workspace-embed=true] .summary>div,
+html[data-workspace-embed=true] .overview-stats article,
+html[data-workspace-embed=true] .event,
+html[data-workspace-embed=true] .profile,
+html[data-workspace-embed=true] .watch,
+html[data-workspace-embed=true] .node,
+html[data-workspace-embed=true] .gap,
+html[data-workspace-embed=true] .toolbar,
+html[data-workspace-embed=true] .controls,
+html[data-workspace-embed=true] .hero-side,
+html[data-workspace-embed=true] .truth,
+html[data-workspace-embed=true] .status-block,
+html[data-workspace-embed=true] .banner,
+html[data-workspace-embed=true] .session-mark{background-color:var(--paper)!important;border-color:var(--border)!important;color:var(--text)!important}
+html[data-workspace-embed=true] th{background:var(--surface-2)!important;color:var(--sub)!important}
+html[data-workspace-embed=true] td{border-color:var(--border)!important;color:var(--text)}
+html[data-workspace-embed=true] a{color:var(--accent)}
+html[data-workspace-embed=true] .brand-header,
+html[data-workspace-embed=true] .top,
+html[data-workspace-embed=true] .header-links,
+html[data-workspace-embed=true] .footer{border-color:var(--border)!important}

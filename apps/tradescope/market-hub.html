@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="TradeScope Market Workspace — source-dated ETF themes, stock research, financials and macro comparisons.">
 <meta name="color-scheme" content="light dark"><title>TradeScope | Market Research Workspace</title>
-<link rel="stylesheet" href="/market-hub.css"></head>
+<script src="/theme-init.js"></script><script src="/workspace-embed.js"></script>
+<link rel="stylesheet" href="/market-hub.css"><link rel="stylesheet" href="/research-embed.css"></head>
 <body><div class="shell">
 <header class="brand-header"><a class="brand" href="/"><span class="mark">T<span>.</span></span><span>TRADE<span>SCOPE</span><small>RESEARCH INTELLIGENCE</small></span></a>
 <nav class="header-links" aria-label="Product navigation"><a href="/">Surveillance</a><a class="active" href="/market-hub.html">Markets</a><a href="/commodity.html">Disruption Research</a><a href="/source-control.html">Data Sources</a><a href="/event-portal.html">Global Events</a><a href="/transmission-lab.html">Transmission Lab</a><a href="/fred-research.html">FRED Explorer</a><a href="/evidence-ledger.html">Evidence Ledger</a><a href="/geo-exposure.html">Geo Exposure</a><a href="/exposure-review.html">Exposure Proof</a></nav>
@@ -48,7 +49,7 @@
  <div class="surface large-chart"><h3>Price performance from common start (%)</h3><p id="compareSource" class="micro">Waiting for a comparison.</p><div id="compareChart" class="plot"></div></div>
 </section>
 <section id="view-financials" class="view" aria-labelledby="headFinancials">
- <div class="section-heading"><div><h2 id="headFinancials">Financial statements · <span id="financialSymbol">AAPL</span></h2><p>SEC EDGAR XBRL annual results with fiscal end and filing cutoffs. Not a 40-year standardized vendor dataset.</p></div><div class="tools"><button id="financialRefresh" type="button" class="quiet">↻ Reload</button><button id="financialExport" type="button">Export CSV</button></div></div>
+ <div class="section-heading"><div><h2 id="headFinancials">Financial statements · <span id="financialSymbol">AAPL</span></h2><p>SEC EDGAR XBRL facts with fiscal periods, filing cutoffs and missing values left blank. Quarterly values are reported or transparently derived from year-to-date filings.</p></div><div class="tools"><label>Period <select id="financialPeriod"><option value="annual">Annual</option><option value="quarterly">Quarterly</option></select></label><label>History <select id="financialHistory"><option value="4">4 periods</option><option value="8" selected>8 periods</option><option value="12">12 periods</option><option value="20">20 periods</option></select></label><button id="financialRefresh" type="button" class="quiet">↻ Reload</button><button id="financialExport" type="button">Export CSV</button></div></div>
  <div class="pane-caption" id="financialSource"></div><div class="surface table-panel"><div id="financialTable"></div></div>
  <div class="surface" id="financialDetail"><h3 id="financialDetailTitle">Choose a financial metric</h3><div class="plot" id="financialDetailPlot"></div></div>
 </section>
@@ -80,4 +81,4 @@
  <button type="button" id="macroRefresh" class="quiet">↻ Load series</button></div></div><div id="macroCards" class="chart-grid macro-grid"></div>
 </section>
 <footer class="footer">TradeScope ResearchOS · Source-labelled research interface · Curated ETF proxies ≠ validated company exposure · Not investment advice · Local single-user development</footer>
-</main></div></div><script src="/market-hub.js"></script></body></html>
+</main></div></div><script src="/research-context.js"></script><script src="/market-hub.js"></script></body></html>

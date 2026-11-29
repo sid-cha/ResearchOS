@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {EVENT_FAMILIES,normalizeFaaAirportEvents,buildEventCase,eventCatalog,createFaaLiveService,createEventIntelligenceApi} from '../lib/event-intelligence.mjs';
@@ -69,18 +70,21 @@ test('FAA adapter normalizes airport status without inferring a nationwide stop 
 });
 
 test('FAA source uses a fixed official URL, bounded JSON, timeout and no user-controlled external URLs',async()=>{
- let seen;
+ let seen;const payload=JSON.stringify([{airportId:'DFW',groundStop:{reason:'Equipment'}}]);
  const live=createFaaLiveService({now:()=> '2026-11-13T23:00:00Z',fetchImpl:async(url,options)=>{
   seen={url,options};return {ok:true,headers:{get:()=> 'application/json'},
-   text:async()=>JSON.stringify([{airportId:'DFW',groundStop:{reason:'Equipment'}}])};
+   text:async()=>payload};
  }});
  const data=await live();
  assert.equal(seen.url,'https://nasstatus.faa.gov/api/airport-events');
  assert.equal(seen.options.redirect,'error');
  assert.equal(data.events[0].airport,'DFW');
  assert.equal(data.nationwideOrderVerified,false);
+ assert.equal(data.sourceHash,createHash('sha256').update(payload).digest('hex'));
  const bad=createFaaLiveService({fetchImpl:async()=>({ok:true,headers:{get:()=> 'application/json'},text:async()=>'{bad'})});
  await assert.rejects(bad(),/FAA live source unavailable/);
+ const oversized=createFaaLiveService({fetchImpl:async()=>({ok:true,headers:{get:()=> 'application/json'},text:async()=>'x'.repeat(750001)})});
+ await assert.rejects(oversized(),/FAA live source unavailable/);
 });
 
 test('HTTP route is read-only, rejects unknown inputs, exposes catalog and historical as-of with no future incident facts',async t=>{
@@ -116,6 +120,8 @@ test('portal assets are syntax-valid, accessible from static allowlist and conta
  assert.match(html,/id="precursors"/);
  assert.match(html,/id="challenges"/);
  assert.match(html,/id="refreshFaa"/);
+ assert.match(html,/id="captureFaa"/);
+ assert.match(html,/id="captureStatus"/);
  assert.match(html,/id="asOf"/);
  assert.match(js,/nationwideOrderVerified|Nationwide order not verified/);
  assert.match(html,/source-first/i);

@@ -19,6 +19,7 @@ const resp=(body,status=200,type='application/json')=>new Response(typeof body==
 const env={APCA_API_KEY_ID:'testing-app-key',APCA_API_SECRET_KEY:'testing-secret',
  FRED_API_KEY:'1234567890abcdef1234567890abcdef'};
 const fact=(start,end,filed,val,form='10-K')=>({start,end,filed,val,form,fp:'FY'});
+const quarterFact=(start,end,filed,val,fp,fy,form='10-Q')=>({start,end,filed,val,fp,fy,form});
 const sec={
  cik:320193,entityName:'Example Corp',
  facts:{'us-gaap':{
@@ -37,6 +38,30 @@ const sec={
   ]}}
  }}
 };
+const quarterlySec={cik:320193,entityName:'Quarterly Example Corp',facts:{'us-gaap':{
+ RevenueFromContractWithCustomerExcludingAssessedTax:{units:{USD:[
+  quarterFact('2024-01-01','2024-03-31','2024-05-01',10,'Q1',2024),
+  quarterFact('2024-01-01','2024-06-30','2024-08-01',23,'Q2',2024),
+  quarterFact('2024-01-01','2024-09-30','2024-11-01',36,'Q3',2024),
+  quarterFact('2024-01-01','2024-12-31','2025-02-20',50,'FY',2024,'10-K'),
+  quarterFact('2025-01-01','2025-03-31','2025-05-01',13,'Q1',2025),
+  quarterFact('2025-01-01','2025-06-30','2025-08-01',30,'Q2',2025),
+  quarterFact('2025-01-01','2025-09-30','2025-11-01',50,'Q3',2025),
+  quarterFact('2025-01-01','2025-12-31','2026-02-20',70,'FY',2025,'10-K'),
+  quarterFact('2025-01-01','2025-12-31','2026-12-01',700,'FY',2025,'10-K/A')
+ ]}},
+ NetIncomeLoss:{units:{USD:[
+  quarterFact('2024-01-01','2024-03-31','2024-05-01',1,'Q1',2024),
+  quarterFact('2024-01-01','2024-06-30','2024-08-01',2.5,'Q2',2024),
+  quarterFact('2024-01-01','2024-09-30','2024-11-01',4,'Q3',2024),
+  quarterFact('2024-01-01','2024-12-31','2025-02-20',5,'FY',2024,'10-K'),
+  quarterFact('2025-01-01','2025-03-31','2025-05-01',2,'Q1',2025),
+  quarterFact('2025-01-01','2025-06-30','2025-08-01',6,'Q2',2025),
+  quarterFact('2025-01-01','2025-09-30','2025-11-01',12,'Q3',2025),
+  quarterFact('2025-01-01','2025-12-31','2026-02-20',20,'FY',2025,'10-K')
+ ]}},
+ Assets:{units:{USD:[{end:'2025-06-30',filed:'2025-08-01',val:500,form:'10-Q',fp:'Q2',fy:2025}]}}
+}}};
 const dataEndpoint=async(url)=>{
  if(url.includes('data.alpaca.markets'))return resp({bars,next_page_token:null});
  if(url.includes('api.stlouisfed.org'))return resp({observations:[
@@ -130,6 +155,21 @@ test('SEC annual financial history respects filing cutoff and never treats lates
  assert.equal(now.series.revenue.find(x=>x.fiscalEnd==='2024-12-31').value,125e9);
  assert.throws(()=>normalizeCompanyFinancials(sec,{symbol:'AAPL',asOf:'2027-01-01',now:date()}),e=>e.status===400);
 });
+test('quarterly SEC history derives standalone periods from filed year-to-date facts and preserves filing cutoffs',()=>{
+ const out=normalizeCompanyFinancials(quarterlySec,{symbol:'AAPL',asOf:'2026-11-12',now:date(),period:'quarterly'});
+ assert.equal(out.period,'quarterly');
+ assert.deepEqual(out.series.revenue.map(x=>x.value),[10,13,13,14,13,17,20,20]);
+ const q2=out.series.revenue.find(x=>x.fiscalYear===2025&&x.fiscalQuarter==='Q2');
+ const q4=out.series.revenue.find(x=>x.fiscalYear===2025&&x.fiscalQuarter==='Q4');
+ assert.equal(q2.periodStart,'2025-04-01');assert.equal(q2.derivation,'year-to-date difference');
+ assert.equal(q4.periodStart,'2025-10-01');assert.equal(q4.derivation,'annual less nine-month year-to-date');
+ assert.equal(q4.value,20);
+ assert.equal(out.series.revenueGrowth.find(x=>x.fiscalYear===2025&&x.fiscalQuarter==='Q2').value,Number(((17/13-1)*100).toFixed(3)));
+ assert.equal(out.series.netMargin.find(x=>x.fiscalYear===2025&&x.fiscalQuarter==='Q2').value,Number((4/17*100).toFixed(3)));
+ assert.equal(out.series.assets.find(x=>x.fiscalEnd==='2025-06-30').value,500);
+ assert(out.limitations.some(item=>item.includes('Q4 is annual less')));
+ assert.throws(()=>normalizeCompanyFinancials(quarterlySec,{symbol:'AAPL',asOf:'2026-11-12',now:date(),period:'weekly'}),e=>e.status===400);
+});
 test('registered SEC historical source adapter and FRED latest/current-revision semantics',async()=>{
  const service=createMarketHub({fetchImpl:dataEndpoint,now:date,env,
   companyFacts:async symbol=>({symbol,facts:sec}),validateSymbol:async x=>x==='JPM'});
@@ -157,6 +197,9 @@ test('market-hub read-only API delivers catalog/history/SEC/FRED and rejects unk
  const bars=await (await fetch(root+'series?symbols=SPY&range=1Y')).json();
  assert.equal(bars.values.SPY.asOf,'2026-11-12');
  assert.equal((await fetch(root+'financials?symbol=AAPL')).status,200);
+ const quarterly=await fetch(root+'financials?symbol=AAPL&period=quarterly');
+ assert.equal(quarterly.status,200);assert.equal((await quarterly.json()).period,'quarterly');
+ assert.equal((await fetch(root+'financials?symbol=AAPL&period=quarterly&period=annual')).status,400);
  assert.equal((await fetch(root+'macro?id=DGS10&years=1')).status,200);
  assert.equal((await fetch(root+'series?symbols=SPY&symbols=QQQ&range=1Y')).status,400);
  assert.equal((await fetch(root+'series?symbols=SPY&range=1Y&url=https://evil.invalid')).status,400);
@@ -173,7 +216,7 @@ test('original market UI is self-contained, complete and JS syntax-valid; all co
  assert(html.includes('href="/market-hub.css"'));
  assert(html.includes('src="/market-hub.js"'));
  for(const id of ['tickerSearch','tickerMatches','tickerButtons','navTabs','view-overview','view-dashboard','view-compare',
-  'view-financials','view-watchlists','view-screener','view-themes','view-macro','overviewGroups','dashboardCharts',
+  'view-financials','financialPeriod','financialHistory','view-watchlists','view-screener','view-themes','view-macro','overviewGroups','dashboardCharts',
   'financialTable','themeTable','macroCards','watchEditForm','savedWatchlists','compareChart','compareAdd']){
   assert(html.includes('id="'+id+'"'),'Missing controlled market UI node '+id);
  }

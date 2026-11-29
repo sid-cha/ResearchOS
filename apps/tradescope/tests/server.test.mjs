@@ -10,3 +10,18 @@ test('snapshot omissions remain unknown rather than fabricated venue, size or so
  assert.equal(publicTrade('AAPL',{p:NaN,t:'2026-11-12T15:00:00Z'}),null);
 });
 test('static server does not expose .env',async()=>{const s=createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));try{const port=s.address().port;const r=await fetch(`http://127.0.0.1:${port}/.env`);assert.equal(r.status,404);const h=await fetch(`http://127.0.0.1:${port}/api/health`);assert.equal(h.status,200);}finally{await new Promise(r=>s.close(r));}});
+test('research hub serves iframe routes with same-origin-only framing',async()=>{
+ const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const base=`http://127.0.0.1:${server.address().port}`;
+  const hub=await fetch(`${base}/research-hub.html`);
+  assert.equal(hub.status,200);assert.match(hub.headers.get('content-security-policy'),/frame-ancestors 'self'/);
+  for(const route of ['/market-hub.html?embed=1','/?embed=1&workspace=research']){
+   const child=await fetch(base+route);
+   assert.equal(child.status,200,route+' should be served');
+   assert.match(child.headers.get('content-security-policy'),/frame-ancestors 'self'/);
+  }
+  const asset=await fetch(`${base}/research-hub.js`);
+  assert.match(asset.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+ }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
+});

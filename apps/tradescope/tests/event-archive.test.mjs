@@ -205,3 +205,60 @@ test('exact revision retrieval rejects fabricated IDs and preserves historical v
  await assert.rejects(h.store.getRevision(first.eventId,'REV-'+ '0'.repeat(8)+'-0000-0000-0000-000000000000'),{status:404});
  await assert.rejects(h.store.getRevision(first.eventId,'REV-invalid'),{status:400});
 });
+
+test('canonical event metadata persists with source clocks, hashes, correction links and incident grouping',async t=>{
+ const h=await setup(t),canonical={
+  schemaVersion:1,family:'industrial',subtype:'regulatory_filing',
+  region:{code:'US',name:'United States',level:'country'},
+  severity:{value:'moderate',scale:'source_reported'},
+  uncertainty:{level:'unverified',basis:'The document has not been independently reviewed.'},
+  clocks:{releasedAt:'2026-11-05T11:01:00Z',firstSeenAt:'2026-11-05T11:02:00Z'},
+  sourceHashes:['a'.repeat(64),'b'.repeat(64)],incidentGroupId:'incident:fixture-regulation'
+ };
+ const first=await h.store.ingest({event:filing({canonical})});
+ const record=await createEventArchive({filename:h.filename,now:h.now}).get(first.eventId);
+ assert.deepEqual(record.latest.event.canonical,{
+  schemaVersion:1,sourceId:'0001193125-26-448357',family:'industrial',subtype:'regulatory_filing',
+  region:{code:'US',name:'United States',level:'country'},
+  severity:{value:'moderate',scale:'source_reported'},
+  uncertainty:{level:'unverified',basis:'The document has not been independently reviewed.'},
+  clocks:{occurredAt:null,releasedAt:'2026-11-05T11:01:00.000Z',firstSeenAt:'2026-11-05T11:02:00.000Z'},
+  sourceHashes:['a'.repeat(64),'b'.repeat(64)],correction:null,incidentGroupId:'incident:fixture-regulation'
+ });
+ assert.equal(first.revision.capturedAt,iso(BASE));
+ assert.equal(record.firstObservedAt,iso(BASE));
+ h.advance(1000);
+ const repeated=await h.store.ingest({event:filing({canonical})});
+ assert.equal(repeated.action,'observed');
+ assert.equal((await h.store.get(first.eventId)).revisionCount,1);
+});
+
+test('corrections are linked as new immutable events and invalid canonical fields fail explicitly',async t=>{
+ const h=await setup(t),original=filing({canonical:{schemaVersion:1,family:'industrial',subtype:'regulatory_filing'}});
+ await h.store.ingest({event:original});
+ const correction=filing({id:'sec:0001193125-26-448358',accession:'0001193125-26-448358',
+  canonical:{schemaVersion:1,family:'industrial',subtype:'regulatory_filing',
+   correction:{kind:'CORRECTS',targetEventId:original.id}}});
+ const captured=await h.store.ingest({event:correction});
+ assert.deepEqual(captured.revision.event.canonical.correction,{kind:'CORRECTS',targetEventId:original.id});
+ assert.equal((await h.store.list()).total,2);
+ await assert.rejects(h.store.ingest({event:filing({canonical:{schemaVersion:1,subtype:'missing-family'}})}),{status:400});
+ await assert.rejects(h.store.ingest({event:filing({canonical:{schemaVersion:1,family:'industrial',subtype:'filing',
+  clocks:{releasedAt:'not-a-time'}}})}),{status:400});
+ await assert.rejects(h.store.ingest({event:filing({canonical:{schemaVersion:1,family:'industrial',subtype:'filing',
+  sourceHashes:['not-a-sha256']}})}),{status:400});
+ await assert.rejects(h.store.ingest({event:filing({canonical:{schemaVersion:1,sourceId:'different-id',family:'industrial',subtype:'filing'}})}),{status:400});
+ await assert.rejects(h.store.ingest({event:filing({canonical:{schemaVersion:1,family:'industrial',subtype:'filing',
+  incidentGroupId:'invalid group id'}})}),{status:400});
+});
+
+test('FAA source identifiers are namespaced and archive as aviation events',async t=>{
+ const h=await setup(t),captured=await h.store.ingest({event:{
+  id:'faa:fixture-airport-stop',source:'FAA NAS Status',headline:'Fixture airport-level ground stop',
+  canonical:{schemaVersion:1,family:'aviation',subtype:'airport_ground_stop'}
+ }});
+ assert.equal(captured.eventId,'faa:fixture-airport-stop');
+ assert.equal(captured.revision.event.source,'FAA_NAS_STATUS');
+ assert.equal(captured.revision.event.canonical.sourceId,'fixture-airport-stop');
+ assert.equal((await h.store.list({source:'FAA'})).total,1);
+});

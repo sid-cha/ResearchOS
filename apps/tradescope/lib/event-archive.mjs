@@ -14,12 +14,15 @@ const finite=value=>typeof value==='number'&&Number.isFinite(value);
 const HASH=/^[a-f0-9]{64}$/;
 const VERSION=/^REV-[a-f0-9-]{36}$/;
 const CITATION=/^[A-Za-z0-9_.:/-]{1,160}$/;
-const NAMESPACES=Object.freeze({USGS:'usgs',SEC_EDGAR:'sec',ALPACA_NEWS:'alpaca',NASA_EONET:'eonet',GDELT:'gdelt'});
+const CANONICAL_CODE=/^[a-z][a-z0-9_.-]{0,79}$/;
+const NAMESPACES=Object.freeze({USGS:'usgs',SEC_EDGAR:'sec',ALPACA_NEWS:'alpaca',NASA_EONET:'eonet',GDELT:'gdelt',FAA_NAS_STATUS:'faa'});
 const LIMITATIONS=Object.freeze([
  'Archive knowledge begins at local capturedAt/firstObservedAt; provider event, publication and update times do not backdate local knowledge.',
  'Latest means latest observed content, not necessarily the provider record with the newest update timestamp. Provider-time regressions are retained and flagged.',
  'A revision means changed normalized observation content, including derived enrichment; it does not prove an official provider amendment.',
- 'Retrospective imports cannot reconstruct original first-alert knowledge, complete source revision history, verified company exposure or causal impact.'
+ 'Retrospective imports cannot reconstruct original first-alert knowledge, complete source revision history, verified company exposure or causal impact.',
+ 'Canonical taxonomy, severity, uncertainty and correction links are retained as supplied; the archive does not independently verify them.',
+ 'Canonical SHA-256 digests are format-checked only; source adapters must hash the exact captured source artifact.'
 ]);
 const plain=(value,max=500)=>typeof value==='string'?value.slice(0,max*4).replace(/<[^>]*>/g,' ').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):null;
 const symbol=value=>typeof value==='string'&&/^[A-Z][A-Z0-9.-]{0,11}$/.test(value);
@@ -34,6 +37,7 @@ function sourceOf(value){
  if(['SEC','SEC_EDGAR','SEC_EDGAR_XBRL'].includes(source))return 'SEC_EDGAR';
  if(['ALPACA','ALPACA_NEWS'].includes(source))return 'ALPACA_NEWS';
  if(['NASA','NASA_EONET','EONET'].includes(source))return 'NASA_EONET';
+ if(['FAA','FAA_NAS_STATUS'].includes(source))return 'FAA_NAS_STATUS';
  if(source==='GDELT'||source.startsWith('GDELT_')||source.startsWith('GDELT_/'))return 'GDELT';
  throw fail('Choose a supported normalized event source');
 }
@@ -45,7 +49,7 @@ function eventId(value,source){
  if(id.length>180)throw fail('Provider event identifier is too long');
  return id;
 }
-function validId(value){return typeof value==='string'&&/^(?:usgs|sec|alpaca|eonet|gdelt):[A-Za-z0-9][A-Za-z0-9_.:-]{0,179}$/.test(value);}
+function validId(value){return typeof value==='string'&&/^(?:usgs|sec|alpaca|eonet|gdelt|faa):[A-Za-z0-9][A-Za-z0-9_.:-]{0,179}$/.test(value);}
 function safeUrl(value){
  if(typeof value!=='string'||value.length>2048)return null;
  try{
@@ -54,6 +58,86 @@ function safeUrl(value){
   if([...url.searchParams.keys()].some(key=>/^(?:api[-_]?key|access[-_]?token|token|secret|password|authorization)$/i.test(key)))return null;
   return url.href;
  }catch{return null;}
+}
+function canonicalCode(value,label,{required=false}={}){
+ if(value===undefined||value===null||value===''){
+  if(required)throw fail(`A canonical event ${label} is required`);
+  return null;
+ }
+ if(typeof value!=='string'||!CANONICAL_CODE.test(value))throw fail(`A canonical event ${label} is invalid`);
+ return value;
+}
+function canonicalClock(value,label,fallback=null){
+ if(value===undefined)value=fallback;
+ if(value===undefined||value===null)return null;
+ const normalized=canonicalTime(value);
+ if(!normalized)throw fail(`A canonical event ${label} must be a full ISO instant`);
+ return normalized;
+}
+function canonicalRegion(value){
+ if(value===undefined||value===null)return null;
+ if(!object(value))throw fail('A canonical event region must be an object');
+ const code=value.code==null?null:value.code;
+ const name=value.name==null?null:plain(value.name,120);
+ const level=canonicalCode(value.level,'region level');
+ if(value.code!=null&&(typeof code!=='string'||code.length>64||!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(code)))throw fail('A canonical event region code is invalid');
+ if(value.name!=null&&!name)throw fail('A canonical event region name is invalid');
+ if(!code&&!name)throw fail('A canonical event region requires a code or name');
+ return {code,name,level};
+}
+function canonicalSeverity(value){
+ if(value===undefined||value===null)return null;
+ if(!object(value))throw fail('A canonical event severity must preserve its source scale');
+ const level=typeof value.value==='number'&&finite(value.value)?value.value:plain(value.value,100);
+ const scale=plain(value.scale,100);
+ if(level===null||level===''||!scale)throw fail('A canonical event severity requires a value and scale');
+ return {value:level,scale};
+}
+function canonicalUncertainty(value){
+ if(value===undefined||value===null)return null;
+ if(!object(value))throw fail('Canonical event uncertainty must include its assessment basis');
+ const level=canonicalCode(value.level,'uncertainty level');
+ const basis=plain(value.basis,300);
+ if(!level||!basis)throw fail('Canonical event uncertainty requires a level and basis');
+ return {level,basis};
+}
+function canonicalCorrection(value,eventId){
+ if(value===undefined||value===null)return null;
+ if(!object(value)||!['CORRECTS','RESCINDS','SUPERSEDES'].includes(value.kind)||!validId(value.targetEventId)||value.targetEventId===eventId){
+  throw fail('A canonical event correction requires a supported kind and another event identifier');
+ }
+ return {kind:value.kind,targetEventId:value.targetEventId};
+}
+function canonicalEvent(input,{id,occurredAt,releasedAt,firstSeenAt,documentHash}){
+ if(input===undefined)return null;
+ if(!object(input)||input.schemaVersion!==1)throw fail('Canonical event schema version 1 is required');
+ const sourceId=id.slice(id.indexOf(':')+1);
+ if(input.sourceId!==undefined&&input.sourceId!==sourceId)throw fail('Canonical source identifier must match the namespaced event identifier');
+ const clocks=input.clocks===undefined?{}:input.clocks;
+ if(!object(clocks))throw fail('Canonical event clocks must be an object');
+ const sourceHashes=input.sourceHashes===undefined?(documentHash?[documentHash]:[]):input.sourceHashes;
+ if(!Array.isArray(sourceHashes)||sourceHashes.length>20||sourceHashes.some(value=>typeof value!=='string'||!HASH.test(value))){
+  throw fail('Canonical source hashes must be SHA-256 hex digests');
+ }
+ let incidentGroupId=null;
+ if(input.incidentGroupId!=null){
+  if(typeof input.incidentGroupId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,179}$/.test(input.incidentGroupId)){
+   throw fail('A canonical incident group identifier is invalid');
+  }
+  incidentGroupId=input.incidentGroupId;
+ }
+ return {
+  schemaVersion:1,sourceId,family:canonicalCode(input.family,'family',{required:true}),subtype:canonicalCode(input.subtype,'subtype',{required:true}),
+  region:canonicalRegion(input.region),severity:canonicalSeverity(input.severity),uncertainty:canonicalUncertainty(input.uncertainty),
+  clocks:{
+   occurredAt:canonicalClock(clocks.occurredAt,'occurredAt',occurredAt),
+   releasedAt:canonicalClock(clocks.releasedAt,'releasedAt',releasedAt),
+   firstSeenAt:canonicalClock(clocks.firstSeenAt,'firstSeenAt',firstSeenAt)
+  },
+  sourceHashes:[...new Set(sourceHashes)].sort(),
+  correction:canonicalCorrection(input.correction,id),
+  incidentGroupId
+ };
 }
 function normalizeEvent(input,source){
  if(!object(input))throw fail('A normalized provider event is required');
@@ -94,6 +178,12 @@ function normalizeEvent(input,source){
   contentRevision:plain(input.contentRevision,128),classifications,evidence,
   ...(summaries.length?{summaries}:{}),
  };
+ if(input.canonical!==undefined){
+  normalized.canonical=canonicalEvent(input.canonical,{id,occurredAt:input.occurredAt,
+   releasedAt:Object.prototype.hasOwnProperty.call(input,'releasedAt')?input.releasedAt:input.publishedAt,
+   firstSeenAt:Object.prototype.hasOwnProperty.call(input,'firstSeenAt')?input.firstSeenAt:input.providerFirstSeenAt,
+   documentHash:normalized.documentHash});
+ }
  if(Buffer.byteLength(JSON.stringify(normalized))>65536)throw fail('Normalized event exceeds archive record limits',413);
  return normalized;
 }

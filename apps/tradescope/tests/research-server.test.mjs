@@ -15,7 +15,7 @@ test('actual server shares fresh investigation state with assistant across seque
  t.after(async()=>{server.closeMarketData();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(directory,{recursive:true,force:true});});
  const base=`http://127.0.0.1:${server.address().port}`;
  for(const path of ['/.env','/.local-data/research.json','/lib/research-store.mjs','/server.mjs'])assert.equal((await fetch(base+path)).status,404,path);
- for(const path of ['/research-workspace.js','/research.css'])assert.equal((await fetch(base+path)).status,200,path);
+ for(const path of ['/research-workspace.js','/research.css','/company-price-chart.js','/company-price-chart.css'])assert.equal((await fetch(base+path)).status,200,path);
  assert.equal((await fetch(base+'/api/assistant/cases/CASE-missing/brief')).status,404);
  const post=async(path,body,method='POST')=>{const response=await fetch(base+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});assert(response.ok);return response.json();};
  const first=await post('/api/cases',{symbol:'MSFT',event:{id:'research:one',headline:'Research one',source:'TradeScope Research Rules',symbols:['MSFT']}});

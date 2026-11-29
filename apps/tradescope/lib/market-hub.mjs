@@ -109,28 +109,96 @@ function annualFactRows(payload,id,tags,unit,asOf,instant){
  }
  return [...map.values()].sort((a,b)=>a.fiscalEnd.localeCompare(b.fiscalEnd)).slice(-12).map(({rank,...x})=>x);
 }
-export function normalizeCompanyFinancials(raw,{symbol,asOf,now=new Date()}={}){
+function quarterlyFactRows(payload,id,tags,unit,asOf,instant){
+ const map=new Map(),ytd=[];
+ const secUnit=unit==='USD/share'?'USD/shares':unit;
+ const forms=new Set(['10-Q','10-Q/A','10-K','10-K/A']);
+ const fiscalYear=value=>Number.isInteger(value)?value:Number.isInteger(Number(value))?Number(value):null;
+ const duration=(start,end)=>(Date.parse(end)-Date.parse(start))/86400000;
+ const choose=point=>{
+  const key=point.fiscalEnd,previous=map.get(key);
+  if(!previous||point.filedAt>previous.filedAt||point.filedAt===previous.filedAt&&
+    (point.rank<previous.rank||point.rank===previous.rank&&point.derivation==='reported quarter'&&previous.derivation!=='reported quarter'))map.set(key,point);
+ };
+ for(let rank=0;rank<tags.length;rank++){
+  const tag=tags[rank],items=payload?.facts?.['us-gaap']?.[tag]?.units?.[secUnit]||[];
+  if(!Array.isArray(items))continue;
+  for(const x of items){
+   if(!x||!validDay(x.end)||!validDay(x.filed)||x.filed>asOf||x.end>asOf||!finite(x.val)||
+     !forms.has(x.form)||!['Q1','Q2','Q3','FY'].includes(x.fp))continue;
+   const fy=fiscalYear(x.fy);if(fy===null)continue;
+   if(instant){
+    if(x.form!=='10-Q'&&x.form!=='10-Q/A'&&x.form!=='10-K'&&x.form!=='10-K/A')continue;
+    choose({value:x.val,fiscalEnd:x.end,filedAt:x.filed,tag,unit,source:'SEC_EDGAR_XBRL',
+     fiscalYear:fy,fiscalQuarter:x.fp==='FY'?'Q4':x.fp,derivation:'reported instant value',rank});
+    continue;
+   }
+   if(!validDay(x.start)||x.start>x.end)continue;
+   const span=duration(x.start,x.end);
+   const isYtd=(x.fp==='Q1'&&span>=70&&span<=115)||(x.fp==='Q2'&&span>=150&&span<=205)||
+    (x.fp==='Q3'&&span>=240&&span<=295)||(x.fp==='FY'&&x.form.startsWith('10-K')&&span>=330&&span<=380);
+   if(isYtd)ytd.push({tag,rank,unit,value:x.val,start:x.start,end:x.end,filedAt:x.filed,fy,fp:x.fp});
+   if(x.form.startsWith('10-Q')&&x.fp!=='FY'&&span>=70&&span<=115){
+    choose({value:x.val,fiscalEnd:x.end,periodStart:x.start,filedAt:x.filed,tag,unit,source:'SEC_EDGAR_XBRL',
+     fiscalYear:fy,fiscalQuarter:x.fp,derivation:'reported quarter',rank});
+   }
+  }
+ }
+ const derive=(current,previous,quarter)=>{
+  const gap=duration(previous.end,current.end);
+  if(gap<70||gap>120)return;
+  choose({value:current.value-previous.value,fiscalEnd:current.end,periodStart:new Date(Date.parse(previous.end+'T00:00:00Z')+86400000).toISOString().slice(0,10),
+   filedAt:current.filedAt>previous.filedAt?current.filedAt:previous.filedAt,tag:current.tag,unit:current.unit,source:'SEC_EDGAR_XBRL',
+   fiscalYear:current.fy,fiscalQuarter:quarter,derivation:quarter==='Q4'?'annual less nine-month year-to-date':'year-to-date difference',
+   rank:current.rank});
+ };
+ for(const current of ytd){
+  const previousFp=current.fp==='Q2'?'Q1':current.fp==='Q3'?'Q2':current.fp==='FY'?'Q3':null;
+  if(!previousFp)continue;
+  const previous=ytd.filter(item=>item.tag===current.tag&&item.fy===current.fy&&item.start===current.start&&
+   item.fp===previousFp&&item.end<current.end).sort((a,b)=>b.end.localeCompare(a.end)||b.filedAt.localeCompare(a.filedAt)||a.rank-b.rank)[0];
+  if(previous)derive(current,previous,current.fp==='FY'?'Q4':current.fp);
+ }
+ return [...map.values()].sort((a,b)=>a.fiscalEnd.localeCompare(b.fiscalEnd)).slice(-20).map(({rank,...x})=>x);
+}
+export function normalizeCompanyFinancials(raw,{symbol,asOf,now=new Date(),period='annual'}={}){
  if(!/^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol)||!validDay(asOf)||asOf>todayEt(now))throw fault('Choose a registered issuer and valid as-of date');
+ if(!['annual','quarterly'].includes(period))throw fault('Choose annual or quarterly financial periods');
  const payload=raw?.facts?.['us-gaap']?raw:raw?.facts?.facts?.['us-gaap']?raw.facts:raw;
  if(!payload||typeof payload!=='object')throw fault('Official SEC filing facts are missing',502);
  const series={};
- for(const [id,label,unit,tags] of FACTS)series[id]=annualFactRows(payload,id,tags,unit,asOf,['assets','cash','equity'].includes(id));
+ const instantMetrics=['assets','cash','equity'];
+ for(const [id,label,unit,tags] of FACTS)series[id]=period==='quarterly'?
+  quarterlyFactRows(payload,id,tags,unit,asOf,instantMetrics.includes(id)):
+  annualFactRows(payload,id,tags,unit,asOf,instantMetrics.includes(id));
  const by=(id)=>new Map(series[id].map(x=>[x.fiscalEnd,x]));
  const revenue=by('revenue'),net=by('netIncome');
  series.netMargin=[...revenue.values()].map(r=>{
   const n=net.get(r.fiscalEnd),v=n&&n.filedAt&&r.value>0?Number((n.value/r.value*100).toFixed(3)):null;
-  return {value:v,fiscalEnd:r.fiscalEnd,filedAt:n&&n.filedAt>r.filedAt?n.filedAt:r.filedAt,tag:'DERIVED_SAME_PERIOD',unit:'%',source:'SEC_EDGAR_XBRL',status:v===null?'unavailable':'available'};
+  return {value:v,fiscalEnd:r.fiscalEnd,...(r.periodStart?{periodStart:r.periodStart}:{}),filedAt:n&&n.filedAt>r.filedAt?n.filedAt:r.filedAt,
+   ...(r.fiscalYear!==undefined?{fiscalYear:r.fiscalYear,fiscalQuarter:r.fiscalQuarter}:{}),
+   tag:'DERIVED_SAME_PERIOD',unit:'%',source:'SEC_EDGAR_XBRL',status:v===null?'unavailable':'available'};
  });
- series.revenueGrowth=[...revenue.values()].map(r=>{
-  const previousYear=new Date(r.fiscalEnd+'T00:00:00Z');previousYear.setUTCFullYear(previousYear.getUTCFullYear()-1);
-  const target=previousYear.toISOString().slice(0,10),prior=[...revenue.values()].filter(x=>Math.abs(Date.parse(x.fiscalEnd)-Date.parse(target))<=14).at(0);
-  const v=prior&&prior.value>0?Number(((r.value/prior.value-1)*100).toFixed(3)):null;
-  return {value:v,fiscalEnd:r.fiscalEnd,filedAt:r.filedAt,tag:'DERIVED_COMPARABLE_ANNUAL',unit:'%',source:'SEC_EDGAR_XBRL',status:v===null?'unavailable':'available'};
- });
- return {symbol,company:payload.entityName||null,asOf,source:'SEC_EDGAR_XBRL',sourceUrl:'https://data.sec.gov/api/xbrl/companyfacts/CIK'+String(payload.cik).padStart(10,'0')+'.json',
+ if(period==='quarterly'){
+  const priorByQuarter=new Map(series.revenue.map(item=>[item.fiscalYear+':'+item.fiscalQuarter,item]));
+  series.revenueGrowth=series.revenue.map(r=>{
+   const prior=priorByQuarter.get((r.fiscalYear-1)+':'+r.fiscalQuarter),v=prior&&prior.value>0?Number(((r.value/prior.value-1)*100).toFixed(3)):null;
+   return {value:v,fiscalEnd:r.fiscalEnd,...(r.periodStart?{periodStart:r.periodStart}:{}),filedAt:r.filedAt,
+    fiscalYear:r.fiscalYear,fiscalQuarter:r.fiscalQuarter,tag:'DERIVED_COMPARABLE_QUARTER',unit:'%',source:'SEC_EDGAR_XBRL',status:v===null?'unavailable':'available'};
+  });
+ }else{
+  series.revenueGrowth=[...revenue.values()].map(r=>{
+   const previousYear=new Date(r.fiscalEnd+'T00:00:00Z');previousYear.setUTCFullYear(previousYear.getUTCFullYear()-1);
+   const target=previousYear.toISOString().slice(0,10),prior=[...revenue.values()].filter(x=>Math.abs(Date.parse(x.fiscalEnd)-Date.parse(target))<=14).at(0);
+   const v=prior&&prior.value>0?Number(((r.value/prior.value-1)*100).toFixed(3)):null;
+   return {value:v,fiscalEnd:r.fiscalEnd,filedAt:r.filedAt,tag:'DERIVED_COMPARABLE_ANNUAL',unit:'%',source:'SEC_EDGAR_XBRL',status:v===null?'unavailable':'available'};
+  });
+ }
+ return {symbol,company:payload.entityName||null,asOf,period,source:'SEC_EDGAR_XBRL',sourceUrl:'https://data.sec.gov/api/xbrl/companyfacts/CIK'+String(payload.cik).padStart(10,'0')+'.json',
   metrics:FINANCIAL_METRICS,series,limitations:['Fiscal-year SEC figures; no licensed estimates, live valuations or 40-year completeness are implied.',
    'The latest filing published by the chosen as-of calendar date is selected for each fiscal end; intraday original availability is not reconstructed.',
-   'Different company fiscal calendars and GAAP tags limit peer comparability. Missing values remain unavailable.']};
+   'Different company fiscal calendars and GAAP tags limit peer comparability. Missing values remain unavailable.',
+   ...(period==='quarterly'?['Standalone quarters are derived from SEC year-to-date amounts when a filing does not report a separate quarter; Q4 is annual less the filed nine-month total. Amendments may revise historical facts.']:[]) ]};
 }
 async function boundedJson(res,max=2100000){
  const size=Number(res.headers?.get?.('content-length'));
@@ -179,12 +247,13 @@ export function createMarketHub({fetchImpl=fetch,env=process.env,now=()=>new Dat
      'When hasMore=true, provider truncation can invalidate longer horizon completeness.']};
   });
  }
- async function financials(symbol,asOf=todayEt(now())){
+ async function financials(symbol,asOf=todayEt(now()),period='annual'){
   if(typeof symbol!=='string'||!/^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol)||!validDay(asOf)||asOf>todayEt(now()))throw fault('Choose a registered SEC issuer and as-of date');
+  if(!['annual','quarterly'].includes(period))throw fault('Choose annual or quarterly financial periods');
   if(!EQUITY_SET.has(symbol)&&!await validateSymbol(symbol))throw fault('Register the issuer in TradeScope before requesting its SEC filing data');
   if(typeof companyFacts!=='function')throw fault('SEC company fact service unavailable',503);
-  return cacheRead('sec:'+symbol+':'+asOf,300000,async()=>{
-   const raw=await companyFacts(symbol);const normalized=normalizeCompanyFinancials(raw,{symbol,asOf,now:now()});
+  return cacheRead('sec:'+symbol+':'+period+':'+asOf,300000,async()=>{
+   const raw=await companyFacts(symbol);const normalized=normalizeCompanyFinancials(raw,{symbol,asOf,now:now(),period});
    return {...normalized,fetchedAt:now().toISOString()};
   });
  }
@@ -224,8 +293,9 @@ export function createMarketHubApi({service}={}){
    if(path==='catalog'&&qs.size===0)reply(res,200,service.catalog());
    else if(path==='series'&&[...qs.keys()].every(k=>['symbols','range'].includes(k))&&qs.getAll('symbols').length===1&&qs.getAll('range').length===1){
     const list=qs.get('symbols').split(',');reply(res,200,await service.series(list,qs.get('range')));
-   }else if(path==='financials'&&[...qs.keys()].every(k=>['symbol','asOf'].includes(k))&&qs.getAll('symbol').length===1&&qs.getAll('asOf').length<=1){
-    reply(res,200,await service.financials(qs.get('symbol'),qs.get('asOf')||undefined));
+   }else if(path==='financials'&&[...qs.keys()].every(k=>['symbol','asOf','period'].includes(k))&&
+     qs.getAll('symbol').length===1&&qs.getAll('asOf').length<=1&&qs.getAll('period').length<=1){
+    reply(res,200,await service.financials(qs.get('symbol'),qs.get('asOf')||undefined,qs.get('period')||'annual'));
    }else if(path==='macro'&&[...qs.keys()].every(k=>['id','years'].includes(k))&&qs.getAll('id').length===1&&qs.getAll('years').length<=1){
     reply(res,200,await service.macro(qs.get('id'),qs.has('years')?Number(qs.get('years')):10));
    }else throw fault('Unsupported market hub request',400);

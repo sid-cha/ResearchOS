@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1118">
+<meta name="description" content="TradeScope unified research workspace for market data, disruption research, sources and economic transmission.">
+<script src="/theme-init.js"></script>
+<title>TradeScope | Research Workspace</title>
+<link rel="stylesheet" href="/research-hub.css">
+</head>
+<body>
+<div class="research-hub">
+ <header class="hub-header">
+  <a class="brand" href="/" aria-label="TradeScope home"><span class="brand-mark">T.</span><span>TRADESCOPE<small>RESEARCH WORKSPACE</small></span></a>
+  <nav class="level-one-nav" aria-label="Primary navigation">
+   <a href="/">Monitor</a>
+   <a href="/#blotterPanel">Trade blotter</a>
+   <a class="active" href="/research-hub.html" aria-current="page">Research</a>
+  </nav>
+  <button type="button" id="researchThemeToggle" class="theme-toggle" aria-label="Switch color theme">☀ LIGHT</button>
+ </header>
+ <main class="hub-main">
+  <section class="hub-heading">
+   <div>
+    <p class="eyebrow">LEVEL 1 / RESEARCH</p>
+    <h1>Research workspace</h1>
+    <p class="intro">Move from market context to disruption evidence, source validation and economic transmission without leaving this workspace.</p>
+   </div>
+   <div id="sharedContext" class="shared-context" role="status" aria-live="polite">Shared issuer context: none selected</div>
+  </section>
+  <nav id="researchSections" class="level-two-nav" role="tablist" aria-label="Research areas"></nav>
+  <section class="area-heading" aria-labelledby="areaTitle">
+   <div><p class="eyebrow">LEVEL 2 / RESEARCH AREA</p><h2 id="areaTitle"></h2><p id="areaDescription"></p></div>
+   <span class="context-note">Level 3 tools retain their working state when you switch areas.</span>
+  </section>
+  <nav id="researchPages" class="level-three-nav" role="tablist" aria-label="Research tools"></nav>
+  <section id="researchFrameDeck" class="frame-deck" aria-label="Selected research tool">
+   <p class="frame-placeholder">Choose a research tool.</p>
+  </section>
+ </main>
+ <footer class="hub-footer"><span>TRADESCOPE · RESEARCH</span><span>Source status and evidence limitations remain visible in each tool.</span></footer>
+</div>
+<script src="/research-context.js"></script>
+<script src="/research-hub.js" defer></script>
+</body>
+</html>

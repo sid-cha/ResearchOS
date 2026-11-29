@@ -3,7 +3,8 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="ResearchOS Event Intelligence: shared cross-domain event research, pre-event evidence, economic transmission and adversarial review.">
 <title>ResearchOS | Global Event Intelligence</title>
-<link rel="stylesheet" href="/event-portal.css"></head>
+<script src="/theme-init.js"></script><script src="/workspace-embed.js"></script>
+<link rel="stylesheet" href="/event-portal.css"><link rel="stylesheet" href="/research-embed.css"></head>
 <body>
 <header class="topbar">
  <a class="brand" href="/"><span class="brandmark">R<span>.</span></span><span><strong>RESEARCH<span>OS</span></strong><small>EVENT INTELLIGENCE</small></span></a>
@@ -37,7 +38,9 @@
    </label>
    <button type="button" id="loadCase" class="action">Run evidence cutoff</button>
    <button type="button" id="refreshFaa" class="action outline">Refresh live FAA source</button>
+   <button type="button" id="captureFaa" class="action">Capture FAA snapshot to local archive</button>
    <span id="caseStatus" role="status" aria-live="polite">Ready to inspect current case</span>
+   <span id="captureStatus" role="status" aria-live="polite"></span>
   </div>
   <div class="case-overview" id="caseOverview"><p>Retrieving source-gated research summary…</p></div>
   <div class="insight-grid">
@@ -55,7 +58,7 @@
    <section class="pane"><div class="pane-header"><span>HISTORICAL ANALOGUE STUDY</span><span class="minor">Different causes, different outcomes</span></div><div id="analogues" class="pane-content"></div></section>
   </div>
   <section class="pane live-pane">
-   <div class="pane-header"><span>OFFICIAL FAA · CURRENT AIRPORT STATUS</span><span class="minor">On-demand read-only provider lookup</span></div>
+   <div class="pane-header"><span>OFFICIAL FAA · CURRENT AIRPORT STATUS</span><span class="minor">On-demand lookup · separate explicit local capture</span></div>
    <div id="faaStatus" class="live-status">Select “Refresh live FAA source” to request the current FAA airport-events feed. No cached value is presented as live.</div>
    <div id="faaResults" class="faa-grid"></div>
   </section>
