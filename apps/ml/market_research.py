@@ -21,8 +21,23 @@ def main():
         command = commands.add_parser(name)
         command.add_argument("input")
         command.add_argument("output")
+    train = commands.add_parser("train", help="Evaluate and calibrate next-candle models from a Parquet archive")
+    train.add_argument("input")
+    train.add_argument("--as-of")
+    for kind in ("quotes", "trades", "options", "futures"):
+        train.add_argument(f"--{kind}")
+    train.add_argument("--spread-aware", action="store_true")
     args = parser.parse_args()
     try:
+        if args.command == "train":
+            from market_models import train_research_models
+
+            result = train_research_models(
+                args.input, {key: getattr(args, key) for key in ("quotes", "trades", "options", "futures")},
+                as_of=args.as_of, spread_aware=args.spread_aware,
+            )
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return
         if args.command == "prepare":
             if bool(args.actions) != bool(args.actions_source):
                 parser.error("--actions and --actions-source must be supplied together")

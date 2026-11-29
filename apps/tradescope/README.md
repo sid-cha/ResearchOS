@@ -462,3 +462,44 @@ opportunity. Both use the next bar's open and that bar's close, report results
 before and after the assumed costs, and reset at session boundaries and data
 gaps. The cutoff limits completed bar times. Historical data revisions and
 executable liquidity require separate validation.
+
+#### Exchange calendars, Parquet archives, and offline model evaluation
+
+From the repository root, install the isolated research dependencies and run:
+
+```sh
+python -m pip install -r apps/ml/requirements-market-research.txt
+python apps/ml/market_research.py prepare bars.json snapshot.json --exchange XNYS --start 2025-11-12 --end 2025-11-28
+python apps/ml/market_research.py pack snapshot.json archive.parquet
+python apps/ml/market_research.py unpack archive.parquet round-trip.json
+python apps/ml/market_research.py train archive.parquet
+```
+
+`prepare` generates UTC exchange windows from the selected calendar. It accepts
+`--actions actions.csv --actions-source SOURCE` for a timestamped split and
+dividend ledger with columns `kind,effectiveAt,knownAt`. Effective boundaries
+reset intraday history on raw prices. Parquet restores the original snapshot
+checksum, including its calendar, action records and price basis.
+
+`train` evaluates multinomial logistic models at T+1 through T+5 and reports
+Brier score and log loss on matched holdouts. Each fold uses an earlier fit
+partition and a separate temperature-calibration partition. Supply an earlier
+`--as-of UTC_TIMESTAMP` to limit the run.
+
+For additional inputs, pass `--quotes`, `--trades`, `--options` or `--futures` a
+normalized local JSON export. Each export contains `schemaVersion: 1`, `kind`
+(the plural argument name), `symbol` (underlying), `source`, `feed` and
+`records`. Every record requires UTC `eventAt` and `knownAt` timestamps.
+
+| Export | Record fields |
+|---|---|
+| Quotes | `bidPrice`, `askPrice`, optional `bidSize`, `askSize` |
+| Trades | Unique `id`, `price`, `size`; use the same source and feed as quotes for midpoint signing |
+| Options | `expiryAt` and any of `impliedVolatility`, `skew`, `delta`, `gamma`, `openInterest` |
+| Futures | `frontContract`, `nextContract`, their `frontExpiryAt` and `nextExpiryAt`, and comparable `spotPrice`, `frontPrice`, `nextPrice` in the same currency and units |
+
+Use consistently defined contract summaries and the actual field publication
+time as `knownAt`. Quotes older than 30 seconds and derivatives summaries older
+than one day are treated as unavailable. `--spread-aware` uses the larger of
+5 bps and the decision-time spread and requires a fresh quote for a sample.
+Reports keep the supplied feed labels and report observed feature coverage.
