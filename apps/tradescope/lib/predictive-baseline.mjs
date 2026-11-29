@@ -177,7 +177,7 @@ export function evaluatePredictiveBaseline(bars,{symbol=null,interval='5Min',fee
   ]};
 }
 
-export function createPredictiveBaselineApi({sources,now=Date.now}={}){
+export function createPredictiveBaselineApi({sources,now=Date.now,evaluate=null}={}){
  if(typeof sources?.intradayBars!=='function')throw new TypeError('Predictive baseline API requires a bounded intraday source adapter');
  return async(req,res,url)=>{
   if(url.pathname!=='/api/research/predictive')return false;
@@ -188,7 +188,13 @@ export function createPredictiveBaselineApi({sources,now=Date.now}={}){
    if(!SYMBOLS.has(symbol)||!Object.hasOwn(PREDICTIVE_INTERVALS,interval))throw fail('Choose supported security and 1Min or 5Min interval');
    const source=await sources.intradayBars(symbol,{interval,days:7,feed:'iex'});
    const normalized=normalizeIntradayBars(source,{symbol,interval,now:now()});
-   reply(200,normalized.predictiveResearch);
+   if(typeof evaluate==='function'){
+    const evaluated=await evaluate(normalized.bars,{symbol,interval,feedScope:'single-venue IEX'});
+    const payload=evaluated?.result?{...evaluated.result,engine:evaluated.engine}:{...evaluated,engine:'custom'};
+    reply(200,payload);
+   }else{
+    reply(200,{...normalized.predictiveResearch,engine:'js-reference'});
+   }
   }catch(error){
    const status=[400,405,429,503,504].includes(error?.status)?error.status:502;
    reply(status,{error:status===502?'Predictive baseline unavailable; check source configuration, entitlement and coverage.':error.message});
