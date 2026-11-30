@@ -281,7 +281,12 @@ async function compare(){
   setStatus('Comparison uses actual available completed-session bar observations, without price interpolation.');
  }catch(e){el('compareChart').innerHTML='<div class="empty">'+esc(e.message)+'</div>';el('compareSource').textContent='Comparison data unavailable.';}
 }
+function updateRiskWatchlist(){
+ const count=state.activeWatch?.symbols.length??0;
+ el('riskFromWatchlist').disabled=count<1||count>10;
+}
 async function watchlists(){
+ updateRiskWatchlist();
  el('savedWatchlists').innerHTML='<div class="empty">Loading local watchlists…</div>';
  try{
   const d=await json('/api/discovery/watchlists');state.watchlists=d.watchlists||[];
@@ -289,6 +294,80 @@ async function watchlists(){
    '" class="'+(state.activeWatch?.id===w.id?'active':'')+'">'+esc(w.name)+
    ' · '+esc(w.symbols.length)+' symbols</button>').join(''):'<div class="empty">No saved lists. Create your first collection.</div>';
  }catch(e){el('savedWatchlists').innerHTML='<div class="empty">'+esc(e.message)+'</div>';}
+}
+let latestRisk=null;
+function clearRisk(){
+ latestRisk=null;
+ el('riskStatus').textContent='';
+ el('riskResult').replaceChildren();
+ el('riskDownload').hidden=true;
+}
+function watchlistToRisk(){
+ const symbols=state.activeWatch?.symbols||[];
+ if(!symbols.length||symbols.length>10)return;
+ const base=Math.floor(10000/symbols.length),extra=10000%symbols.length;
+ el('riskHoldings').value=symbols.map((symbol,i)=>symbol+', '+((base+Number(i<extra))/100).toFixed(2)).join('\n');
+ clearRisk();
+}
+async function runRisk(event){
+ event.preventDefault();
+ clearRisk();
+ const status=el('riskStatus'),fields=el('riskFields'),weights={};
+ const rows=el('riskHoldings').value.trim().toUpperCase().split(/\r?\n/).filter(row=>row.trim());
+ for(const row of rows){
+  const match=/^\s*([A-Z][A-Z0-9.-]{0,11})\s*,\s*(\d+(?:\.\d+)?)\s*%?\s*$/.exec(row);
+  if(!match||Object.hasOwn(weights,match[1])||Number(match[2])<=0){
+   status.textContent='Enter each symbol once, with a positive percentage (for example SPY, 60).';
+   return;
+  }
+  weights[match[1]]=Number(match[2])/100;
+ }
+ if(!rows.length||rows.length>10||Math.abs(Object.values(weights).reduce((sum,weight)=>sum+weight,0)-1)>1e-9){
+  status.textContent='Enter 1–10 symbols with weights totaling 100%.';
+  return;
+ }
+ const request={weights,asOf:el('riskAsOf').value,horizon:Number(el('riskHorizon').value),confidence:Number(el('riskConfidence').value)};
+ fields.disabled=true;
+ status.textContent='Loading completed sessions and calculating scenario losses…';
+ try{
+  const report=await json('/api/market-hub/portfolio-risk',{
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)
+  });
+  const coverage=report.coverage;
+  latestRisk={request,report};
+  el('riskDownload').hidden=false;
+  status.textContent=report.status==='available'
+   ?`${request.horizon}-session horizon · ${request.confidence*100}% confidence · ${report.sampleSessions} aligned return sessions.`
+   :'Risk estimates withheld. There are too few contiguous common returns for the selected horizon and confidence.';
+  const percent=value=>validNum(value)?fmt(value*100)+'%':'—';
+  const metricRow=(title,result)=>'<tr><th scope="row">'+title+'</th><td>'+percent(result?.var)+'</td><td>'+
+   percent(result?.expectedShortfall)+'</td><td>'+esc(result?.scenarios??'—')+'</td></tr>';
+  const sample=coverage.firstCloseSession?coverage.firstCloseSession+' to '+coverage.lastCloseSession:'No shared price run';
+  const missing=Object.entries(coverage.symbolCoverage).filter(([,count])=>count>0)
+   .map(([symbol,count])=>symbol+' '+count).join(', ');
+  el('riskResult').innerHTML='<div class="table-panel"><table class="data-table"><thead><tr>'+
+   '<th scope="col">Method</th><th scope="col">VaR</th><th scope="col">Expected shortfall</th><th scope="col">Scenarios</th>'+
+   '</tr></thead><tbody>'+metricRow('Historical',report.historical)+metricRow('Bootstrap',report.simulated)+'</tbody></table></div>'+
+   '<p class="micro">Positive values are losses. '+esc(coverage.feed.toUpperCase())+
+   ' · USD split-adjusted price returns · '+esc(sample)+'</p>'+
+   '<details><summary>Coverage and assumptions</summary><p>'+esc(coverage.calendar)+
+   ' · Latest scheduled session '+esc(coverage.latestScheduledSession??'—')+
+   (missing?' · Missing closes in requested window: '+esc(missing):'')+
+   '.</p><p>Uses the latest contiguous common run and rebalances to fixed weights at zero cost. '+
+   'Bootstrap draws keep same-day co-movement and assume independent days. Prices exclude dividends and may reflect later split revisions.</p></details>';
+ }catch(error){
+  status.textContent=error.message;
+ }finally{
+  fields.disabled=false;
+ }
+}
+function downloadRisk(){
+ if(!latestRisk)return;
+ const url=URL.createObjectURL(new Blob([JSON.stringify(latestRisk,null,2)],{type:'application/json'}));
+ const link=document.createElement('a');
+ link.href=url;link.download='portfolio-risk-'+latestRisk.request.asOf+'.json';
+ document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function watchSave(e){
  e.preventDefault();
@@ -303,7 +382,7 @@ async function watchSave(e){
   el('watchDelete').disabled=false;await watchlists();
  }catch(err){el('watchStatus').textContent=err.message;}
 }
-function newWatch(){state.activeWatch=null;el('watchName').value='';el('watchSymbols').value='';el('watchDelete').disabled=true;el('watchStatus').textContent='Create a new collection of registered symbols.';}
+function newWatch(){state.activeWatch=null;updateRiskWatchlist();el('watchName').value='';el('watchSymbols').value='';el('watchDelete').disabled=true;el('watchStatus').textContent='Create a new collection of registered symbols.';}
 async function deleteWatch(){
  const w=state.activeWatch;if(!w)return;
  try{
@@ -484,6 +563,14 @@ el('compareChips').addEventListener('click',e=>{const id=e.target.closest('[data
  if(id){state.comparison=state.comparison.filter(s=>s!==id);void compare();}});
 el('compareRange').addEventListener('change',()=>void compare());el('compareRefresh').addEventListener('click',()=>void compare());
 el('watchEditForm').addEventListener('submit',watchSave);el('watchNew').addEventListener('click',newWatch);
+const easternDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+const riskDefaultDate=new Date(easternDay.format(new Date())+'T00:00:00Z');
+riskDefaultDate.setUTCDate(riskDefaultDate.getUTCDate()-1);
+el('riskAsOf').value=el('riskAsOf').max=riskDefaultDate.toISOString().slice(0,10);
+el('portfolioRiskForm').addEventListener('submit',runRisk);
+el('portfolioRiskForm').addEventListener('input',clearRisk);
+el('riskFromWatchlist').addEventListener('click',watchlistToRisk);
+el('riskDownload').addEventListener('click',downloadRisk);
 el('watchReload').addEventListener('click',()=>void watchlists());el('watchDelete').addEventListener('click',()=>void deleteWatch());
 el('savedWatchlists').addEventListener('click',e=>{const id=e.target.closest('[data-watch]')?.dataset.watch;
  const w=state.watchlists.find(x=>x.id===id);if(!w)return;state.activeWatch=w;

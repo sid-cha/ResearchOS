@@ -61,6 +61,30 @@
  <label>Symbols (comma or space separated; register issuers through the search directory first)<textarea id="watchSymbols" rows="4" placeholder="AAPL, MSFT, NVDA" maxlength="420"></textarea></label>
  <div class="form-actions"><button type="submit" class="primary">Save collection</button><button type="button" id="watchNew">New list</button><button type="button" id="watchDelete" class="danger" disabled>Delete selected</button></div>
  </form><div id="watchStatus" class="micro" role="status"></div></div></div>
+ <details class="surface portfolio-risk" id="portfolioRisk">
+  <summary>Portfolio risk</summary>
+  <p class="micro">Compare historical and simulated losses for a hypothetical allocation using split-adjusted IEX prices.</p>
+  <form id="portfolioRiskForm">
+   <fieldset id="riskFields">
+    <div class="risk-inputs">
+     <label>Holdings (symbol, weight %)<textarea id="riskHoldings" rows="3" maxlength="320" placeholder="SPY, 60&#10;TLT, 40" required></textarea></label>
+     <div class="risk-settings">
+      <label>As-of date (U.S. Eastern)<input id="riskAsOf" type="date" min="2016-01-01" required></label>
+      <label>Horizon (sessions)<input id="riskHorizon" type="number" min="1" max="20" value="5" required></label>
+      <label>Confidence<select id="riskConfidence"><option value="0.95">95%</option><option value="0.975">97.5%</option><option value="0.99">99%</option></select></label>
+     </div>
+    </div>
+    <div class="form-actions">
+     <button type="submit" class="primary">Calculate risk</button>
+     <button type="button" id="riskFromWatchlist" disabled>Use selected list at equal weights</button>
+    </div>
+   </fieldset>
+  </form>
+  <p id="riskStatus" class="pane-caption" role="status" aria-live="polite"></p>
+  <div id="riskResult"></div>
+  <button type="button" id="riskDownload" hidden>Download scenario report</button>
+ </details>
+
 </section>
 <section id="view-screener" class="view" aria-labelledby="headScreener">
  <div class="section-heading"><div><h2 id="headScreener">Fundamental screener</h2><p>SEC annual-filing pilot universe only. This is not a 5,000-stock, 80-filter product.</p></div><button id="screenRun" class="primary" type="button">Run 8-issuer screen</button></div>

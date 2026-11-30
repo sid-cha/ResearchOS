@@ -537,3 +537,31 @@ It preserves Alpaca's process date, record ID, and the time the export was
 observed. Original publication time is unknown for these records, so they
 are used as retrospective reset markers. Use the timestamped CSV path when
 you have independent availability evidence.
+
+### Portfolio risk in Market Hub
+
+Open **Markets → Market Data → Watchlists → Portfolio risk**. Enter 1–10 U.S.
+symbols with positive percentage weights that total 100%, or copy the selected
+watchlist at equal weights. Choose a prior U.S. Eastern cutoff, a horizon and
+confidence. **Download scenario report** saves the inputs, results, coverage,
+and input hash to JSON.
+
+The card uses server-configured Alpaca credentials for split-adjusted IEX
+daily prices. It requires the Python dependencies in
+`apps/ml/requirements-market-research.txt`. For a Windows checkout launched
+from the repository root in PowerShell:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r .\apps\ml\requirements-market-research.txt
+$env:PORTFOLIO_RISK_PYTHON = (Resolve-Path .\.venv\Scripts\python.exe).Path
+cd .\apps\tradescope
+npm start
+```
+
+Restart the local server after setting its Python path or market-data keys.
+The adapter uses the latest contiguous set of common XNYS sessions on or
+before the cutoff. It reports missing closes and withholds estimates when
+the historical sample is too thin. Results use USD price returns excluding
+dividends and assume fixed weights rebalanced without costs. The UI describes
+the history and assumptions used in each run.

@@ -175,7 +175,7 @@ the number of strategy trials and expose multiple-testing and cost sensitivity.
 | Stage | Deliverable | Gate |
 |---|---|---|
 | 1 · Started in PR #21 | Offline historical VaR/ES and seeded joint-day bootstrap using supplied daily returns | Formula fixtures, deterministic reruns and insufficient-tail handling. Separate price-return, total-return and synthetic runs. |
-| 2 | Dated portfolio input contract, aligned daily data adapter, risk summary card and saved scenarios | Verify session coverage, FX/return versions, data rights and end-to-end provenance. Add deterministic shocks and block-bootstrap sensitivity. |
+| 2 · Initial card and adapter shipped | Watchlists risk card, dated IEX closes, aligned quality counts and downloadable scenario reports | Verify live feed and data rights. Total-return/FX variants, server-side scenario persistence, deterministic shocks and block bootstrap remain open. |
 | 3 | Factor attribution, rolling exposure and comparison | Reference coefficients, continuity across revisions, date alignment and held-out stability. Only then add allocation experiments. |
 | 4 | European options calculator plus supported chain ingestion | Pricing/Greek/IV parity, explicit style checks, entitlement acceptance and quote quality. American tree follows on its own gate. |
 | 5 | Relative-value and volatility research in Replay Lab | Purged chronology, documented selection attempts, realistic costs, enough independent regimes and evidence for failure states. |
@@ -205,4 +205,5 @@ method limitations. Fixed weights are rebalanced daily at zero cost in both
 scenarios. At least ten equivalent historical tail observations are required
 for scores in the offline pilot. More simulation paths cannot fill a thin
 historical tail, and overlapping windows do not imply independent evidence.
-Portfolio ingestion and the UI card are stage 2.
+The web card adds a dated IEX adapter and downloadable report. The local
+CLI remains available for independently sourced daily returns.
