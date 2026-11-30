@@ -250,7 +250,7 @@ function link(root,href,label){
 }
 function source(root,event){
  if(!event)return;
- const kind={release:'Release time',date:'Source date',occurrence:'Documented occurrence',local_capture:'First local capture'};
+ const kind={release:'Release time',date:'Source date',occurrence:'Documented occurrence',filing:'EDGAR acceptance',local_capture:'First local capture'};
  const line=node('p',event.name+' · '+kind[event.precision]+' '+event.anchor+' · ','lab-source');
  if(/^https:\/\//i.test(event.url||'')){
   const anchor=link(line,event.url,event.source);anchor.target='_blank';anchor.rel='noopener noreferrer';
@@ -286,6 +286,13 @@ function performance(root,entries){
  table(root,['Result','Total return','Max drawdown','Volatility','Sharpe'],entries.map(([name,r])=>
   [name,pct(r.totalReturn),pct(r.maxDrawdown),pct(r.annualVolatility),num(r.annualSharpe)]));
 }
+function setIanReturn(anchor){
+ if(!['ian-advisory','ian-landfall','ian-pgr','ian-all'].includes(anchor))return;
+ const params=new URLSearchParams({crisisCase:'hurricane-ian'});
+ if(query.has('evidenceAsOf'))params.set('evidenceAsOf',query.get('evidenceAsOf'));
+ $('labBack').href='/?'+params+'#research/crisis';
+ $('labBack').textContent='Hurricane Ian case';
+}
 function eventRows(root,data){
  summary(root,[['First eligible session',data.firstSession],['Reference close',data.referenceClose],
   ['Pre-event sample',data.estimationReturns+' sessions'],['Benchmark beta',num(data.beta)]]);
@@ -316,6 +323,7 @@ function eventRows(root,data){
 function render(data){
  const root=$('labOutput');root.replaceChildren();
  source(root,data.event);
+ setIanReturn(data.event?.id);
  const isAvailable=data.status==='available';
  if(data.reason)root.append(node('p',data.reason));
  if(isAvailable||data.status==='pending'||data.allocations){
@@ -394,6 +402,7 @@ $('labPurpose').textContent=active.purpose;
 $('labBack').href=tool==='event-study'&&context.eventId?
  window.TradeScopeNavigationModel.destination('global-feed',context):active.back;
 $('labBack').textContent=tool==='event-study'&&context.eventId?'Active Events':active.area;
+setIanReturn(query.get('caseId'));
 buildForm();
 window.addEventListener('hashchange',()=>{if(location.hash.slice(1)!==mode)location.reload();});
 $('labForm').addEventListener('submit',async event=>{

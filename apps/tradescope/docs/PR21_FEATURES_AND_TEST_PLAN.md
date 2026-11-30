@@ -68,6 +68,30 @@ returned for that symbol, date and feed.
 | Evidence and persistence | Open a company filing, build a case, add a source link, reload, and export. Load independent event and FRED sources. | Dated evidence and original/source links remain inspectable after reload. Unavailable providers fail independently. |
 | Scheduling and agents | Create a disabled monitor, enable it with one source, inspect the run/inbox. Run a supported agent workflow and open its evidence review. | Run status and provenance are visible. Disabled monitors stay idle, and agent evidence gaps remain visible in the review. |
 
+## Hurricane Ian case acceptance
+
+Open **Events & Climate → Case Library → Hurricane Ian**. The case reads the
+NHC advisory archive by default and identifies the saved source index when
+NOAA cannot be reached. Advisory issuance timestamps are UTC and the display
+labels the later archive retrieval time separately. The full saved index
+contains 97 public advisories and cyclone updates.
+
+1. Apply `2022-09-28T19:10:00Z`. The landfall bulletin should appear.
+   Progressive and Allstate loss figures and the retrospective NHC report
+   should be unavailable at this cutoff.
+2. Apply `2022-10-13T12:54:46Z`. Progressive's September catastrophe-loss
+   disclosure should appear. Use **Show all evidence** to review both SEC
+   exhibits and the separate EDGAR acceptance records. The issuer figures
+   have different accounting bases.
+3. Open **Market reaction** from the landfall bulletin. It should select KIE
+   versus SPY at the bulletin timestamp. Each issuer filing has its own
+   anchor with KIE as the sector benchmark. Use a configured Alpaca provider
+   for sourced prices.
+4. Use **Stress-test this event on a watchlist**. Select a saved allocation and
+   confirm the selected event and first eligible session are consistent with
+   the market study. Missing required closes should produce an unavailable
+   outcome for that window.
+
 ## Repeatable checks
 
 - From `apps/tradescope`, run `npm test` and `npm run build:static`.

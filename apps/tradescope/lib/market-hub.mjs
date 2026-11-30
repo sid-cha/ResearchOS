@@ -1,3 +1,4 @@
+import {IAN_ISSUER_SYMBOLS} from './hurricane-ian.mjs';
 /** TradeScope Market Hub v0.20.
  * Market-sector ETF groupings are editorial proxies, NOT economic exposure edges.
  * Price bars are completed, split-adjusted single-venue IEX, never consolidated quotes.
@@ -31,7 +32,7 @@ const EQUITIES=Object.freeze([{symbol:'AAPL',name:'Apple'},{symbol:'MSFT',name:'
  {symbol:'AMZN',name:'Amazon'},{symbol:'AMD',name:'Advanced Micro Devices'},{symbol:'META',name:'Meta Platforms'},
  {symbol:'TSLA',name:'Tesla'},{symbol:'PLTR',name:'Palantir'}]);
 const EQUITY_SET=new Set(EQUITIES.map(x=>x.symbol));
-const BARS_ALLOWED=new Set([...ETF_CATALOG.map(x=>x.symbol),...EQUITIES.map(x=>x.symbol)]);
+const BARS_ALLOWED=new Set([...ETF_CATALOG.map(x=>x.symbol),...EQUITIES.map(x=>x.symbol),...IAN_ISSUER_SYMBOLS]);
 const RANGE_DAYS=Object.freeze({'1M':42,'3M':110,'1Y':405,'3Y':1150});
 const FRED=Object.freeze([
  {id:'SP500',label:'S&P 500',unit:'index',group:'Markets'},

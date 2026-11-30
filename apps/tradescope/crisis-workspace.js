@@ -1,4 +1,4 @@
-/* Source-linked historical risk case studies; curated hypotheses only. */
+/* Source-linked historical cases and climate research scenarios. */
 (()=>{
  'use strict';
  const $=id=>document.getElementById(id),safe=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -9,9 +9,21 @@
   const res=await fetch(url,{cache:'no-store'});const data=await res.json().catch(()=>({}));
   if(!res.ok)throw Error(data.error||'Historical research service unavailable');return data;
  }
+ const ianCase='hurricane-ian';
+ const selectedFromUrl=()=>new URLSearchParams(window.location.search).get('crisisCase');
+ const cutoffFromUrl=()=>new URLSearchParams(window.location.search).get('evidenceAsOf')||'';
+ const kindLabel=kind=>({retrospective_crisis:'Historical crisis',documented_event:'Documented event',scenario:'Research scenario'})[kind];
+ function rememberCase(id,asOf){
+  const url=new URL(window.location.href);
+  if(id===ianCase)url.searchParams.set('crisisCase',id);else url.searchParams.delete('crisisCase');
+  if(asOf)url.searchParams.set('evidenceAsOf',asOf);else url.searchParams.delete('evidenceAsOf');
+  window.history.replaceState(null,'',url.pathname+url.search+url.hash);
+ }
  const links=ids=>ids.map(s=>{const href=allowedUrl(s.url);return href?'<a href="'+safe(href)+'" target="_blank" rel="noopener noreferrer">'+safe(s.name)+'</a>':safe(s.name);}).join(' · ');
  function detail(data){
   const node=$('crisisDetail'),item=data.case||{},pathways=Array.isArray(data.pathways)?data.pathways:[],sources=Array.isArray(data.sources)?data.sources:[];
+  selected=item.id||null;
+  if(item.kind==='documented_event'&&item.id===ianCase){showIan(item);return;}
   const sourceMap=new Map(sources.map(x=>[x.id,x]));
   node.innerHTML='<div class="crisis-section"><span class="crisis-label">'+safe(item.kind==='retrospective_crisis'?'RETROSPECTIVE CRISIS':'CLIMATE / ECONOMIC SCENARIO')+'</span>'+
    '<h4>'+safe(item.title)+'</h4>'+
@@ -81,12 +93,77 @@
     '<p id="crisisGraphStatus" role="status">Load typed driver, hazard, resource, industry and company-exposure research stages.</p>'+
     '<div id="crisisGraphResults"></div></section>');
   }
-  selected=item.id||null;
+ }
+ function ianLink(id,mode,label,asOf){
+  const params=new URLSearchParams({caseId:id});
+  if(asOf)params.set('evidenceAsOf',asOf);
+  return '<a href="/quant-lab.html?'+safe(params)+'#'+mode+'">'+safe(label)+'</a>';
+ }
+ function showIan(item){
+  $('crisisDetail').innerHTML='<div class="crisis-section"><span class="crisis-label">DOCUMENTED INSURANCE CASE</span>'+
+   '<h4>'+safe(item.title)+'</h4><p>Follow NOAA’s storm advisories through issuer-reported losses and compare observed market returns.</p></div>'+
+   '<section class="crisis-section"><div class="crisis-macro-controls">'+
+   '<label for="ianEvidenceAsOf">Historical cutoff (UTC)<input id="ianEvidenceAsOf" type="text" placeholder="All archived evidence" maxlength="24" autocomplete="off"></label>'+
+   '<button type="button" id="ianEvidenceLoad">Apply cutoff</button>'+
+   '<button type="button" id="ianEvidenceClear">Show all evidence</button></div>'+
+   '<p id="ianEvidenceStatus" role="status" aria-live="polite">Loading NOAA’s advisory index…</p><div id="ianEvidence"></div></section>';
+  $('ianEvidenceAsOf').value=cutoffFromUrl();
+  void loadIan();
+ }
+ let ianRequest=0;
+ async function loadIan(){
+  const message=$('ianEvidenceStatus'),output=$('ianEvidence'),button=$('ianEvidenceLoad');
+  if(!message||!output||!button||selected!==ianCase)return;
+  const generation=++ianRequest,caseToken=requestId,cutoff=$('ianEvidenceAsOf').value.trim();
+  const params=new URLSearchParams({id:ianCase});
+  if(cutoff)params.set('asOf',cutoff);
+  button.disabled=true;message.textContent='Loading case evidence…';output.replaceChildren();
+  try{
+   const data=await read('/api/crisis/evidence?'+params);
+   if(generation!==ianRequest||caseToken!==requestId||selected!==ianCase)return;
+   renderIan(data,output);
+   message.textContent=data.asOf?'Showing evidence through '+data.asOf+' (UTC).':'Showing all archived evidence.';
+   rememberCase(ianCase,data.asOf||'');
+  }catch(error){if(generation===ianRequest&&caseToken===requestId)message.textContent=error.message;}
+  finally{if(generation===ianRequest&&caseToken===requestId)button.disabled=false;}
+ }
+ function renderIan(data,output){
+  const {archive,asOf,advisories,disclosures,timeline}=data;
+  const archiveMode={official_archive:'NHC archive retrieved',last_successful_archive:'Last successful NHC archive retrieval',
+   bundled_index:'Saved source index · NOAA request unavailable'}[archive.mode];
+  const external=(name,url)=>links([{name,url}]);
+  const audit='<div class="crisis-citations">'+external('Original NHC advisory archive',archive.url)+
+   (data.retrospectiveReport?' · '+external(data.retrospectiveReport.source,data.retrospectiveReport.url):'')+'</div>';
+  const issuance=advisories.length?'<details><summary>Browse '+safe(advisories.length)+' public advisories and updates</summary>'+
+   '<ol class="ian-advisories" aria-label="NHC advisories in issuance order">'+advisories.map(row=>'<li><time datetime="'+safe(row.issuedAt)+'">'+safe(row.issuedAt)+
+    '</time> · '+external(row.label,row.url)+'</li>').join('')+'</ol></details>':
+   '<p>No advisories had been issued at this cutoff.</p>';
+  const early=timeline.filter(item=>item.precision!=='filing');
+  const marketActions=(row)=>'<div class="ts-context-links">'+ianLink(row.id,'event-study','Market reaction',asOf)+ianLink(row.id,'stress','Stress test',asOf)+'</div>';
+  const entry=row=>'<article class="crisis-signal"><strong>'+safe(row.name)+'</strong> · <time datetime="'+safe(row.anchor)+'">'+safe(row.anchor)+'</time>'+
+   '<p>'+safe(row.explanation)+'</p><div class="crisis-citations">'+external('Read original bulletin',row.url)+'</div>'+marketActions(row)+'</article>';
+  const issuers=disclosures.map(row=>{
+   const anchor=timeline.find(study=>study.symbol===row.symbol&&study.precision==='filing');
+   return '<article class="crisis-signal"><strong>'+safe(row.issuer)+' · '+safe(row.symbol)+'</strong>'+
+    '<p>EDGAR accepted <time datetime="'+safe(row.acceptedAt)+'">'+safe(row.acceptedAt)+'</time> · reporting period ended '+safe(row.periodEnd)+'</p>'+
+    '<p>'+safe(row.basis)+'</p><dl class="ian-metrics">'+row.metrics.map(metric=>'<div><dt>'+safe(metric.name)+'</dt><dd>'+
+     (Number.isFinite(metric.usdMillions)?'$'+safe(metric.usdMillions)+'m USD':safe((metric.qualifier?metric.qualifier+' ':'')+metric.percent)+'%')+
+     '</dd></div>').join('')+'</dl><p>'+safe(row.interpretation)+'</p><div class="crisis-citations">'+external(row.source,row.url)+
+    ' · '+external('EDGAR acceptance record',row.filingUrl)+'</div>'+(anchor?marketActions(anchor):'')+'</article>';
+  }).join('');
+  output.innerHTML='<h4>Storm timeline</h4><p>'+safe(archiveMode)+(archive.fetchedAt?' · '+safe(archive.fetchedAt):'')+'</p>'+
+   audit+early.map(entry).join('')+issuance+'<h4>Issuer exposure and reported losses</h4>'+
+   (issuers||'<p>No Ian loss disclosures in this case had reached EDGAR at the selected cutoff.</p>')+
+   '<details><summary>Source clocks and analysis limits</summary><ul>'+data.limitations.map(item=>'<li>'+safe(item)+'</li>').join('')+'</ul>'+
+   '<p>Normalized advisory index SHA-256 · '+safe(archive.sha256)+'</p></details>';
  }
  async function open(id){
-  if(!id)return;const token=++requestId;status('Loading source references and transmission hypotheses…');
+  if(!id)return;
+  if((id===ianCase||selectedFromUrl())&&selectedFromUrl()!==id)rememberCase(id,'');
+  const token=++requestId;status('Loading source references and transmission hypotheses…');
   try{const data=await read('/api/crisis/case?id='+encodeURIComponent(id));if(token!==requestId)return;detail(data);
-   status('Loaded '+(data.case?.title||'case')+'. Dated original releases, model validation and company exposure are not yet ingested.');
+   status(data.case?.id===ianCase?'Loaded Hurricane Ian. Select a historical cutoff to review the available evidence.':
+    'Loaded '+(data.case?.title||'case')+'.');
   }catch(error){if(token===requestId)status(error.message,true);}
  }
  async function load(){
@@ -97,9 +174,9 @@
    catalog=result;
    $('crisisSelect').innerHTML=result.cases.map(c=>'<option value="'+safe(c.id)+'">'+safe(c.title)+'</option>').join('');
    $('crisisCases').innerHTML=result.cases.map(c=>'<button type="button" data-crisis-id="'+safe(c.id)+'" class="crisis-case">'+
-    '<strong>'+safe(c.title)+'</strong><small>'+safe(c.kind==='retrospective_crisis'?'Historical crisis · retrospective':'Mechanism scenario · not an observed crisis')+'</small></button>').join('');
-   status(result.cases.length+' research cases loaded · no verified vintage replay or calibrated predictions.');
-   const chosen=result.cases.find(c=>c.id===selected)?.id||result.cases[0]?.id;
+    '<strong>'+safe(c.title)+'</strong><small>'+safe(kindLabel(c.kind))+'</small></button>').join('');
+   status(result.cases.length+' research cases loaded.');
+   const chosen=result.cases.find(c=>c.id===selectedFromUrl())?.id||result.cases.find(c=>c.id===selected)?.id||result.cases[0]?.id;
    if(chosen){$('crisisSelect').value=chosen;await open(chosen);}
   }catch(error){if(token===requestId)status(error.message,true);}
  }
@@ -276,6 +353,12 @@
   }catch(e){if(requestId===token&&selected===id)statusNode.textContent=e.message;}
   finally{if($('crisisGeoRun')===button)button.disabled=false;}
  }
+ $('crisisDetail')?.addEventListener('click',event=>{
+  if(event.target.closest?.('#ianEvidenceClear')){
+   $('ianEvidenceAsOf').value='';
+   void loadIan();
+  }else if(event.target.closest?.('#ianEvidenceLoad'))void loadIan();
+ });
  $('crisisDetail')?.addEventListener('click',event=>{if(event.target.closest?.('#crisisGeoRun'))void loadGeoClimate();});
  $('crisisDetail')?.addEventListener('click',event=>{if(event.target.closest?.('#crisisGraphRun'))void loadTransmissionGraph();});
  $('crisisDetail')?.addEventListener('click',event=>{if(event.target.closest?.('#crisisClimateRun'))void loadClimateEvidence();});

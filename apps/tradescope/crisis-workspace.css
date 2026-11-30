@@ -63,3 +63,25 @@
 .crisis-geo-meter{display:inline-block;vertical-align:middle;width:75px;height:7px;background:var(--surface-2);border:1px solid var(--border-soft);margin-right:4px}
 .crisis-geo-meter>span{display:block;height:100%;background:var(--accent)}
 #crisisGeoResults code{overflow-wrap:anywhere;font-size:10px}
+
+.ian-advisories {
+ max-height:21rem;
+ overflow:auto;
+ padding-inline-start:1.6rem;
+ font-variant-numeric:tabular-nums;
+}
+.ian-advisories li { margin-block:4px; }
+.ian-metrics {
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));
+ gap:8px;
+ margin-block:10px;
+}
+.ian-metrics > div {
+ padding:8px;
+ border:1px solid var(--ts-border);
+ border-radius:6px;
+}
+.ian-metrics dt { color:var(--ts-muted); }
+.ian-metrics dd { margin:3px 0 0; font-size:15px; font-weight:700; }
+#ianEvidence .ts-context-links { margin-top:7px; }

@@ -1,5 +1,6 @@
 import {fileURLToPath} from 'node:url';
 import {evaluateWithPython} from './portfolio-risk-api.mjs';
+import {IAN_STUDY_EVENTS} from './hurricane-ian.mjs';
 
 const SCRIPT=fileURLToPath(new URL('../../ml/quant_lab.py',import.meta.url));
 const SYMBOL=/^[A-Z][A-Z0-9.-]{0,11}$/;
@@ -20,9 +21,7 @@ const CASES=Object.freeze([
   url:'https://www.federalreserve.gov/newsevents/pressreleases/monetary20230312a.htm',symbol:'KRE',benchmark:'SPY'},
  {id:'first-republic',name:'First Republic Bank closure',group:'Bank failures',episode:'first-republic',
   anchor:'2023-05-01',precision:'date',source:'FDIC',url:'https://www.fdic.gov/bank-failures/failed-bank-list',symbol:'KRE',benchmark:'SPY'},
- {id:'ian-advisory',name:'First Hurricane Ian system advisory',group:'Weather advisories',episode:'ian',
-  anchor:'2022-09-23T09:00:00Z',precision:'release',source:'National Hurricane Center',
-  url:'https://www.nhc.noaa.gov/archive/2022/IAN.shtml',symbol:'KIE',benchmark:'SPY'},
+ ...IAN_STUDY_EVENTS,
  {id:'fomc-2023-03',name:'March 2023 FOMC decision',group:'FOMC decisions',episode:'fomc-2023-03',
   anchor:'2023-03-22T18:00:00Z',precision:'release',source:'Federal Reserve',
   url:'https://www.federalreserve.gov/newsevents/pressreleases/monetary20230322a.htm',symbol:'TLT',benchmark:'SPY'},
