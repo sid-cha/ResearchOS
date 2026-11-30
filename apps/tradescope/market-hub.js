@@ -21,7 +21,7 @@ const DEFAULT_METRICS=['price','revenue','revenueGrowth','netIncome','netMargin'
 const state={catalog:null,instruments:[],symbol:'AAPL',view:'overview',activeWatch:null,
  watchlists:[],comparison:stored('ts-compare-selection-v1',['AAPL','MSFT','NVDA','AMZN','META']),
  layout:stored('ts-market-layout-v1',DEFAULT_METRICS),savedSize:stored('ts-chart-size-v1','S'),latestChart:null};
-const palette=['#2263e5','#ed7c34','#15918e','#885bc9','#c99526','#ce4b6e','#34868b','#607bb7','#5a9561','#99614c'];
+const palette=['var(--ts-accent)','#ed7c34','#5894e6','#885bc9','#c99526','#ce4b6e','#34868b','#607bb7','#5a9561','#99614c'];
 const cache=new Map();
 const asset=rec=>rec&&rec.last?rec.last.close:null;
 const textIf=v=>v==null?'—':String(v);
