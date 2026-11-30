@@ -15,6 +15,7 @@ Authenticated data, data rights, and scientific claims each require their own ac
 | QuantCore | C++ CLI and indicators, Node adapter with JS fallback, parity CI and loopback performance benchmark | `engines/quant-core` and `benchmarks/quant-core-v0.1.md` |
 | Historical archive | Raw IEX/SIP export, checksummed JSON/Parquet, exchange sessions, Alpaca action ingestion or timestamped CSV, cost-aware local replay | Research CLI commands in the [TradeScope README](../README.md) |
 | Offline models | Chronological logistic models and temperature calibration, held-out scores, quote/imbalance and trade-flow features, spread-aware labels, imported options and futures summaries | `apps/ml/market_research.py train` |
+| Portfolio risk | Offline historical VaR and expected shortfall with seeded joint-day bootstrap | `apps/ml/market_research.py risk`. See the [quant finance PRD](../../../docs/TRADESCOPE_QUANT_FINANCE_PRD.md). |
 | Company research | Dated technical and SEC metrics, filings, issuer discovery, signal evaluation, saved screens and local monitoring | Company Research, Markets → Signals & Screens |
 | Events and macro | Global event discovery, historical analogues, crisis and climate pilots, FRED/ALFRED, commodity and economic transmission research | Global Events and Research Operations |
 | Exposure and evidence | Geographic exposure, facility and relationship review, entity graph, hazard footprints, evidence ledger, investigations and exports | Company Research, Global Events, Research Operations |

@@ -30,8 +30,24 @@ def main():
     for kind in ("quotes", "trades", "options", "futures"):
         train.add_argument(f"--{kind}")
     train.add_argument("--spread-aware", action="store_true")
+    risk = commands.add_parser("risk", help="Calculate portfolio VaR and ES from aligned daily returns")
+    risk.add_argument("input")
+    risk.add_argument("--as-of", required=True)
+    risk.add_argument("--horizon", type=int, default=1)
+    risk.add_argument("--confidence", type=float, choices=(0.95, 0.975, 0.99), default=0.95)
+    risk.add_argument("--paths", type=int, default=10000)
+    risk.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     try:
+        if args.command == "risk":
+            from portfolio_risk import load_portfolio_risk
+
+            report = load_portfolio_risk(
+                args.input, as_of=args.as_of, horizon=args.horizon, confidence=args.confidence,
+                paths=args.paths, seed=args.seed,
+            )
+            print(json.dumps(report, indent=2, allow_nan=False))
+            return
         if args.command == "train":
             from market_models import train_research_models
 
