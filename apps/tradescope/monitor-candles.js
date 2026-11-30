@@ -142,12 +142,13 @@
     '<text class="candle-label" x="'+(width-right+7)+'" y="'+(axisY+3).toFixed(2)+'">'+tick.toFixed(2)+'</text>';
   }).join('');
   const candles=bars.map((b,i)=>{
-   const rise=b.close>=b.open,color=rise?'candle-up':'candle-down',cx=x(i),bodyTop=Math.min(y(b.open),y(b.close));
+   const color=b.close>b.open?'candle-up':b.close<b.open?'candle-down':'candle-flat';
+   const cx=x(i),bodyTop=Math.min(y(b.open),y(b.close));
    const bodyHeight=Math.max(1.25,Math.abs(y(b.open)-y(b.close))),title=escapeText(b.time+' · Open '+money(b.open)+
     ' · High '+money(b.high)+' · Low '+money(b.low)+' · Close '+money(b.close)+' · IEX volume '+volume(b.volume));
    return '<g class="'+color+'"><title>'+title+'</title>'+
     '<line x1="'+cx.toFixed(2)+'" x2="'+cx.toFixed(2)+'" y1="'+y(b.high).toFixed(2)+'" y2="'+y(b.low).toFixed(2)+'"/>'+
-    '<rect x="'+(cx-candleWidth/2).toFixed(2)+'" y="'+bodyTop.toFixed(2)+'" width="'+candleWidth.toFixed(2)+'" height="'+bodyHeight.toFixed(2)+'"/>'+
+    '<rect class="candle-body" x="'+(cx-candleWidth/2).toFixed(2)+'" y="'+bodyTop.toFixed(2)+'" width="'+candleWidth.toFixed(2)+'" height="'+bodyHeight.toFixed(2)+'"/>'+
     '<rect class="candle-volume" x="'+(cx-candleWidth/2).toFixed(2)+'" y="'+volumeY(b.volume).toFixed(2)+'" width="'+candleWidth.toFixed(2)+'" height="'+(volumeBottom-volumeY(b.volume)).toFixed(2)+'"/></g>';
   }).join('');
   const avg=(period,style)=>{
@@ -174,6 +175,7 @@
    grid+'<line class="candle-divider" x1="'+left+'" y1="217" x2="'+(width-right)+'" y2="217"/>'+
    candles+avg(20,'candle-sma20')+avg(50,'candle-sma50')+ticks+
    '<text class="candle-label" x="12" y="240">VOLUME</text></svg>'+
+   '<div class="candle-key">Hollow · up <span>Filled · down</span><span>Gray · unchanged</span></div>'+
    '<div class="candle-metrics">'+
    '<span>LAST COMPLETED '+(intraday?'BAR':'SESSION')+' CLOSE <strong>'+money(last.close)+'</strong></span>'+
    '<span>SMA20 <strong>'+(sma20===null?'UNAVAILABLE':money(sma20))+'</strong></span>'+

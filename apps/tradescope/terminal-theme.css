@@ -4,11 +4,11 @@
 :root{
   --bg:var(--ts-canvas);--bg2:var(--ts-elevated);--panel:var(--ts-surface);--panel-alt:var(--ts-elevated);--panel-hover:var(--ts-selected);
   --stroke:var(--ts-border);--stroke-soft:var(--ts-border);--text:var(--ts-ink);--muted:var(--ts-muted);--muted2:var(--ts-muted);
-  --teal:var(--ts-accent);--red:var(--ts-danger);--amber:var(--ts-warning);--blue:light-dark(#096a90,#78c7ed);--violet:light-dark(#63419c,#c3b3ff);
+  --teal:var(--ts-positive);--red:var(--ts-negative);--amber:var(--ts-warning);--blue:light-dark(#096a90,#78c7ed);--violet:light-dark(#63419c,#c3b3ff);
   --surface-1:var(--ts-canvas);--surface-2:var(--ts-surface);--surface-3:var(--ts-elevated);--surface-hover:var(--ts-selected);
   --border:var(--ts-border);--border-soft:var(--ts-border);--head-text:var(--ts-ink);--subtle:var(--ts-muted);
   --accent:var(--ts-accent);--accent-text:var(--ts-on-accent);--input:var(--ts-surface);
-  --green-wash:var(--ts-selected);--red-wash:var(--ts-danger-surface);--yellow-wash:var(--ts-warning-surface);
+  --green-wash:var(--ts-positive-surface);--red-wash:var(--ts-danger-surface);--yellow-wash:var(--ts-warning-surface);
   --shadow:0 3px 16px #00000022;
 }
 :root{scrollbar-color:var(--border) var(--surface-1)}

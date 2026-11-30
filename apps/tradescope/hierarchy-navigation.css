@@ -4,35 +4,57 @@
  --ts-font:Inter,ui-sans-serif,system-ui,"Segoe UI",sans-serif;
  --ts-radius:8px;
  --ts-control-height:36px;
- --ts-canvas:#0b1614;
- --ts-surface:#10211e;
- --ts-elevated:#192e29;
- --ts-ink:#e9f4ef;
- --ts-muted:#abc0b8;
- --ts-border:#35544b;
- --ts-accent:#61ddc3;
- --ts-on-accent:#08221d;
- --ts-selected:#16382f;
- --ts-warning:#ffd07c;
- --ts-warning-surface:#3b3022;
- --ts-danger:#ff8e92;
- --ts-danger-surface:#42272c;
+ --ts-canvas:#101216;
+ --ts-surface:#191c22;
+ --ts-elevated:#22262e;
+ --ts-ink:#e8edf4;
+ --ts-muted:#a7b1bf;
+ --ts-border:#383f4a;
+ --ts-control-border:#718092;
+ --ts-accent:#93b9f7;
+ --ts-on-accent:#151b24;
+ --ts-action:#315fa9;
+ --ts-on-action:#f5f8ff;
+ --ts-selected:#253247;
+ --ts-positive:#57cfad;
+ --ts-positive-surface:#1c332e;
+ --ts-negative:#ff8f9c;
+ --ts-warning:#efc16f;
+ --ts-warning-surface:#352d20;
+ --ts-danger:#ff939e;
+ --ts-danger-surface:#38252c;
+ --ts-series-1:#7bb8f3;
+ --ts-series-2:#f4be72;
+ --ts-series-3:#c8a4f1;
+ --ts-series-4:#70d0c4;
+ --ts-series-5:#eb97c2;
 }
 :root[data-theme=light]{
  color-scheme:light;
- --ts-canvas:#f2f5f8;
+ --ts-canvas:#f3f5f8;
  --ts-surface:#fff;
- --ts-elevated:#edf3f5;
- --ts-ink:#162937;
- --ts-muted:#40596a;
- --ts-border:#c1d1dc;
- --ts-accent:#08775c;
+ --ts-elevated:#e9edf3;
+ --ts-ink:#17202e;
+ --ts-muted:#4e5d70;
+ --ts-border:#cbd4e1;
+ --ts-control-border:#657487;
+ --ts-accent:#245baa;
  --ts-on-accent:#fff;
- --ts-selected:#e1f4e9;
- --ts-warning:#91530d;
- --ts-warning-surface:#fff0d6;
- --ts-danger:#b33342;
- --ts-danger-surface:#ffeced;
+ --ts-action:#245baa;
+ --ts-on-action:#fff;
+ --ts-selected:#dce9fb;
+ --ts-positive:#07735b;
+ --ts-positive-surface:#e1f3eb;
+ --ts-negative:#ae3149;
+ --ts-warning:#805307;
+ --ts-warning-surface:#fff1d7;
+ --ts-danger:#a52d40;
+ --ts-danger-surface:#fce8eb;
+ --ts-series-1:#1f62a7;
+ --ts-series-2:#925400;
+ --ts-series-3:#72439d;
+ --ts-series-4:#007367;
+ --ts-series-5:#963662;
 }
 .ts-hierarchy{position:relative;z-index:5;border-bottom:1px solid var(--ts-border);background:var(--ts-surface);color:var(--ts-ink);font:12px/1.35 var(--ts-font);padding:5px clamp(12px,2.5vw,36px) 9px}
 .ts-hierarchy-row{display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;gap:12px;min-height:39px;border-bottom:1px solid var(--ts-border)}
@@ -41,7 +63,10 @@
 .ts-hierarchy-nav{display:flex;align-items:center;flex-wrap:nowrap;gap:6px;overflow-x:auto;min-width:0;scrollbar-width:thin;scrollbar-color:var(--ts-border) transparent;padding:5px 0}
 .ts-hierarchy-tab{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-height:31px;padding:7px 12px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ts-ink);text-decoration:none;white-space:nowrap;font:600 12px/1.2 Inter,"Segoe UI",Arial,sans-serif;letter-spacing:0;cursor:pointer}
 .ts-hierarchy-tab:hover{color:var(--ts-accent);background:var(--ts-elevated);text-decoration:none}
-.ts-hierarchy-tab.is-selected{color:var(--ts-accent);background:var(--ts-selected);border-color:var(--ts-border)}
+.ts-hierarchy-tab.is-selected{
+ color:var(--ts-accent);background:var(--ts-selected);border-color:var(--ts-control-border);
+ box-shadow:inset 3px 0 var(--ts-accent);
+}
 .ts-hierarchy-tab:focus-visible{outline:2px solid var(--ts-accent);outline-offset:1px}
 .ts-hierarchy-caption{margin:3px 0 0;padding:5px 0 0 162px;color:var(--ts-muted);font:10px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.01em}
 .primary-nav[hidden],.legacy-navigation[hidden],header nav[hidden]{display:none!important}
@@ -69,11 +94,18 @@ body.ts-shell-active{
  background:var(--ts-surface);border-color:var(--ts-border);border-radius:var(--ts-radius);
 }
 .ts-shell-active main :is(input:not([type]),input[type=search],input[type=text],input[type=number],input[type=date],select,textarea){
- max-width:100%;min-height:var(--ts-control-height);border:1px solid var(--ts-border);
+ max-width:100%;min-height:var(--ts-control-height);border:1px solid var(--ts-control-border);
  border-radius:var(--ts-radius);background:var(--ts-surface);color:var(--ts-ink);
  font-family:var(--ts-font);
 }
+.ts-shell-active .search-wrap:focus-within{outline:2px solid var(--ts-accent);outline-offset:2px}
 .ts-shell-active main label.search-wrap input{border:0;background:transparent}
+.ts-shell-active main :is(button.primary, button.research-primary, button.button-amber){
+ background:var(--ts-action);color:var(--ts-on-action);border-color:var(--ts-control-border);
+}
+.ts-shell-active main :is(button.primary, button.research-primary, button.button-amber):hover:not(:disabled){
+ color:var(--ts-on-action);filter:brightness(1.08);
+}
 .ts-shell-active main :is(button, a, input, select, textarea, summary):focus-visible{
  outline:2px solid var(--ts-accent);outline-offset:2px;
 }

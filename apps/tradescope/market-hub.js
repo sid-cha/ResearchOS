@@ -13,7 +13,7 @@ const fmt=(n,d=2)=>validNum(n)?new Intl.NumberFormat('en-US',{minimumFractionDig
 const money=n=>validNum(n)?'$'+fmt(n,2):'—';
 const financialValue=(n,unit)=>!validNum(n)?'—':unit==='USD'?('$'+compact(n)):unit==='USD/share'?money(n):unit==='%'?fmt(n,2)+'%':fmt(n,2);
 const pct=n=>!validNum(n)?'—':(n>0?'+':'')+fmt(n,2)+'%';
-const tone=n=>!validNum(n)?'neutral':n<0?'negative':'positive';
+const tone=n=>!validNum(n)||n===0?'neutral':n<0?'negative':'positive';
 const setStatus=s=>el('notice').textContent=s;
 const stored=(key,fallback)=>{try{const v=JSON.parse(localStorage.getItem(key));return v??fallback;}catch{return fallback;}};
 const persist=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
@@ -21,7 +21,8 @@ const DEFAULT_METRICS=['price','revenue','revenueGrowth','netIncome','netMargin'
 const state={catalog:null,instruments:[],symbol:'AAPL',view:'overview',activeWatch:null,
  watchlists:[],comparison:stored('ts-compare-selection-v1',['AAPL','MSFT','NVDA','AMZN','META']),
  layout:stored('ts-market-layout-v1',DEFAULT_METRICS),savedSize:stored('ts-chart-size-v1','S'),latestChart:null};
-const palette=['var(--ts-accent)','#ed7c34','#5894e6','#885bc9','#c99526','#ce4b6e','#34868b','#607bb7','#5a9561','#99614c'];
+const seriesColors=Array.from({length:5},(_,i)=>'var(--ts-series-'+(i+1)+')');
+const seriesStyles=['','7 3','2 3','9 3 2 3','4 5','10 5','2 6','4 2 1 2','6 4 6 2','1 2'];
 const cache=new Map();
 const asset=rec=>rec&&rec.last?rec.last.close:null;
 const textIf=v=>v==null?'—':String(v);
@@ -61,14 +62,16 @@ function plotLines(collection,{height=190,normalized=false}={}){
    (hi-lo<370*86400000?' / '+String(new Date(t).getUTCMonth()+1).padStart(2,'0'):'')+'</text>';
  }).join('');
  const paths=lines.map((line,i)=>{
-  const color=line.color||palette[i%palette.length];
+  const color=seriesColors[i%seriesColors.length],dash=seriesStyles[i%seriesStyles.length];
   const points=line.points.map(p=>x(Date.parse(p.date+'T00:00:00Z')).toFixed(2)+','+y(p.value).toFixed(2));
   const d='M'+points.join('L');
-  return '<path fill="none" stroke="'+esc(color)+'" stroke-width="'+(collection.length>1?2:2.7)+'" vector-effect="non-scaling-stroke" d="'+d+'"/>';
+  return '<path fill="none" stroke="'+esc(color)+'" stroke-width="'+(lines.length>1?2:2.7)+'" stroke-dasharray="'+(lines.length>1?dash:'')+'" vector-effect="non-scaling-stroke" d="'+d+'"/>';
  }).join('');
  const last=lines[0].points.at(-1),foot=last?last.date:'';
- const legend=collection.length>1?'<div class="plot-legend">'+lines.map((l,i)=>'<span><i class="legend-dot" style="background:'+
-  esc(l.color||palette[i%palette.length])+'"></i>'+esc(l.name||l.symbol||('Series '+(i+1)))+'</span>').join('')+'</div>':'';
+ const legend=lines.length>1?'<div class="plot-legend">'+lines.map((line,i)=>
+  '<span><svg viewBox="0 0 28 10" aria-hidden="true"><line x1="0" x2="28" y1="5" y2="5" stroke="'+seriesColors[i%seriesColors.length]+
+  '" stroke-width="2" stroke-dasharray="'+seriesStyles[i%seriesStyles.length]+'"/></svg>'+esc(line.name||line.symbol||('Series '+(i+1)))+'</span>'
+ ).join('')+'</div>':'';
  return legend+'<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="'+esc(lines.map(x=>x.name||x.symbol||'Series').join(', '))+
   ' historical observed data ending '+esc(foot)+'">'+ticks+timeLabels+paths+'</svg>';
 }
@@ -267,11 +270,11 @@ async function compare(){
   const present=raw.filter(x=>x.bars.length>1);
   if(present.length<2)throw Error('At least two eligible market histories are required.');
   const commonStart=present.map(x=>x.bars[0].date).sort().at(-1);state.latestComparison.commonStart=commonStart;
-  const datasets=present.map((x,i)=>{
+  const datasets=present.map(x=>{
    const arr=x.bars.filter(b=>b.date>=commonStart);
    if(arr.length<2)return {name:x.symbol,points:[]};
    const base=arr[0].close;
-   return {name:x.symbol,color:palette[i%palette.length],points:arr.map(b=>({date:b.date,value:(b.close/base-1)*100}))};
+   return {name:x.symbol,points:arr.map(b=>({date:b.date,value:(b.close/base-1)*100}))};
   });
   const excluded=raw.filter(x=>!present.includes(x)).map(x=>x.symbol);
   el('compareChart').innerHTML=plotLines(datasets,{height:330,normalized:true});
