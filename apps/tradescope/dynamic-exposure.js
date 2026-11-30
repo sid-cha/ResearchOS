@@ -196,7 +196,7 @@ $('exposureExport').addEventListener('click',()=>{
  const data=JSON.stringify(report,null,2)+'\n';
  const blob=new Blob([data],{type:'application/json;charset=utf-8'});
  const url=URL.createObjectURL(blob),link=document.createElement('a');
- link.href=url;link.download='ResearchOS_v048_evidence_graph_'+report.asOf.slice(0,10)+'.json';
+ link.href=url;link.download='TradeScope_v048_evidence_graph_'+report.asOf.slice(0,10)+'.json';
  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 });
 void(async()=>{

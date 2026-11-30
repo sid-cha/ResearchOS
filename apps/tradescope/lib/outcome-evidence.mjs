@@ -110,7 +110,7 @@ export function prospectiveDatasetCsv(dataset){
    key==='sourceDigestList'?r.sourceSnapshots.map(x=>x.bodySha256).join(';'):r[key];
   return q(val);
  }).join(','));
- return '# ResearchOS '+dataset.version+'; asOf='+dataset.asOf+'; manifestSha256='+dataset.manifestSha256+'\n'+lines.join('\n')+'\n';
+ return '# TradeScope '+dataset.version+'; asOf='+dataset.asOf+'; manifestSha256='+dataset.manifestSha256+'\n'+lines.join('\n')+'\n';
 }
 export function createOutcomeEvidenceArchive({validation,filename,enabled=true,fetchImpl=globalThis.fetch,
  now=()=>new Date().toISOString(),maxSnapshots=80,maxBytes=4000000,userAgent=process.env.SEC_USER_AGENT}={}){

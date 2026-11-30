@@ -111,7 +111,7 @@ $('exportCase').addEventListener('click',()=>{
  const body=JSON.stringify(state.case,null,2)+'\n',
   blob=new Blob([body],{type:'application/json;charset=utf-8'}),
   url=URL.createObjectURL(blob),link=document.createElement('a');
- link.href=url;link.download='ResearchOS_v041_'+state.case.relationshipId+'_'+
+ link.href=url;link.download='TradeScope_v041_'+state.case.relationshipId+'_'+
   state.case.asOf.replace(/[^0-9A-Za-z_-]/g,'_')+'.json';
  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 });

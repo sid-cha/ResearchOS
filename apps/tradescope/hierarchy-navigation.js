@@ -1,4 +1,4 @@
-/* ResearchOS unified three-tier navigation: one information architecture across the local terminal and research portals.
+/* TradeScope unified three-tier navigation: one information architecture across the local terminal and research portals.
  * Level 1 chooses a product area, Level 2 chooses a module, Level 3 opens an existing tool.
  * No additional data source, model call, or user secret is required.
  */
@@ -110,7 +110,7 @@ if(!header)return;
 const isRoot=()=>rootPath(window.location.pathname)==='/';
 const nativeNav=header.querySelector('nav:not(.ts-hierarchy-nav)');
 if(nativeNav){nativeNav.hidden=true;nativeNav.setAttribute('aria-hidden','true');}
-const shell=document.createElement('section');shell.className='ts-hierarchy';shell.setAttribute('aria-label','ResearchOS three-level navigation');
+const shell=document.createElement('section');shell.className='ts-hierarchy';shell.setAttribute('aria-label','TradeScope navigation');
 shell.id='researchosNavigation';
 document.body.classList?.add('ts-shell-active');
 header.classList.add('ts-workspace-header');

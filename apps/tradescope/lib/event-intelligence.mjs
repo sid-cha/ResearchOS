@@ -127,7 +127,7 @@ export function buildEventCase({asOf=null,now=new Date().toISOString()}={}){
   event:eventObservable?clone(CASE):null,
   precursorContext:{status:'DOCUMENTED_RISK_NOT_PREDICTIVE_SIGNAL',observations:evidence,
    warningIssuedInRealTime:false,verifiedFirstAvailableCount:0,
-   statement:'Dated public reports establish topics for investigation; they do not prove ResearchOS would have detected or predicted this event in real time.'},
+   statement:'Dated public reports establish topics for investigation; they do not prove TradeScope would have detected or predicted this event in real time.'},
   analogues:eventObservable?clone(ANALOGUES):[],
   pathways:eventObservable?clone(PATHWAYS).map(x=>({...x,verifiedIssuerExposure:false,measuredLoss:null,causalEdgeValidated:false})):[],
   challenges:eventObservable?clone(CHALLENGES):clone(CHALLENGES.filter(c=>['LOOKAHEAD_RISK','CAUSALITY_UNPROVEN'].includes(c.code))),

@@ -1,4 +1,4 @@
-/* ResearchOS Event Intelligence v0.28 — no automatic inference of issuer impacts. */
+/* TradeScope Event Intelligence v0.28 — no automatic inference of issuer impacts. */
 (()=>{
 'use strict';
 const $=id=>document.getElementById(id);

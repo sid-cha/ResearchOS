@@ -42,7 +42,7 @@ function render(){
   make(c,'strong',item.symbol+' · '+item.source+' · '+item.attention,
    item.attention==='PROMPT_HUMAN_REVIEW'?'urgent':'');
   make(c,'h3',item.headline);
-  make(c,'small','First observed by ResearchOS: '+item.localFirstObservedAt);
+  make(c,'small','First observed by TradeScope: '+item.localFirstObservedAt);
   make(c,'small','Provider index time (not publisher time): '+(item.providerIndexedAt||'not provided'));
   make(c,'small','Official publication date (day only): '+(item.publisherPublicationDate||'not provided'));
   make(c,'small','Independently verified publisher publication instant: unavailable');
@@ -84,7 +84,7 @@ el('precursorExport').addEventListener('click',()=>{
  if(!report)return;
  const blob=new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'});
  const url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download='ResearchOS_v044_corporate_precursors.json';
+ a.href=url;a.download='TradeScope_v044_corporate_precursors.json';
  document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
 });
 void(async()=>{
