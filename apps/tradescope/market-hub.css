@@ -128,3 +128,5 @@ h1{font-size:clamp(25px,2.8vw,35px);letter-spacing:-.04em;margin:8px 0;font-weig
 @media(max-width:650px){.risk-inputs{grid-template-columns:1fr}}
 
 .plot-legend svg{width:28px;height:10px;vertical-align:middle;margin-inline-end:5px}
+
+.sidebar[hidden]{display:none}

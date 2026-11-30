@@ -1,4 +1,4 @@
-/* Shared L1/L2/L3 information architecture. Existing page-local tool tabs remain intact. */
+/* Shared workspace navigation and design tokens. */
 :root{
  color-scheme:dark;
  --ts-font:Inter,ui-sans-serif,system-ui,"Segoe UI",sans-serif;
@@ -56,22 +56,135 @@
  --ts-series-4:#007367;
  --ts-series-5:#963662;
 }
-.ts-hierarchy{position:relative;z-index:5;border-bottom:1px solid var(--ts-border);background:var(--ts-surface);color:var(--ts-ink);font:12px/1.35 var(--ts-font);padding:5px clamp(12px,2.5vw,36px) 9px}
-.ts-hierarchy-row{display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;gap:12px;min-height:39px;border-bottom:1px solid var(--ts-border)}
-.ts-hierarchy-row:nth-child(3){border-bottom:0}
-.ts-hierarchy-row-label{white-space:nowrap;font:700 10px/1.3 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.08em;color:var(--ts-muted)}
-.ts-hierarchy-nav{display:flex;align-items:center;flex-wrap:nowrap;gap:6px;overflow-x:auto;min-width:0;scrollbar-width:thin;scrollbar-color:var(--ts-border) transparent;padding:5px 0}
-.ts-hierarchy-tab{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-height:31px;padding:7px 12px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ts-ink);text-decoration:none;white-space:nowrap;font:600 12px/1.2 Inter,"Segoe UI",Arial,sans-serif;letter-spacing:0;cursor:pointer}
-.ts-hierarchy-tab:hover{color:var(--ts-accent);background:var(--ts-elevated);text-decoration:none}
-.ts-hierarchy-tab.is-selected{
- color:var(--ts-accent);background:var(--ts-selected);border-color:var(--ts-control-border);
- box-shadow:inset 3px 0 var(--ts-accent);
+.ts-hierarchy {
+ position:relative;
+ z-index:10;
+ padding:4px clamp(12px, 2.5vw, 36px) 6px;
+ border-bottom:1px solid var(--ts-border);
+ background:var(--ts-surface);
+ color:var(--ts-ink);
+ font:13px/1.4 var(--ts-font);
 }
-.ts-hierarchy-tab:focus-visible{outline:2px solid var(--ts-accent);outline-offset:1px}
-.ts-hierarchy-caption{margin:3px 0 0;padding:5px 0 0 162px;color:var(--ts-muted);font:10px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.01em}
+.ts-hierarchy-row {
+ display:flex;
+ align-items:center;
+ flex-wrap:wrap;
+ gap:6px 10px;
+ min-height:46px;
+}
+.ts-hierarchy-nav,.ts-section-nav,.ts-context-nav {
+ display:flex;
+ align-items:center;
+ gap:4px;
+ min-width:0;
+}
+.ts-section-nav,.ts-context-nav {
+ overflow-x:auto;
+ scrollbar-width:thin;
+ padding-top:4px;
+ border-top:1px solid var(--ts-border);
+}
+.ts-context-nav { margin-top:4px; }
+.ts-hierarchy-tab,.ts-tool-directory > summary {
+ box-sizing:border-box;
+ display:inline-flex;
+ align-items:center;
+ flex:0 0 auto;
+ min-height:34px;
+ padding:6px 10px;
+ border:1px solid transparent;
+ border-radius:6px;
+ color:var(--ts-ink);
+ background:transparent;
+ text-decoration:none;
+ white-space:nowrap;
+ font:600 12px/1.25 var(--ts-font);
+ cursor:pointer;
+}
+.ts-hierarchy-tab:hover,.ts-tool-directory > summary:hover {
+ color:var(--ts-accent);
+ background:var(--ts-elevated);
+}
+.ts-hierarchy-tab.is-selected {
+ color:var(--ts-accent);
+ background:var(--ts-selected);
+ border-color:var(--ts-border);
+}
+.ts-hierarchy :is(input,button,a,summary):focus-visible {
+ outline:2px solid var(--ts-accent);
+ outline-offset:-2px;
+}
+.ts-ticker-search {
+ position:relative;
+ display:flex;
+ flex:1 1 195px;
+ min-width:0;
+ max-width:308px;
+ margin-inline-start:auto;
+}
+.ts-hierarchy input[type=search] {
+ box-sizing:border-box;
+ width:100%;
+ min-width:0;
+ min-height:34px;
+ padding:6px 9px;
+ border:1px solid var(--ts-border);
+ border-radius:6px;
+ background:var(--ts-canvas);
+ color:var(--ts-ink);
+ font:inherit;
+}
+.ts-ticker-results,.ts-tool-directory-panel {
+ position:absolute;
+ z-index:2;
+ top:calc(100% + 5px);
+ padding:8px;
+ border:1px solid var(--ts-border);
+ border-radius:8px;
+ background:var(--ts-surface);
+ box-shadow:0 12px 24px #0004;
+}
+.ts-ticker-results { inset-inline:0; }
+.ts-ticker-results a,.ts-tool-directory-list a {
+ display:flex;
+ white-space:normal;
+}
+.ts-tool-directory { position:relative; }
+.ts-tool-directory-panel {
+ inset-inline-end:0;
+ width:min(320px, calc(100vw - 26px));
+}
+.ts-tool-directory-list {
+ overflow:auto;
+ max-height:min(58vh, 420px);
+ margin-top:6px;
+}
+.ts-tool-directory-list strong {
+ display:block;
+ padding:9px 10px 3px;
+ color:var(--ts-muted);
+ font-size:11px;
+}
+.ts-context-links {
+ display:flex;
+ flex-wrap:wrap;
+ gap:6px 10px;
+ align-items:center;
+}
+.ts-context-links a {
+ color:var(--ts-accent);
+ font-weight:600;
+}
+.ts-shell-active :is(#navTabs,.research-tabs,.research-toolbar[hidden]) { display:none; }
 .primary-nav[hidden],.legacy-navigation[hidden],header nav[hidden]{display:none!important}
-@media(max-width:820px){.ts-hierarchy{padding:7px 12px}.ts-hierarchy-row{display:block;padding:6px 0}.ts-hierarchy-row-label{display:block;margin-bottom:3px}.ts-hierarchy-nav{padding:2px 0}.ts-hierarchy-tab{font-size:11px;min-height:35px}.ts-hierarchy-caption{padding-left:0;font-size:9px}}
-@media(prefers-reduced-motion:reduce){.ts-hierarchy *{scroll-behavior:auto!important}}
+@media(max-width:640px) {
+ .ts-hierarchy-row { gap:4px; }
+ .ts-hierarchy-nav { flex-basis:100%; }
+ .ts-tool-directory { position:static; }
+ .ts-tool-directory-panel { top:100%; inset-inline:12px; width:auto; }
+ .ts-ticker-search { max-width:none; margin-inline-start:0; }
+ .ts-hierarchy-tab,.ts-tool-directory > summary { padding-inline:7px; }
+}
 /* Shared workspace frame and local tab states. Tool pages retain their own data layouts. */
 body.ts-shell-active{
  background:var(--ts-canvas);
@@ -123,17 +236,3 @@ body.ts-shell-active{
  color:var(--ts-accent);background:var(--ts-selected);border-color:currentColor;
 }
 .ts-workspace-tabs > :is(button,a):focus-visible{outline:2px solid var(--ts-accent);outline-offset:-2px}
-
-@media(min-width:1050px){
- body.ts-shell-active{padding-inline-start:212px}
- .ts-hierarchy{
-  box-sizing:border-box;position:fixed;inset:0 auto 0 0;width:212px;z-index:42;
-  overflow:auto;overscroll-behavior:contain;padding:20px 12px;
-  border:0;border-inline-end:1px solid var(--ts-border);box-shadow:none;
- }
- .ts-hierarchy-row{display:block;padding:11px 0;min-height:0}
- .ts-hierarchy-row-label{display:block;padding:0 9px 5px}
- .ts-hierarchy-nav{display:grid;gap:3px;overflow:visible;padding:0}
- .ts-hierarchy-tab{justify-content:flex-start;text-align:start;white-space:normal;padding:7px 9px}
- .ts-hierarchy-caption{padding:11px 9px 0;border-top:1px solid var(--ts-border)}
-}

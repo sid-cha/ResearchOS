@@ -10,8 +10,8 @@
 <nav class="header-links" aria-label="Product navigation"><a href="/">Surveillance</a><a class="active" href="/market-hub.html">Markets</a><a href="/commodity.html">Disruption Research</a><a href="/source-control.html">Data Sources</a><a href="/event-portal.html">Global Events</a><a href="/transmission-lab.html">Transmission Lab</a><a href="/fred-research.html">FRED Explorer</a><a href="/evidence-ledger.html">Evidence Ledger</a><a href="/geo-exposure.html">Geo Exposure</a><a href="/exposure-review.html">Exposure Proof</a></nav>
 <div class="header-meta"><span id="providerStatus">Checking research sources…</span><button id="modeSwitch" type="button" aria-label="Toggle dark mode">◐ Theme</button></div></header>
 <div class="layout">
-<aside class="sidebar" aria-label="Stock selection and research navigation">
- <div class="sidebar-title"><span>INSTRUMENTS</span><span class="indicator">PILOT</span></div>
+<aside id="marketTickerSidebar" class="sidebar" aria-label="Instruments" hidden>
+ <div class="sidebar-title">Instruments</div>
  <label class="search-wrap" for="tickerSearch"><span>⌕</span><input id="tickerSearch" placeholder="Find ticker or company…" autocomplete="off" aria-label="Search company or ticker"></label>
  <div id="tickerMatches" class="matches" aria-live="polite"></div>
  <div class="sidebar-row"><strong>Symbols</strong><span id="universeCount">—</span></div>
@@ -19,7 +19,7 @@
  <div class="side-foot"><span class="dot"></span> Connected sources are labeled; missing records are never estimates.</div>
 </aside>
 <main class="main">
-<div class="title-row"><div><p class="eyebrow">TRADESCOPE / INVESTMENT DATA WORKSPACE</p><h1>Market dashboard</h1><p class="subtitle">Completed-session prices, company research and macro indicators.</p></div><div class="session-mark"><span>SOURCE MODE</span><strong id="sourceMode">RESEARCH / DATED</strong><small>No consolidated real-time quote guarantee</small></div></div>
+<div class="title-row"><div><p class="eyebrow">TRADESCOPE / INVESTMENT DATA WORKSPACE</p><h1 id="marketWorkspaceTitle">Markets</h1></div><div class="session-mark"><span>SOURCE MODE</span><strong id="sourceMode">RESEARCH / DATED</strong><small>No consolidated real-time quote guarantee</small></div></div>
 <nav class="view-nav ts-workspace-tabs" id="navTabs" aria-label="Market workspace tabs">
  <button type="button" class="active" data-view="overview">Market Overview</button>
  <button type="button" data-view="dashboard">Stock Dashboard</button>
@@ -30,31 +30,33 @@
  <button type="button" data-view="themes">ETF Themes</button>
  <button type="button" data-view="macro">Macro</button>
 </nav>
+<button type="button" id="registerSelectedTicker" class="quiet" hidden>Register ticker</button>
 <div id="notice" class="notice" role="status" aria-live="polite">Initializing sourced market data…</div>
 <section id="view-overview" class="view active" aria-labelledby="headOverview">
  <div class="section-heading"><div><h2 id="headOverview">Market pulse</h2><p>Curated ETF proxies · completed IEX sessions</p></div><button type="button" id="refreshOverview" class="quiet">↻ Refresh</button></div>
+ <div class="ts-context-links"><a href="/market-hub.html#themes">Explore ETF themes</a></div>
  <div class="overview-stats" id="overviewStats"></div><div class="section-heading"><h2>Sector ETFs</h2></div><div class="sector-strip" id="overviewSectors"></div><div class="overview-summary" id="overviewSummary"></div><div class="overview-grid" id="overviewGroups"></div>
 </section>
 <section id="view-dashboard" class="view" aria-labelledby="headDashboard">
- <div class="section-heading"><div><h2 id="headDashboard"><span id="dashboardSymbol">AAPL</span> — Stock dashboard</h2><p>Reusable chart layout; annual SEC metrics and sourced price histories.</p></div>
- <div class="tools"><label>Range <select id="dashboardRange"><option value="1Y">1 year</option><option value="3Y">3 years</option><option value="3M">3 months</option><option value="1M">1 month</option></select></label>
+ <div class="section-heading"><div><h2 id="headDashboard"><span id="dashboardSymbol">AAPL</span> — Price &amp; fundamentals</h2><p>Reusable chart layout; annual SEC metrics and sourced price histories.</p></div>
+ <div class="tools ts-context-links"><a id="dashboardCompare" href="/market-hub.html#compare">Compare tickers</a><label>Range <select id="dashboardRange"><option value="1Y">1 year</option><option value="3Y">3 years</option><option value="3M">3 months</option><option value="1M">1 month</option></select></label>
  <label>Size <select id="chartSize"><option value="S">Small</option><option value="M">Medium</option><option value="L">Large</option></select></label>
  <label>Add chart <select id="dashboardAdd"><option value="">Choose metric…</option></select></label><button type="button" id="dashboardSave" class="primary">Save layout</button></div></div>
  <div class="pane-caption" id="dashboardProvenance">Source dates appear on every chart; SEC annual periods can differ by company.</div><div class="chart-grid" id="dashboardCharts"></div>
 </section>
 <section id="view-compare" class="view" aria-labelledby="headCompare">
- <div class="section-heading"><div><h2 id="headCompare">Relative stock performance</h2><p>Compare up to 10 US-listed instruments from a common observed start, using split-adjusted IEX close prices.</p></div>
+ <div class="section-heading"><div><h2 id="headCompare">Relative stock performance</h2><div class="ts-context-links"><a id="compareBack" href="/market-hub.html#dashboard">Back to price</a></div><p>Compare up to 10 US-listed instruments from a common observed start, using split-adjusted IEX close prices.</p></div>
  <div class="tools"><label>Range <select id="compareRange"><option value="1Y">1 year</option><option value="3Y">3 years</option><option value="3M">3 months</option><option value="1M">1 month</option></select></label><button id="compareRefresh" type="button" class="primary">Compare</button><button type="button" id="compareSave">Save selection</button><button type="button" id="compareExport">Export CSV</button></div></div>
  <div class="selection-line"><div id="compareChips" class="chips"></div><label class="append"><select id="compareAdd"><option value="">Add ticker…</option></select></label></div>
  <div class="surface large-chart"><h3>Price performance from common start (%)</h3><p id="compareSource" class="micro">Waiting for a comparison.</p><div id="compareChart" class="plot"></div></div>
 </section>
 <section id="view-financials" class="view" aria-labelledby="headFinancials">
- <div class="section-heading"><div><h2 id="headFinancials">Financial statements · <span id="financialSymbol">AAPL</span></h2><p>SEC EDGAR XBRL annual results with fiscal end and filing cutoffs. Not a 40-year standardized vendor dataset.</p></div><div class="tools"><button id="financialRefresh" type="button" class="quiet">↻ Reload</button><button id="financialExport" type="button">Export CSV</button></div></div>
+ <div class="section-heading"><div><h2 id="headFinancials">Financial statements · <span id="financialSymbol">AAPL</span></h2><div class="ts-context-links"><a id="financialMetricsLink" href="/#research/company">Detailed company metrics</a></div><p>SEC EDGAR XBRL annual results with fiscal end and filing cutoffs. Not a 40-year standardized vendor dataset.</p></div><div class="tools"><button id="financialRefresh" type="button" class="quiet">↻ Reload</button><button id="financialExport" type="button">Export CSV</button></div></div>
  <div class="pane-caption" id="financialSource"></div><div class="surface table-panel"><div id="financialTable"></div></div>
  <div class="surface" id="financialDetail"><h3 id="financialDetailTitle">Choose a financial metric</h3><div class="plot" id="financialDetailPlot"></div></div>
 </section>
 <section id="view-watchlists" class="view" aria-labelledby="headWatchlists">
- <div class="section-heading"><div><h2 id="headWatchlists">Saved watchlists</h2><p>Uses the existing TradeScope single-user research universe. Changes persist locally on your server.</p></div><button type="button" id="watchReload" class="quiet">↻ Reload</button></div>
+ <div class="section-heading"><div><h2 id="headWatchlists">Saved watchlists</h2><div class="ts-context-links"><a href="/#research/signals">Research alerts</a><a href="/#research/monitoring">Monitoring</a></div><p>Uses the existing TradeScope single-user research universe. Changes persist locally on your server.</p></div><button type="button" id="watchReload" class="quiet">↻ Reload</button></div>
  <div class="watch-layout"><div class="surface watch-lists"><h3>Saved collections</h3><div id="savedWatchlists"></div></div>
  <div class="surface"><h3>Edit collection</h3><form id="watchEditForm">
  <label>Watchlist name<input id="watchName" maxlength="120" required placeholder="e.g., Core Tech Research"></label>
@@ -94,7 +96,7 @@
  <div id="screenStatus" class="pane-caption"></div><div class="surface table-panel" id="screenResult"></div>
 </section>
 <section id="view-themes" class="view" aria-labelledby="headThemes">
- <div class="section-heading"><div><h2 id="headThemes">ETF themes & subsectors</h2><p>Comparable historical returns, price ranges and thematic fund proxies. All values require a supported live data entitlement.</p></div>
+ <div class="section-heading"><div><h2 id="headThemes">ETF themes &amp; subsectors</h2><div class="ts-context-links"><a href="/market-hub.html#overview">Back to market overview</a></div><p>Comparable historical returns, price ranges and thematic fund proxies. All values require a supported live data entitlement.</p></div>
  <div class="tools"><label>Group <select id="themeGroup"></select></label><button id="themeRefresh" type="button" class="quiet">↻ Refresh</button><button id="themeExport" type="button">Export CSV</button></div></div>
  <div class="pane-caption" id="themeSource">Thematic categories are editorial, not a live holdings analysis.</div><div class="surface table-panel" id="themeTable"></div>
 </section>

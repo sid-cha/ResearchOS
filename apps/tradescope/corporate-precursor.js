@@ -57,7 +57,14 @@ async function refresh(){
  if(!validUtc(at)){set('precursorStatus','Provide a full UTC timestamp, e.g. 2026-10-29T13:00:00Z');return;}
  const p=new URLSearchParams();
  if(at)p.set('asOf',at);
- if(el('precursorFilter').value)p.set('symbol',el('precursorFilter').value);
+ const symbol=el('precursorFilter').value;
+ if(symbol&&!config.issuers.includes(symbol)){
+  el('precursorResults').replaceChildren();el('precursorHealth').replaceChildren();
+  el('precursorExport').disabled=true;
+  set('precursorStatus','Company news coverage is unavailable for '+symbol+'.');
+  return;
+ }
+ if(symbol)p.set('symbol',symbol);
  report=await api('view'+(p.size?'?'+p:''));
  render();
 }
@@ -79,7 +86,14 @@ el('precursorForm').addEventListener('submit',e=>{
  .finally(()=>{pending=false;el('precursorCapture').disabled=!config?.enabled||!config?.rightsAcknowledged;});
 });
 el('precursorRefresh').addEventListener('click',()=>void refresh().catch(e=>set('precursorStatus',e.message)));
-el('precursorFilter').addEventListener('change',()=>void refresh().catch(e=>set('precursorStatus',e.message)));
+el('precursorFilter').addEventListener('change',()=>{
+ const url=new URL(window.location.href),symbol=el('precursorFilter').value;
+ if(symbol)url.searchParams.set('symbol',symbol);
+ else url.searchParams.delete('symbol');
+ window.history.replaceState(null,'',url.pathname+url.search+url.hash);
+ document.dispatchEvent(new Event('tradescope:navigation-context'));
+ void refresh().catch(e=>set('precursorStatus',e.message));
+});
 el('precursorExport').addEventListener('click',()=>{
  if(!report)return;
  const blob=new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'});
@@ -91,7 +105,11 @@ void(async()=>{
  try{
   config=await api('catalog');
   options('precursorSymbol',config.issuers,'Choose issuer');
-  options('precursorFilter',config.issuers,'All captured issuers');
+  const {symbol}=window.TradeScopeNavigationModel.readContext(window.location.search);
+  const covered=config.issuers.includes(symbol);
+  options('precursorFilter',symbol&&!covered?[symbol,...config.issuers]:config.issuers,'All captured issuers');
+  el('precursorFilter').value=symbol;
+  if(covered)el('precursorSymbol').value=symbol;
   el('precursorCapture').disabled=!config.enabled||!config.rightsAcknowledged;
   if(!config.enabled||!config.rightsAcknowledged)
    set('precursorCaptureStatus','Local issuer-news capture is not enabled or permitted-source retention has not been acknowledged in private .env. Read-only archived work may still be available on localhost.');

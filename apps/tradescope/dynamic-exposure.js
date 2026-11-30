@@ -9,7 +9,7 @@ const append=(parent,tag,value,className)=>{
 };
 const validUtc=v=>!v||(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(v)&&
  Number.isFinite(Date.parse(v)));
-let catalog=null,report=null;
+let catalog=null,report=null,refreshSequence=0;
 const node=id=>report?.nodes.find(n=>n.id===id);
 async function api(route){
  const response=await fetch('/api/dynamic-exposure/'+route,{cache:'no-store'});
@@ -182,8 +182,16 @@ async function refresh(){
  if(themeId)query.set('themeId',themeId);
  if(registryId)query.set('registryId',registryId);
  if(eventId)query.set('eventId',eventId);
- const out=await api('view'+(query.size?'?'+query:''));
- report=out;summary();renderMechanism();renderSourceSummary();renderPaths();
+ const current=++refreshSequence;
+ try{
+  const out=await api('view'+(query.size?'?'+query:''));
+  if(current!==refreshSequence)return;
+  report=out;
+ }catch(error){
+  if(current!==refreshSequence)return;
+  throw error;
+ }
+ summary();renderMechanism();renderSourceSummary();renderPaths();
  $('exposureExport').disabled=false;
 }
 $('exposurePath').addEventListener('change',showPath);
@@ -211,6 +219,8 @@ void(async()=>{
    set('exposureStatus','Private evidence graph is disabled for a nonloopback server.');
    return;
   }
+  const {eventId,asOf}=window.TradeScopeNavigationModel.readContext(window.location.search);
+  $('exposureEvent').value=eventId;$('exposureAsOf').value=asOf;
   await refresh();
  }catch(e){
   set('exposureStatus','Dynamic exposure graph unavailable: '+e.message);

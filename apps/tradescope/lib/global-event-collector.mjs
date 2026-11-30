@@ -322,12 +322,15 @@ export function createGlobalEventCollector({filename,enabled=false,autoPoll=fals
   return {schemaVersion:1,asOf:cutoff,events,pollWindows:structuredClone(pollWindows),
    note:'Only fully completed polling buckets and locally available event revisions are eligible. Earlier v0.32 history was not backfilled.'};
  }
- async function detail(id){
+ async function detail(id,{asOf=null}={}){
+  const cutoff=asOf&&iso(asOf);
+  if(asOf&&!cutoff)throw error('Invalid knowledge as-of time');
   if(typeof id!=='string'||id.length>160||!GLOBAL_EVENT_SOURCES.some(x=>id.startsWith(x.id+':')))throw error('Invalid event ID');
   await queue;const doc=await load(),entry=doc.events.find(e=>e.id===id);
-  if(!entry)throw error('Event not captured',404);
+  const revisions=entry?.revisions.filter(revision=>!cutoff||revision.capturedAt<=cutoff);
+  if(!revisions?.length)throw error(cutoff?'Event was unavailable at that local cutoff':'Event not captured',404);
   return {id,source:entry.source,firstObservedAt:entry.firstObservedAt,
-   lastObservedAt:entry.lastObservedAt,revisions:structuredClone(entry.revisions),
+   lastObservedAt:cutoff?revisions.at(-1).capturedAt:entry.lastObservedAt,revisions:structuredClone(revisions),
    warning:'Revisions reflect changes to locally normalized snapshots, not necessarily official amendments.'};
  }
  function start(){
@@ -359,8 +362,9 @@ export function createGlobalEventApi({collector,host='127.0.0.1'}={}){
     respond(res,200,await collector.list({source:u.searchParams.get('source'),
      family:u.searchParams.get('family'),asOf:u.searchParams.get('asOf'),limit}));
    }else if(route==='detail'&&req.method==='GET'){
-    if(u.searchParams.getAll('id').length!==1||u.searchParams.size!==1)throw error('Invalid event detail query');
-    respond(res,200,await collector.detail(u.searchParams.get('id')));
+    if(u.searchParams.getAll('id').length!==1||[...u.searchParams.keys()].some(key=>
+     !['id','asOf'].includes(key)||u.searchParams.getAll(key).length!==1))throw error('Invalid event detail query');
+    respond(res,200,await collector.detail(u.searchParams.get('id'),{asOf:u.searchParams.get('asOf')}));
    }else if(route==='refresh'&&req.method==='POST'){
     if(u.searchParams.size)throw error('Unsupported refresh query');
     if(!['127.0.0.1','localhost','::1'].includes(host)||req.headers['sec-fetch-site']==='cross-site'||

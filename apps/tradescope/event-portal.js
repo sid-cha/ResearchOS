@@ -73,7 +73,10 @@ const eventApi=async(route,options={})=>{
  if(!r.ok)throw Error(data.error||'Event archive unavailable');
  return data;
 };
-let globalSeq=0,detailsSeq=0,collectionActive=false;
+const navigation=window.TradeScopeNavigationModel;
+const initialContext=navigation.readContext(window.location.search);
+let globalSeq=0,detailsSeq=0,collectionActive=false,selectedEventId=initialContext.eventId;
+$('globalAsOf').value=initialContext.asOf;
 const feedMessage=msg=>{$('globalFeedMessage').textContent=msg;};
 async function globalStatus(){
  const data=await eventApi('status');
@@ -88,12 +91,12 @@ async function globalStatus(){
  return data;
 }
 async function globalList(){
- const seq=++globalSeq;
  const source=$('globalSource').value,family=$('globalFamily').value,asOf=$('globalAsOf').value.trim();
- if(asOf&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(asOf)||!Number.isFinite(Date.parse(asOf)))){
+ if(asOf&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(asOf)||!Number.isFinite(Date.parse(asOf)))){
   feedMessage('Knowledge as-of must be a full UTC ISO instant, for example 2026-11-13T20:53:00Z.');
   return;
  }
+ const seq=++globalSeq;
  $('globalListRefresh').disabled=true;
  try{
   const query=new URLSearchParams({limit:'100'});
@@ -108,24 +111,46 @@ async function globalList(){
    '<span>First locally observed: '+esc(e.firstObservedAt)+'</span>'+
    '<span>Latest captured revision: '+esc(e.lastRevisionCapturedAt)+'</span></div>'+
    '<div class="item-foot">'+link(e.sourceUrl,'Official source')+
-   ' <button type="button" class="event-detail-button" data-global-id="'+esc(e.id)+'">Revision evidence</button></div>'+
+   ' <button type="button" class="event-detail-button" data-global-id="'+esc(e.id)+'" aria-pressed="'+(e.id===selectedEventId)+'">Open event</button></div>'+
    '</article>').join(''):'<div class="empty">No locally captured source events match. A bounded feed can be empty or unavailable without proving no disruptions.</div>';
  }catch(e){if(seq===globalSeq)feedMessage('Could not read source archive: '+e.message);}
  finally{if(seq===globalSeq)$('globalListRefresh').disabled=false;}
 }
-async function globalDetail(id){
- const seq=++detailsSeq;
- $('globalEventDetail').textContent='Verifying revision history…';
+async function globalDetail(id,{focus=false,bookmark=focus}={}){
+ const seq=++detailsSeq,detail=$('globalEventDetail'),asOf=$('globalAsOf').value.trim();
+ if(asOf&&!navigation.readContext(new URLSearchParams({asOf})).asOf){
+  detail.textContent='Enter a valid UTC cutoff before opening this event.';
+  return;
+ }
+ selectedEventId=id;
+ const context={eventId:id,asOf};
+ if(bookmark){
+  window.history.replaceState(null,'',navigation.destination('global-feed',context));
+  document.dispatchEvent(new Event('tradescope:navigation-context'));
+ }
+ for(const button of $('globalEventList').querySelectorAll('[data-global-id]')){
+  button.setAttribute('aria-pressed',String(button.dataset.globalId===id));
+ }
+ detail.textContent='Loading event timeline…';
+ if(focus){detail.focus();detail.scrollIntoView({block:'nearest'});}
  try{
-  const data=await eventApi('detail?id='+encodeURIComponent(id));if(seq!==detailsSeq)return;
-  $('globalEventDetail').innerHTML='<strong>Verified local revision history</strong>'+
-  '<p>'+esc(data.id)+' · first observed '+esc(data.firstObservedAt)+'</p>'+
-  data.revisions.map(r=>'<article class="revision-item"><strong>Revision '+esc(r.version)+'</strong>'+
-   '<small>Local capture: '+esc(r.capturedAt)+'</small>'+
-   '<small>Source updated: '+esc(r.event.providerUpdatedAt||'unavailable')+'</small>'+
-   '<small>SHA-256: '+esc(r.contentHash.slice(0,20))+'…</small></article>').join('')+
-  '<p>'+esc(data.warning)+'</p>';
- }catch(e){if(seq===detailsSeq)$('globalEventDetail').textContent='Revision history unavailable: '+e.message;}
+  const query=new URLSearchParams({id});
+  if(asOf)query.set('asOf',asOf);
+  const data=await eventApi('detail?'+query);if(seq!==detailsSeq)return;
+  const latest=data.revisions.at(-1).event;
+  const workLink=(route,label)=>'<a href="'+esc(navigation.destination(route,context))+'">'+label+'</a>';
+  detail.innerHTML='<h3>'+esc(latest.title||data.id)+'</h3><p>'+esc(latest.description||'')+'</p>'+
+   '<div class="ts-context-links">'+link(latest.sourceUrl,'Official source')+
+   workLink('dynamic-exposure-graph','Review exposure')+
+   (data.source==='USGS'?workLink('analogues','Find similar earthquakes'):'<a href="/#research/crisis">Browse case library</a>')+
+   workLink('agent-desk','Run investigation')+'</div>'+
+   '<h4>Source timeline</h4><p>First observed '+esc(data.firstObservedAt)+(asOf?' · As of '+esc(asOf):'')+'</p>'+
+   data.revisions.map(r=>'<article class="revision-item"><strong>Revision '+esc(r.version)+'</strong>'+
+    '<small>Local capture: '+esc(r.capturedAt)+'</small>'+
+    '<small>Source updated: '+esc(r.event.providerUpdatedAt||'unavailable')+'</small>'+
+    '<small>SHA-256: '+esc(r.contentHash.slice(0,20))+'…</small></article>').join('')+
+   '<p>'+esc(data.warning)+'</p>';
+ }catch(e){if(seq===detailsSeq)detail.textContent='Event timeline unavailable: '+e.message;}
 }
 async function globalPoll(){
  if(!collectionActive){feedMessage('Collection is disabled; review the private server configuration first.');return;}
@@ -141,17 +166,21 @@ async function globalPoll(){
  finally{$('globalPoll').disabled=!collectionActive;}
 }
 $('globalPoll').addEventListener('click',globalPoll);
-$('globalListRefresh').addEventListener('click',globalList);
+$('globalListRefresh').addEventListener('click',()=>{
+ void globalList();
+ if(selectedEventId)void globalDetail(selectedEventId,{bookmark:true});
+});
 $('globalSource').addEventListener('change',globalList);
 $('globalFamily').addEventListener('change',globalList);
 $('globalEventList').addEventListener('click',e=>{
- const id=e.target.closest('[data-global-id]')?.dataset.globalId;if(id)void globalDetail(id);
+ const id=e.target.closest('[data-global-id]')?.dataset.globalId;if(id)void globalDetail(id,{focus:true});
 });
 async function initGlobalFeed(){
  try{
   const info=await globalStatus();
   if(!info.enabled)feedMessage('Collection disabled by default. Set GLOBAL_EVENT_COLLECTION_ENABLED=true in your ignored local .env and restart Node. No external request has been made by this page.');
   await globalList();
+  if(selectedEventId)await globalDetail(selectedEventId);
  }catch(e){feedMessage('Local event collection service unavailable: '+e.message);}
 }
 void initGlobalFeed();

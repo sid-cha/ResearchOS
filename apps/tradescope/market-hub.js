@@ -75,12 +75,25 @@ function plotLines(collection,{height=190,normalized=false}={}){
  return legend+'<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="'+esc(lines.map(x=>x.name||x.symbol||'Series').join(', '))+
   ' historical observed data ending '+esc(foot)+'">'+ticks+timeLabels+paths+'</svg>';
 }
+function updateCompanyLinks(){
+ const nav=window.TradeScopeNavigationModel;
+ if(!nav)return;
+ const context={symbol:state.symbol};
+ el('dashboardCompare').href=nav.destination('compare',context);
+ el('compareBack').href=nav.destination('dashboard',context);
+ el('financialMetricsLink').href=nav.destination('company',context);
+}
 function selectSymbol(symbol){
  if(!/^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol))return;
  if(!allowed().has(symbol)){setStatus(symbol+' is not registered. Use the search dropdown to register it first.');return;}
  state.symbol=symbol;renderTickers();
- if(state.view==='dashboard')void dashboard();
- else if(state.view==='financials')void financials();
+ const url=new URL(window.location.href);
+ url.searchParams.set('symbol',symbol);
+ window.history.replaceState(null,'',url.pathname+url.search+url.hash);
+ lastRoute=url.search+url.hash;
+ updateCompanyLinks();
+ document.dispatchEvent(new Event('tradescope:navigation-context'));
+ if(['dashboard','financials'].includes(state.view))changeView(state.view);
  else if(state.view==='compare'&&!state.comparison.includes(symbol))addComparison(symbol);
  else changeView('dashboard');
 }
@@ -109,17 +122,35 @@ async function findTickers(input){
 function changeView(key){
  if(!['overview','dashboard','compare','financials','watchlists','screener','themes','macro'].includes(key))return;
  state.view=key;
- // Level 3 deep links are bookmarkable; do not change route in test harnesses or another app.
- if(typeof window!=='undefined'&&window.location?.pathname==='/market-hub.html'&&window.history?.replaceState&&window.location.hash!=='#'+key){
-  window.history.replaceState(null,'','#'+key);
+ const company=['dashboard','financials','compare'].includes(key);
+ el('marketTickerSidebar').hidden=!company;
+ el('marketWorkspaceTitle').textContent=company?'Company research':'Markets';
+ if(window.location?.pathname==='/market-hub.html'&&window.location.hash!=='#'+key){
+  const url=new URL(window.location.href);
+  url.hash=key;
+  if(company)url.searchParams.set('symbol',state.symbol);
+  window.history.pushState(null,'',url.pathname+url.search+url.hash);
+  lastRoute=url.search+url.hash;
+  document.dispatchEvent(new Event('tradescope:navigation-context'));
  }
+ updateCompanyLinks();
  document.querySelectorAll('#navTabs [data-view]').forEach(x=>{
   const active=x.dataset.view===key;
   x.classList.toggle('active',active);
   x.setAttribute('aria-pressed',String(active));
  });
  document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id==='view-'+key));
+ el('registerSelectedTicker').hidden=!company||allowed().has(state.symbol);
+ if(company&&!allowed().has(state.symbol)){
+  const body={dashboard:'dashboardCharts',financials:'financialTable',compare:'compareChart'};
+  el(body[key]).replaceChildren();
+  el('dashboardSymbol').textContent=el('financialSymbol').textContent=state.symbol;
+  el('registerSelectedTicker').textContent='Register '+state.symbol;
+  setStatus(state.symbol+' is outside your registered universe. Register it to open its research.');
+  return;
+ }
  const load={overview, dashboard,compare,financials,watchlists, themes,macro};
+ if(key==='compare'&&!state.comparison.includes(state.symbol))state.comparison=[state.symbol,...state.comparison.slice(0,9)];
  if(load[key])void load[key]();
  else if(key==='screener')setStatus('The screener covers registered pilot issuers; run it to fetch filed company metrics.');
 }
@@ -209,13 +240,16 @@ function card(metric,price,financial){
   '<strong>'+shown+'</strong><small>'+esc(source)+' · '+esc(asOf||'not available')+'</small>'+
   '<div class="plot">'+plotLines([{name:label,points}],{height:170})+'</div></article>';
 }
+let dashboardGeneration=0;
 async function dashboard(){
- el('dashboardSymbol').textContent=state.symbol;
+ const symbol=state.symbol,generation=++dashboardGeneration;
+ el('dashboardSymbol').textContent=symbol;
  el('dashboardCharts').className='chart-grid size-'+(el('chartSize').value||'S');
  el('dashboardCharts').innerHTML='<div class="empty">Loading data without synthetic fillers…</div>';
  const range=el('dashboardRange').value;
- const [a,b]=await Promise.allSettled([series([state.symbol],range),fin(state.symbol)]);
- const data=a.status==='fulfilled'?a.value.values[state.symbol]:null;
+ const [a,b]=await Promise.allSettled([series([symbol],range),fin(symbol)]);
+ if(generation!==dashboardGeneration||symbol!==state.symbol||state.view!=='dashboard')return;
+ const data=a.status==='fulfilled'?a.value.values[symbol]:null;
  const facts=b.status==='fulfilled'?b.value:null;
  el('dashboardCharts').innerHTML=state.layout.map(id=>card(id,data,facts)).join('');
  el('dashboardProvenance').textContent='Price: '+(a.status==='fulfilled'?'Alpaca IEX single-venue, completed split-adjusted daily bars.':a.reason.message)+
@@ -228,7 +262,7 @@ async function financials(){
  el('financialTable').innerHTML='<div class="empty">Loading SEC annual XBRL filings…</div>';
  const symbol=state.symbol;
  try{
-  const d=await fin(symbol);if(symbol!==state.symbol)return;
+  const d=await fin(symbol);if(symbol!==state.symbol||state.view!=='financials')return;
   el('financialSource').textContent=esc(d.company||symbol)+' · '+d.source+
    ' · '+d.sourceUrl+' · historical annual periods limited to what SEC reports and filing dates support.';
   const years=[...new Set(Object.values(d.series).flatMap(arr=>arr.map(x=>x.fiscalEnd)))].sort().reverse().slice(0,12);
@@ -242,7 +276,7 @@ async function financials(){
   el('financialTable').innerHTML='<table class="data-table"><thead>'+header+'</thead><tbody>'+body+'</tbody></table>';
   state.latestFinancial=d;renderFinancialDetail('revenue');
   setStatus('Financial statements show SEC filing dates and annual fiscal periods; no analyst consensus or intraday values.');
- }catch(e){el('financialTable').innerHTML='<div class="empty">'+esc(e.message)+'</div>';el('financialSource').textContent='SEC original data unavailable.';}
+ }catch(e){if(symbol!==state.symbol||state.view!=='financials')return;el('financialTable').innerHTML='<div class="empty">'+esc(e.message)+'</div>';el('financialSource').textContent='SEC original data unavailable.';}
 }
 function renderFinancialDetail(metricId){
  const d=state.latestFinancial,metric=d?.metrics?.find(x=>x.id===metricId);if(!metric)return;
@@ -487,11 +521,25 @@ async function init(){
   el('providerStatus').textContent='IEX '+(state.catalog.credentials.marketDataConfigured?'configured':'not configured')+
    ' · FRED '+(state.catalog.credentials.fredConfigured?'configured':'not configured');
   el('sourceMode').textContent='SEC · IEX · FRED';
-  const requested=typeof window!=='undefined'?window.location?.hash?.slice(1):null;
-  renderTickers();changeView(['overview','dashboard','compare','financials','watchlists','screener','themes','macro'].includes(requested)?requested:'overview');
+  onRouteChange();
  }catch(e){setStatus('Market hub initialization failed: '+e.message);}
 }
 
+function applyRoute(){
+ const requested=window.location.hash.slice(1);
+ const symbol=window.TradeScopeNavigationModel?.readContext(window.location.search).symbol;
+ if(symbol)state.symbol=symbol;
+ renderTickers();
+ changeView(['overview','dashboard','compare','financials','watchlists','screener','themes','macro'].includes(requested)?requested:'overview');
+}
+async function registerSymbol(symbol){
+ setStatus('Registering '+symbol+' from SEC directory…');
+ try{
+  const data=await json('/api/discovery/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol})});
+  state.instruments=[...state.instruments.filter(x=>x.symbol!==data.instrument.symbol),data.instrument];
+  return true;
+ }catch(error){setStatus(error.message);return false;}
+}
 function downloadCsv(filename,headers,rows){
  const csv=[headers,...rows].map(row=>row.map(v=>{
   const raw=v==null?'':String(v);return '"'+raw.replace(/"/g,'""')+'"';
@@ -542,14 +590,15 @@ el('tickerSearch').addEventListener('input',e=>{clearTimeout(searchTimeout);sear
 el('tickerMatches').addEventListener('click',async e=>{
  const b=e.target.closest('[data-search-symbol]');if(!b)return;
  const symbol=b.dataset.searchSymbol;
- if(b.dataset.registered!=='true'){
-  setStatus('Registering '+symbol+' from SEC directory…');
-  try{const d=await json('/api/discovery/register',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({symbol})});
-   state.instruments=[...state.instruments.filter(x=>x.symbol!==d.instrument.symbol),d.instrument];
-  }catch(e){setStatus(e.message);return;}
- }
+ if(b.dataset.registered!=='true'&&!await registerSymbol(symbol))return;
  el('tickerSearch').value='';el('tickerMatches').innerHTML='';selectSymbol(symbol);
+});
+el('registerSelectedTicker').addEventListener('click',async ()=>{
+ const button=el('registerSelectedTicker'),symbol=state.symbol;
+ button.disabled=true;
+ try{
+  if(await registerSymbol(symbol)&&symbol===state.symbol){renderTickers();changeView(state.view);}
+ }finally{button.disabled=false;}
 });
 el('refreshOverview').addEventListener('click',()=>void overview());
 el('dashboardRange').addEventListener('change',()=>void dashboard());
@@ -583,9 +632,12 @@ el('screenRun').addEventListener('click',()=>void screen());el('screenResult').a
 el('themeGroup').addEventListener('change',()=>void themes());el('themeRefresh').addEventListener('click',()=>void themes());
 el('macroGroup').addEventListener('change',()=>void macro());el('macroYears').addEventListener('change',()=>void macro());
 el('macroRefresh').addEventListener('click',()=>void macro());
-if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('hashchange',()=>{
- const target=window.location?.hash?.slice(1);
- if(['overview','dashboard','compare','financials','watchlists','screener','themes','macro'].includes(target))changeView(target);
-});
+let lastRoute;
+function onRouteChange(){
+ const route=window.location.search+window.location.hash;
+ if(state.catalog&&route!==lastRoute){lastRoute=route;applyRoute();}
+}
+window.addEventListener('hashchange',onRouteChange);
+window.addEventListener('popstate',onRouteChange);
 void init();
 })();
