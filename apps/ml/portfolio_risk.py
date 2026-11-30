@@ -43,7 +43,7 @@ def loss_summary(losses, confidence):
     }
 
 
-def evaluate_portfolio_risk(data, *, as_of, horizon=1, confidence=0.95, paths=10000, seed=0):
+def evaluate_portfolio_risk(data, *, as_of, horizon=1, confidence=0.95, paths=10000, seed=0, block_length=1):
     if not isinstance(data, dict) or data.get("schemaVersion") != 1:
         raise ValueError("Expected a version 1 portfolio return dataset")
     if confidence not in (0.95, 0.975, 0.99):
@@ -51,6 +51,8 @@ def evaluate_portfolio_risk(data, *, as_of, horizon=1, confidence=0.95, paths=10
     if not (type(horizon) is int and 1 <= horizon <= 20 and type(paths) is int and 200 <= paths <= 100000
             and type(seed) is int and 0 <= seed < 2**32):
         raise ValueError("Use 1–20 sessions, 200–100,000 paths and a 32-bit unsigned seed")
+    if type(block_length) is not int or not 1 <= block_length <= horizon:
+        raise ValueError("Bootstrap block length must be between 1 and the horizon")
     source, basis = data.get("source"), data.get("returnBasis")
     if not isinstance(source, str) or not source.strip() or basis not in ("price-return", "total-return", "synthetic"):
         raise ValueError("Specify a source and a uniform returnBasis")
@@ -91,20 +93,29 @@ def evaluate_portfolio_risk(data, *, as_of, horizon=1, confidence=0.95, paths=10
     # A large number of draws cannot remedy a thin input sample.
     if historical["var"] is not None:
         rng = np.random.Generator(np.random.PCG64(seed))
-        draws = rng.integers(0, count, size=(paths, horizon))
+        if block_length == 1:
+            draws = rng.integers(0, count, size=(paths, horizon))
+        else:
+            blocks = (horizon + block_length - 1) // block_length
+            starts = rng.integers(0, count - block_length + 1, size=(paths, blocks))
+            draws = (starts[..., None] + np.arange(block_length)).reshape(paths, -1)[:, :horizon]
         simulated = loss_summary(1 - daily[draws].prod(axis=1), confidence)
     return {
-        "schemaVersion": 1, "method": "fixed-weight-historical-and-iid-bootstrap-v1",
+        "schemaVersion": 1, "method": ("fixed-weight-historical-and-iid-bootstrap-v1" if block_length == 1
+                   else "fixed-weight-historical-and-moving-block-bootstrap-v1"),
         "source": source, "returnBasis": basis, "asOf": as_of, "weights": weights,
         "firstSession": included[0].isoformat(), "lastSession": included[-1].isoformat(),
         "sampleSessions": count, "horizonSessions": horizon, "confidence": confidence,
-        "bootstrap": {"seed": seed, "requestedPaths": paths, "generator": "PCG64", "numpy": np.__version__},
+        "bootstrap": {"seed": seed, "requestedPaths": paths, "generator": "PCG64", "numpy": np.__version__,
+                      "blockLength": block_length},
         "status": "available" if simulated is not None else "insufficient-historical-tail",
         "historical": historical, "simulated": simulated,
         "limitations": [
             "Losses are fractions of initial value. Positive values represent losses.",
             "Assumes supplied rows are consecutive, aligned completed sessions. Rebalances to fixed weights each day without costs.",
-            "Historical windows overlap for horizons above one session. Bootstrap draws preserve same-day co-movement and assume independent days.",
+            "Historical windows overlap for horizons above one session. Each sampled session preserves same-day co-movement.",
+            ("Sessions are sampled independently." if block_length == 1 else
+             "Non-wrapping consecutive sessions are sampled in blocks. Dependence can be lost between blocks."),
             "Scenario sensitivity to supplied returns. Source publication vintages, extreme shocks absent from the sample, and future performance are unverified.",
         ],
     }

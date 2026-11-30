@@ -20,22 +20,23 @@ async function readRequest(req){
  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw issue('Invalid JSON portfolio request');}
 }
 
-function evaluateWithPython(request,{
- executable=process.env.PORTFOLIO_RISK_PYTHON||(process.platform==='win32'?'python':'python3')
+export function evaluateWithPython(request,{
+ executable=process.env.PORTFOLIO_RISK_PYTHON||(process.platform==='win32'?'python':'python3'),
+ script=worker,label='Portfolio risk',maxOutput=65536
 }={}){
  return new Promise((resolve,reject)=>{
-  const child=spawn(executable,['-B',worker],{stdio:['pipe','pipe','ignore'],windowsHide:true});
+  const child=spawn(executable,['-B',script],{stdio:['pipe','pipe','ignore'],windowsHide:true});
   let output='',failure=null;
-  const unavailable=()=>issue('Portfolio risk requires a server-side Python environment with the market research dependencies. Check PORTFOLIO_RISK_PYTHON.',503);
+  const unavailable=()=>issue(label+' requires Python with the market research dependencies. Check PORTFOLIO_RISK_PYTHON.',503);
   const timer=setTimeout(()=>{
-   failure=issue('Portfolio risk calculation timed out',504);
+   failure=issue(label+' calculation timed out',504);
    child.kill('SIGKILL');
   },12000);
   child.stdout.setEncoding('utf8');
   child.stdout.on('data',chunk=>{
    output+=chunk;
-   if(output.length>65536){
-    failure=issue('Portfolio risk result exceeded its size limit',502);
+   if(output.length>maxOutput){
+    failure=issue(label+' result exceeded its size limit',502);
     child.kill('SIGKILL');
    }
   });
@@ -44,16 +45,16 @@ function evaluateWithPython(request,{
   child.once('close',code=>{
    clearTimeout(timer);
    if(failure){reject(failure);return;}
-   if(code===2){reject(issue('Portfolio risk could not use the provider return history',502));return;}
+   if(code===2){reject(issue(label+' could not use the supplied inputs or provider history',502));return;}
    if(code!==0){reject(unavailable());return;}
-   try{resolve(JSON.parse(output));}catch{reject(issue('Portfolio risk returned an invalid result',502));}
+   try{resolve(JSON.parse(output));}catch{reject(issue(label+' returned an invalid result',502));}
   });
   child.stdin.end(JSON.stringify(request));
  });
 }
 
 function checkedInputs(body,now){
- const {weights,asOf,horizon,confidence}=body||{};
+ const {weights,asOf,horizon,confidence,blockLength}=body||{};
  if(!weights||typeof weights!=='object'||Array.isArray(weights))throw issue('Enter weights for 1–10 US symbols');
  const entries=Object.entries(weights);
  if(entries.length<1||entries.length>10||
@@ -68,7 +69,10 @@ function checkedInputs(body,now){
  if(!Number.isInteger(horizon)||horizon<1||horizon>20||![0.95,0.975,0.99].includes(confidence)){
   throw issue('Choose a 1–20 session horizon and 95%, 97.5%, or 99% confidence');
  }
- return {weights,asOf,horizon,confidence};
+ if(blockLength!==undefined&&(!Number.isInteger(blockLength)||blockLength<1||blockLength>horizon)){
+  throw issue('Choose a bootstrap block length from 1 through the horizon');
+ }
+ return {weights,asOf,horizon,confidence,...(blockLength===undefined?{}:{blockLength})};
 }
 
 export function createPortfolioRiskApi({series,evaluate=evaluateWithPython,now=()=>new Date()}={}){

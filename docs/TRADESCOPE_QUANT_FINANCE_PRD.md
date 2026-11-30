@@ -207,3 +207,24 @@ for scores in the offline pilot. More simulation paths cannot fill a thin
 historical tail, and overlapping windows do not imply independent evidence.
 The web card adds a dated IEX adapter and downloadable report. The local
 CLI remains available for independently sourced daily returns.
+
+## Quant research tools built for PR #21
+
+| Entry point | Current implementation |
+|---|---|
+| Events & Climate → Case Library or a captured event → Study market reaction | Fixed-clock event studies, including the separate SVB closure and Fed response. Uses XNYS scheduled closes and 1-, 5-, and 20-session horizons. Shows pre-event regression, historical placebo ranges, earlier same-group analogues, and related announcements. Fed, ENSO and WASDE examples carry their original source links. An optional user-supplied expectation must have a timestamp earlier than an exact official release. |
+| Markets → Watchlists → Stress test or Portfolio risk | Historical price replays and manual shock vectors with per-holding contributions and a feasible reverse-stress multiple. Saved watchlists can seed equal weights. Portfolio risk adds an optional joint moving-block bootstrap while retaining the one-session block default. |
+| Markets → Watchlists → Factor exposure or Allocation comparison | Market and sector ETF regression, rolling beta, HAC intervals and variance contributions. Daily French Data Library CSVs can be supplied for five factors plus optional momentum. That mode requests all-corporate-actions-adjusted prices and regresses excess returns using the supplied daily risk-free series. Ledoit–Wolf allocation compares current weights, equal weight, constrained minimum variance and risk parity. |
+| Markets → Intraday → Replay Lab → Strategy Replay | Expanding up to 252 prior sessions to select one of three SMA rules per walk-forward fold. Reports gross, net and matched buy-and-hold drawdown, volatility and Sharpe with user-entered per-side costs. Independent research-trial records and Deflated Sharpe are future work. |
+| Companies → Price → Compare tickers | EWMA versus Student-t GARCH on a chronological holdout. Engle–Granger pairs research estimates the hedge on training data and measures held-out spread performance after estimated two-leg costs and borrow. |
+| Companies → Price → Options calculator | Manual European Black–Scholes–Merton and American CRR valuation, finite-difference Greeks, and optional bid/ask implied volatility. A quoted chain and volatility surface require an entitled data feed. |
+| Markets → Macro → Rates and duration | Same-day FRED 2Y and 10Y constant-maturity quotes when available, plus manual fixed-coupon bond price, duration, DV01, convexity and shock repricing. The curve uses current FRED revisions. |
+
+Run the local Node app with a Python environment that has
+`apps/ml/requirements-market-research.txt` installed. If needed, set
+`PORTFOLIO_RISK_PYTHON` in `apps/tradescope/.env` to that environment's
+Python executable, then restart `npm start` from `apps/tradescope`.
+Market studies read completed Alpaca IEX closes and rates use the existing
+FRED connector. The manual stress and valuation calculations can run
+locally with Python alone. Exported reports contain assumptions, coverage,
+and input fingerprints. Provider entitlements and private inputs remain local.

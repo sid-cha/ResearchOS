@@ -59,7 +59,7 @@ def evaluate_market_portfolio(request):
             "sampleSessions": len(observations), "historical": None, "simulated": None,
         }
     else:
-        report = evaluate_portfolio_risk(dataset, seed=42, **options)
+        report = evaluate_portfolio_risk(dataset, seed=42, block_length=request.get("blockLength", 1), **options)
     encoded = json.dumps(dataset, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     return {**report, "inputSha256": hashlib.sha256(encoded).hexdigest(), "coverage": details}
 

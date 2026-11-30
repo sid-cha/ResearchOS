@@ -82,6 +82,10 @@ function updateCompanyLinks(){
  el('dashboardCompare').href=nav.destination('compare',context);
  el('compareBack').href=nav.destination('dashboard',context);
  el('financialMetricsLink').href=nav.destination('company',context);
+ el('dashboardOptions').href=nav.destination('quant-options',context);
+ el('compareFactorLab').href=nav.destination('quant-factors',context);
+ el('compareVolatilityLab').href=nav.destination('quant-volatility',context);
+ el('comparePairsLab').href=nav.destination('quant-pairs',context);
 }
 function selectSymbol(symbol){
  if(!/^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol))return;
@@ -321,6 +325,11 @@ async function compare(){
 function updateRiskWatchlist(){
  const count=state.activeWatch?.symbols.length??0;
  el('riskFromWatchlist').disabled=count<1||count>10;
+ const list=state.activeWatch;
+ for(const [control,mode] of [['watchStressLab','stress'],['watchFactorLab','factors'],['watchAllocationLab','allocation']]){
+  const params=list?new URLSearchParams({watchlistId:list.id}):null;
+  el(control).href='/quant-lab.html'+(params?'?'+params:'')+'#'+mode;
+ }
 }
 async function watchlists(){
  updateRiskWatchlist();
@@ -363,7 +372,7 @@ async function runRisk(event){
   status.textContent='Enter 1–10 symbols with weights totaling 100%.';
   return;
  }
- const request={weights,asOf:el('riskAsOf').value,horizon:Number(el('riskHorizon').value),confidence:Number(el('riskConfidence').value)};
+ const request={weights,asOf:el('riskAsOf').value,horizon:Number(el('riskHorizon').value),confidence:Number(el('riskConfidence').value),blockLength:Number(el('riskBlockLength').value)};
  fields.disabled=true;
  status.textContent='Loading completed sessions and calculating scenario losses…';
  try{
@@ -384,14 +393,15 @@ async function runRisk(event){
    .map(([symbol,count])=>symbol+' '+count).join(', ');
   el('riskResult').innerHTML='<div class="table-panel"><table class="data-table"><thead><tr>'+
    '<th scope="col">Method</th><th scope="col">VaR</th><th scope="col">Expected shortfall</th><th scope="col">Scenarios</th>'+
-   '</tr></thead><tbody>'+metricRow('Historical',report.historical)+metricRow('Bootstrap',report.simulated)+'</tbody></table></div>'+
+   '</tr></thead><tbody>'+metricRow('Historical',report.historical)+metricRow(request.blockLength>1?'Moving-block bootstrap':'Bootstrap',report.simulated)+'</tbody></table></div>'+
    '<p class="micro">Positive values are losses. '+esc(coverage.feed.toUpperCase())+
    ' · USD split-adjusted price returns · '+esc(sample)+'</p>'+
    '<details><summary>Coverage and assumptions</summary><p>'+esc(coverage.calendar)+
    ' · Latest scheduled session '+esc(coverage.latestScheduledSession??'—')+
    (missing?' · Missing closes in requested window: '+esc(missing):'')+
    '.</p><p>Uses the latest contiguous common run and rebalances to fixed weights at zero cost. '+
-   'Bootstrap draws keep same-day co-movement and assume independent days. Prices exclude dividends and may reflect later split revisions.</p></details>';
+   'The bootstrap samples '+request.blockLength+' consecutive session(s) per block and keeps same-day co-movement. '+
+   'Prices exclude dividends and may reflect later split revisions.</p></details>';
  }catch(error){
   status.textContent=error.message;
  }finally{
@@ -620,6 +630,10 @@ const riskDefaultDate=new Date(easternDay.format(new Date())+'T00:00:00Z');
 riskDefaultDate.setUTCDate(riskDefaultDate.getUTCDate()-1);
 el('riskAsOf').value=el('riskAsOf').max=riskDefaultDate.toISOString().slice(0,10);
 el('portfolioRiskForm').addEventListener('submit',runRisk);
+el('riskHorizon').addEventListener('input',()=>{
+ const block=el('riskBlockLength'),horizon=Number(el('riskHorizon').value);
+ if(horizon>=1){block.max=String(horizon);if(Number(block.value)>horizon)block.value=String(horizon);}
+});
 el('portfolioRiskForm').addEventListener('input',clearRisk);
 el('riskFromWatchlist').addEventListener('click',watchlistToRisk);
 el('riskDownload').addEventListener('click',downloadRisk);

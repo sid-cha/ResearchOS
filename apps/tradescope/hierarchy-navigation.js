@@ -8,7 +8,8 @@ const TREE=[
    {id:'blotter',label:'Trade Blotter',href:'/#blotter'},
    {id:'feed-health',label:'Feed Integrity',href:'/#feed-health'},
    {id:'recordings',label:'Capture & Replay',href:'/market-capture.html'},
-   {id:'replay',label:'Replay Lab',href:'/#replay'}]},
+   {id:'replay',label:'Replay Lab',href:'/#replay'},
+   {id:'quant-strategy',label:'Strategy Replay',href:'/quant-lab.html#strategy'}]},
   {id:'market-data',label:'Market Data',tools:[
    {id:'overview',label:'Market Dashboard',href:'/market-hub.html#overview'},
    {id:'dashboard',label:'Stock Dashboard',href:'/market-hub.html#dashboard'},
@@ -16,7 +17,14 @@ const TREE=[
    {id:'financials',label:'Financials',href:'/market-hub.html#financials'},
    {id:'watchlists',label:'Watchlists',href:'/market-hub.html#watchlists'},
    {id:'etfs',label:'ETF Themes',href:'/market-hub.html#themes'},
-   {id:'macro',label:'Macro',href:'/market-hub.html#macro'}]},
+   {id:'macro',label:'Macro',href:'/market-hub.html#macro'},
+   {id:'quant-stress',label:'Watchlist Stress Test',href:'/quant-lab.html#stress'},
+   {id:'quant-factors',label:'Factor Exposure',href:'/quant-lab.html#factors'},
+   {id:'quant-allocation',label:'Allocation Comparison',href:'/quant-lab.html#allocation'},
+   {id:'quant-rates',label:'Rates and Duration',href:'/quant-lab.html#rates'},
+   {id:'quant-options',label:'Options Calculator',href:'/quant-lab.html#options'},
+   {id:'quant-volatility',label:'Volatility Study',href:'/quant-lab.html#volatility'},
+   {id:'quant-pairs',label:'Pairs Research',href:'/quant-lab.html#pairs'}]},
   {id:'signals',label:'Signals & Screens',tools:[
    {id:'signals',label:'Signal Research',href:'/#research/signals'},
    {id:'screener',label:'Screener',href:'/#research/screener'},
@@ -68,6 +76,7 @@ const TREE=[
   {id:'historical',label:'Historical Research',tools:[
    {id:'analogues',label:'Event Analogues',href:'/#research/analogues'},
    {id:'crisis',label:'Crisis & Climate',href:'/#research/crisis'},
+   {id:'quant-event-study',label:'Event Study',href:'/quant-lab.html#event-study'},
    {id:'vintage',label:'FRED / ALFRED',href:'/fred-research.html'}]}]},
  {id:'agents',label:'Research Agents',sections:[
   {id:'agent-workbench',label:'Agent Workbench',tools:[
@@ -104,27 +113,27 @@ const workspaces=[
  {id:'markets',label:'Markets',default:'overview',tabs:[
   {id:'overview',label:'Overview',related:['etfs']},
   {id:'market-screener',label:'Screener',related:['screener']},
-  {id:'watchlists',label:'Watchlists',related:['signals','monitoring']},
-  {id:'macro',label:'Macro',related:['vintage']},
-  {id:'monitor',label:'Intraday',related:['blotter','replay','recordings']}
+  {id:'watchlists',label:'Watchlists',related:['signals','monitoring','quant-stress','quant-factors','quant-allocation']},
+  {id:'macro',label:'Macro',related:['vintage','quant-rates']},
+  {id:'monitor',label:'Intraday',related:['blotter','replay','recordings','quant-strategy']}
  ]},
  {id:'companies',label:'Companies',default:'dashboard',tabs:[
-  {id:'dashboard',label:'Price',related:['compare']},
+  {id:'dashboard',label:'Price',related:['compare','quant-options','quant-volatility','quant-pairs']},
   {id:'financials',label:'Financials',related:['company']},
   {id:'filings',label:'Filings & News',related:['corporate-precursors','news-first-seen']},
   {id:'facility-crosswalk',label:'Facilities',related:['facility-candidates','relationship-verification','effective-timeline','entity-graph','proof','source-corroboration','source-challenges']}
  ]},
  {id:'events',label:'Events & Climate',default:'global-feed',tabs:[
   {id:'global-feed',label:'Active Events',related:['global-event-universe','terminal-events','precursor-radar','dynamic-exposure-graph','exposure-review-paths','exposure-proof-gates','geo-exposure','hazard-footprints','hazard-revisions','usgs-shakemap-mmi','usgs-mmi-history']},
-  {id:'crisis',label:'Case Library',related:['analogues','aviation']},
+  {id:'crisis',label:'Case Library',related:['analogues','aviation','quant-event-study']},
   {id:'noaa-numerical-precursors',label:'Climate Signals',related:['noaa-precursor-vintages','mechanism-radar','mechanism-ensopath','transmission-lab','commodity']}
  ]}
 ];
 const symbolPattern=/^[A-Z][A-Z0-9.-]{0,11}$/;
 const eventPattern=/^(?:USGS|NASA_EONET|FAA_NAS_STATUS):[A-Za-z0-9_.:-]{1,150}$/;
 const utcPattern=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
-const symbolRoutes=new Set(['dashboard','compare','financials','company','filings','corporate-precursors','news-first-seen']);
-const eventRoutes=new Set(['global-feed','dynamic-exposure-graph','exposure-review-paths','exposure-proof-gates','agent-desk','anti-agent','analogues']);
+const symbolRoutes=new Set(['dashboard','compare','financials','company','filings','corporate-precursors','news-first-seen','quant-factors','quant-options','quant-volatility','quant-pairs','quant-strategy']);
+const eventRoutes=new Set(['global-feed','dynamic-exposure-graph','exposure-review-paths','exposure-proof-gates','agent-desk','anti-agent','analogues','quant-event-study','quant-stress']);
 function readContext(search=''){
  const query=new URLSearchParams(search),symbol=query.get('symbol'),eventId=query.get('eventId'),asOf=query.get('asOf');
  return {
@@ -278,7 +287,7 @@ function render(){
  if(sections){
   for(const item of workspace.tabs)sections.append(navLink(item.id,item.label,tab.id===item.id));
  }
- const related=contextActions[tab?.id];
+ const related=active.id==='replay'?[['replay','Event Replay'],['quant-strategy','Strategy Replay']]:contextActions[tab?.id];
  const subnav=related?navigation(tab.label+' views','ts-context-nav'):null;
  if(subnav){
   for(const [id,label] of related)subnav.append(navLink(id,label,active.id===id));

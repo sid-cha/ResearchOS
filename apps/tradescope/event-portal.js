@@ -141,7 +141,7 @@ async function globalDetail(id,{focus=false,bookmark=focus}={}){
   const workLink=(route,label)=>'<a href="'+esc(navigation.destination(route,context))+'">'+label+'</a>';
   detail.innerHTML='<h3>'+esc(latest.title||data.id)+'</h3><p>'+esc(latest.description||'')+'</p>'+
    '<div class="ts-context-links">'+link(latest.sourceUrl,'Official source')+
-   workLink('dynamic-exposure-graph','Review exposure')+
+   workLink('dynamic-exposure-graph','Review exposure')+workLink('quant-event-study','Study market reaction')+
    (data.source==='USGS'?workLink('analogues','Find similar earthquakes'):'<a href="/#research/crisis">Browse case library</a>')+
    workLink('agent-desk','Run investigation')+'</div>'+
    '<h4>Source timeline</h4><p>First observed '+esc(data.firstObservedAt)+(asOf?' · As of '+esc(asOf):'')+'</p>'+
