@@ -39,7 +39,7 @@
 </section>
 <section id="view-dashboard" class="view" aria-labelledby="headDashboard">
  <div class="section-heading"><div><h2 id="headDashboard"><span id="dashboardSymbol">AAPL</span> — Price &amp; fundamentals</h2><p>Reusable chart layout; annual SEC metrics and sourced price histories.</p></div>
- <div class="tools ts-context-links"><a id="dashboardOptions" href="/quant-lab.html#options">Options calculator</a><a id="dashboardCompare" href="/market-hub.html#compare">Compare tickers</a><label>Range <select id="dashboardRange"><option value="1Y">1 year</option><option value="3Y">3 years</option><option value="3M">3 months</option><option value="1M">1 month</option></select></label>
+ <div class="tools ts-context-links"><a id="dashboardChain" href="/research-data.html#options">Options chain</a><a id="dashboardOptions" href="/quant-lab.html#options">Options calculator</a><a id="dashboardCompare" href="/market-hub.html#compare">Compare tickers</a><label>Range <select id="dashboardRange"><option value="1Y">1 year</option><option value="3Y">3 years</option><option value="3M">3 months</option><option value="1M">1 month</option></select></label>
  <label>Size <select id="chartSize"><option value="S">Small</option><option value="M">Medium</option><option value="L">Large</option></select></label>
  <label>Add chart <select id="dashboardAdd"><option value="">Choose metric…</option></select></label><button type="button" id="dashboardSave" class="primary">Save layout</button></div></div>
  <div class="pane-caption" id="dashboardProvenance">Source dates appear on every chart; SEC annual periods can differ by company.</div><div class="chart-grid" id="dashboardCharts"></div>
@@ -109,7 +109,7 @@
 </section>
 <section id="view-macro" class="view" aria-labelledby="headMacro">
  <div class="section-heading"><div><h2 id="headMacro">Macroeconomic chart wall</h2>
- <div class="ts-context-links"><a href="/quant-lab.html?caseId=fomc-2024-09#event-study">Study Fed releases</a><a href="/quant-lab.html#rates">Rates and duration</a></div><p>FRED macro and index series, current revisions. For historical first-available vintages, use TradeScope's ALFRED research module.</p></div>
+ <div class="ts-context-links"><a href="/research-data.html#coverage">Historical data coverage</a><a href="/research-data.html#releases">CPI releases</a><a href="/research-data.html#futures">Futures data</a><a href="/quant-lab.html?caseId=fomc-2024-09#event-study">Study Fed releases</a><a href="/quant-lab.html#rates">Rates and duration</a></div><p>FRED macro and index series, current revisions. For historical first-available vintages, use TradeScope's ALFRED research module.</p></div>
  <div class="tools"><label>Group <select id="macroGroup"><option value="Markets">Markets</option><option value="All">All 12 series</option><option value="Rates">Rates</option><option value="Economy">Economy</option><option value="Commodities">Commodities</option></select></label>
  <label>Range <select id="macroYears"><option value="10">10 years</option><option value="5">5 years</option><option value="1">1 year</option></select></label>
  <button type="button" id="macroRefresh" class="quiet">↻ Load series</button></div></div><div id="macroCards" class="chart-grid macro-grid"></div>

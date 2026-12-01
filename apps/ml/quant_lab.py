@@ -85,6 +85,15 @@ def event_window(event, dates, closes, prices):
         coefficients = np.linalg.lstsq(x, before_returns[:, 0], rcond=None)[0]
         errors = before_returns[:, 0] - x @ coefficients
         fit = (coefficients, errors)
+    controls = prices[max(0, start - 125):max(0, start - 5)]
+    prior = prices[max(0, start - 246):max(0, start - 125)]
+    held_out = None
+    if len(prior) > 80 and len(controls) > 40:
+        prior = prior[1:] / prior[:-1] - 1
+        prior = prior[np.all(np.isfinite(prior), axis=1)]
+        if len(prior) >= 80 and np.std(prior[:, 1]) > 1e-8:
+            design = np.column_stack((np.ones(len(prior)), prior[:, 1]))
+            held_out = np.linalg.lstsq(design, prior[:, 0], rcond=None)[0]
     results = []
     for h in HORIZONS:
         row = {"sessions": h}
@@ -108,6 +117,16 @@ def event_window(event, dates, closes, prices):
             row.update(abnormalReturn=float(residuals.sum()), referenceWindows=len(placebo))
             if len(placebo) >= 20:
                 row["placeboRange"] = np.quantile(placebo, [.05, .95]).tolist()
+        if held_out is not None:
+            control_returns = controls[1:] / controls[:-1] - 1
+            errors = control_returns[:, 0] - held_out[0] - held_out[1] * control_returns[:, 1]
+            windows = errors[:len(errors) // h * h].reshape(-1, h).sum(axis=1)
+            windows = windows[np.isfinite(windows)]
+            reaction = interval[1:] / interval[:-1] - 1
+            observed = (reaction[:, 0] - held_out[0] - held_out[1] * reaction[:, 1]).sum()
+            row["heldOutControls"] = {"windows": len(windows),
+                 "twoSidedEmpiricalRank": float((1 + np.sum(np.abs(windows) >= abs(observed))) / (len(windows) + 1))
+                 if len(windows) >= 5 else None}
         results.append(row)
     return {**entry, "horizons": results, "estimationReturns": len(before_returns),
             "preEventBenchmarkVolatility": float(np.std(before_returns[:, 1], ddof=1)) if len(before_returns) >= 60 else None,
@@ -148,6 +167,7 @@ def event_study(request, dates, closes, prices):
                             "Market model uses up to 120 pre-event returns and skips five recent sessions.",
                             "Abnormal returns are summed market-model residuals. Placebo bands are descriptive historical reference ranges.",
                             "Analogues are prior registered events in the same group, ranked by pre-event benchmark volatility.",
+                            "Holdout ranks use separate, nonoverlapping pre-event control windows. The empirical rank is descriptive.",
                             "Return comparisons measure association and can include other news."]}
 
 
@@ -167,9 +187,17 @@ def stress_report(request, dates=None, closes=None, prices=None):
         if not np.all(np.isfinite(interval)):
             missing = [symbol for symbol, column in zip(symbols, interval.T) if np.isnan(column).any()]
             return unavailable("Required closes are missing for " + ", ".join(missing) + ".", event=event)
-        shocks = dict(zip(symbols, (interval[-1] / interval[0] - 1).tolist()))
+        relative = interval[-1] / interval[0]
+        if request.get("fx"):
+            fx_prices = dict(request["fx"]["rates"])
+            reference_fx, last_fx = fx_prices.get(dates[start - 1]), fx_prices.get(dates[end - 1])
+            if not reference_fx or not last_fx:
+                return unavailable("Required FX observations are missing on the reference or final session.", event=event)
+            relative *= reference_fx / last_fx
+        shocks = dict(zip(symbols, (relative - 1).tolist()))
         context = {"scenario": "historical price replay", "event": event, "firstSession": dates[start],
-                   "referenceClose": dates[start - 1], "through": dates[end - 1]}
+                   "referenceClose": dates[start - 1], "through": dates[end - 1],
+                   "baseCurrency": request.get("baseCurrency", "USD"), "fxSource": request.get("fx", {}).get("source")}
     positions = [{"symbol": symbol, "weight": weights[symbol], "shockReturn": shocks[symbol],
                   "contribution": weights[symbol] * shocks[symbol]} for symbol in symbols]
     total = sum(row["contribution"] for row in positions)
@@ -423,7 +451,7 @@ def evaluate(request):
             result = calculate() if len(dates) >= minimum else unavailable(
                 f"This study requires at least {minimum} contiguous common closes.")
     payload = json.dumps(request, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-    context = {key: value for key, value in request.items() if key not in ("history", "matches", "overlapping", "factorCsv", "momentumCsv")}
+    context = {key: value for key, value in request.items() if key not in ("history", "matches", "overlapping", "factorCsv", "momentumCsv", "fx")}
     return {"schemaVersion": 1, "methodVersion": mode + "-v1", "study": mode, "coverage": coverage,
             "inputs": context, "inputSha256": hashlib.sha256(payload).hexdigest(), **result}
 

@@ -2,6 +2,9 @@ import {fileURLToPath} from 'node:url';
 import {evaluateWithPython} from './portfolio-risk-api.mjs';
 import {IAN_STUDY_EVENTS} from './hurricane-ian.mjs';
 
+import {SAVED_QUANT_MODES} from './quant-runs.mjs';
+import {POTASH_EVENTS} from './potash-case.mjs';
+
 const SCRIPT=fileURLToPath(new URL('../../ml/quant_lab.py',import.meta.url));
 const SYMBOL=/^[A-Z][A-Z0-9.-]{0,11}$/;
 const CAPTURED=/^(?:USGS|NASA_EONET|FAA_NAS_STATUS):[A-Za-z0-9_.:-]{1,145}$/;
@@ -22,6 +25,7 @@ const CASES=Object.freeze([
  {id:'first-republic',name:'First Republic Bank closure',group:'Bank failures',episode:'first-republic',
   anchor:'2023-05-01',precision:'date',source:'FDIC',url:'https://www.fdic.gov/bank-failures/failed-bank-list',symbol:'KRE',benchmark:'SPY'},
  ...IAN_STUDY_EVENTS,
+ ...POTASH_EVENTS,
  {id:'fomc-2023-03',name:'March 2023 FOMC decision',group:'FOMC decisions',episode:'fomc-2023-03',
   anchor:'2023-03-22T18:00:00Z',precision:'release',source:'Federal Reserve',
   url:'https://www.federalreserve.gov/newsevents/pressreleases/monetary20230322a.htm',symbol:'TLT',benchmark:'SPY'},
@@ -38,7 +42,7 @@ const CASES=Object.freeze([
 const caseById=new Map(CASES.map(item=>[item.id,item]));
 const fields={
  'event-study':['caseId','eventId','cutoff','symbol','benchmark','actual','expectation','expectedAt','consensusSource'],
- stress:['caseId','eventId','cutoff','weights','horizon','lossLimit','shocks'],
+ stress:['caseId','eventId','cutoff','weights','horizon','lossLimit','shocks','returnBasis','baseCurrency'],
  factors:['asOf','weights','benchmark','sector','factorCsv','momentumCsv'],
  allocation:['asOf','weights','maxWeight','turnoverLimit','costBps'],
  strategy:['asOf','symbol','costBps'],
@@ -71,8 +75,10 @@ async function readBody(req){
  }
  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw failure('Invalid JSON research request');}
 }
-async function selectCase(body,detail){
+async function selectCase(body,detail,macroRelease){
  if(!body.eventId){
+  if(typeof body.caseId==='string'&&/^cpi-\d{4}-\d{2}-\d{2}$/.test(body.caseId)&&macroRelease)
+   return macroRelease(body.caseId.slice(4));
   const registered=caseById.get(body.caseId);
   if(!registered)throw failure('Choose a sourced research event');
   return registered;
@@ -92,9 +98,11 @@ function checkManualShocks(shocks,weights){
   throw failure('Enter one shock return for each holding. Returns may range from −100% to +1,000%.');
  return Object.fromEntries(entries);
 }
-async function inputs(body,{detail,today}){
- if(!body||!Object.hasOwn(fields,body.mode)||Object.keys(body).some(key=>key!=='mode'&&!fields[body.mode].includes(key)))throw failure('Unsupported research tool or request fields');
+async function inputs(body,{detail,macroRelease,today}){
+ if(!body||!Object.hasOwn(fields,body.mode)||Object.keys(body).some(key=>key!=='mode'&&key!=='saveLabel'&&!fields[body.mode].includes(key)))throw failure('Unsupported research tool or request fields');
  const mode=body.mode;
+ if(body.saveLabel!==undefined&&(!SAVED_QUANT_MODES.has(mode)||typeof body.saveLabel!=='string'||
+   !body.saveLabel.trim()||body.saveLabel.length>100))throw failure('Use a saved run name of up to 100 characters');
  if(mode==='options'){
   const {right,style}=body;
   if(!['call','put'].includes(right)||!['european','american'].includes(style))throw failure('Choose a supported option contract style and right');
@@ -109,23 +117,26 @@ async function inputs(body,{detail,today}){
  if(mode==='event-study'||mode==='stress'){
   const weights=mode==='stress'?weightsOf(body.weights):undefined;
   if(mode==='stress'){
+   if(!['price','total'].includes(body.returnBasis??'price')||!['USD','EUR','GBP'].includes(body.baseCurrency??'USD'))
+    throw failure('Choose a supported return basis and base currency');
    if(![1,5,20].includes(body.horizon))throw failure('Choose a 1, 5 or 20 session replay horizon');
    const limit=bounds(body.lossLimit,.001,1,'Loss limit must be between 0.1% and 100%');
+   if(body.shocks!=null&&(body.baseCurrency??'USD')!=='USD')throw failure('Custom shocks are defined in USD');
    if(body.shocks!=null)return {mode,weights,horizon:body.horizon,lossLimit:limit,shocks:checkManualShocks(body.shocks,weights)};
   }
-  const event=await selectCase(body,detail);
+  const event=await selectCase(body,detail,macroRelease);
   const eventDay=event.anchor.length===10?event.anchor:east.format(new Date(event.anchor));
   if(!dayValid(eventDay)||eventDay<'2016-01-01'||eventDay>today)throw failure('Event date is outside market coverage');
   const outcomeEnd=addDays(eventDay,35);
   const through=outcomeEnd<today?outcomeEnd:addDays(today,-1);
-  if(mode==='stress')return {mode,event,weights,through,horizon:body.horizon,lossLimit:body.lossLimit,symbols:Object.keys(weights)};
+  if(mode==='stress')return {mode,event,weights,through,horizon:body.horizon,lossLimit:body.lossLimit,returnBasis:body.returnBasis??'price',baseCurrency:body.baseCurrency??'USD',symbols:Object.keys(weights)};
   const symbol=normSymbol(body.symbol||event.symbol),benchmark=normSymbol(body.benchmark||event.benchmark);
   if(symbol===benchmark)throw failure('Choose distinct subject and benchmark symbols');
   const matches=CASES.filter(candidate=>candidate.group===event.group&&candidate.episode!==event.episode&&
     candidate.anchor.slice(0,10)<eventDay);
   const overlapping=CASES.filter(candidate=>candidate.id!==event.id&&
    (candidate.episode===event.episode||Math.abs(Date.parse(candidate.anchor)-Date.parse(event.anchor))<=7*DAY));
-  let surprise=null;
+  let surprise=event.surprise??null;
   if(body.actual!=null||body.expectation!=null||body.expectedAt||body.consensusSource){
    if(event.precision!=='release'||!UTC.test(body.expectedAt||'')||!Number.isFinite(Date.parse(body.expectedAt))||
       Date.parse(body.expectedAt)>=Date.parse(event.anchor))throw failure('A surprise needs a timestamped expectation before the documented release');
@@ -171,7 +182,7 @@ async function inputs(body,{detail,today}){
   borrowBps:bounds(body.borrowBps,0,10000,'Annual borrow cost must be between 0 and 10,000 bps')};
 }
 
-export function createQuantLabApi({series,detail,macro,now=()=>new Date(),evaluate=request=>
+export function createQuantLabApi({series,detail,macro,macroRelease,fx,savedRuns,now=()=>new Date(),evaluate=request=>
  evaluateWithPython(request,{script:SCRIPT,label:'Quant research',maxOutput:196608})}={}){
  let active=0;
  return async(req,res,url)=>{
@@ -182,26 +193,41 @@ export function createQuantLabApi({series,detail,macro,now=()=>new Date(),evalua
    res.end(JSON.stringify(data));
   };
   try{
+   if(url.pathname==='/api/quant-lab/saved'&&req.method==='GET'){
+    if(!savedRuns)throw failure('Saved studies are available on the local backend',503);
+    const query=url.searchParams;
+    if(query.size!==1||(!query.has('mode')&&!query.has('id')))throw failure('Specify one saved study ID or mode');
+    reply(200,query.has('id')?await savedRuns.get(query.get('id')):{runs:await savedRuns.list(query.get('mode'))});return true;
+   }
    if(url.searchParams.size)throw failure('Unexpected research query');
    if(url.pathname==='/api/quant-lab/catalog'&&req.method==='GET'){
-    reply(200,{schemaVersion:1,cases:CASES,modes:Object.keys(fields)});return true;
+    reply(200,{schemaVersion:1,cases:CASES,modes:Object.keys(fields),savedRunsEnabled:Boolean(savedRuns)});return true;
    }
    if(url.pathname!=='/api/quant-lab/run'||req.method!=='POST')throw failure('Research endpoint or method unavailable',405);
    const body=await readBody(req);
+   if(body?.saveLabel!==undefined){
+    if(!savedRuns)throw failure('Saved studies require the local backend',503);
+    if(req.headers['sec-fetch-site']==='cross-site'||req.headers['x-tradescope-research']!=='save-study')
+     throw failure('Save requires an explicit local research request',403);
+   }
    if(active>=2)throw failure('Quant research is busy. Try again shortly.',429);
    active++;
    try{
     const started=performance.now();
-    const request=await inputs(body,{detail,today:east.format(now())});
+    const request=await inputs(body,{detail,macroRelease,today:east.format(now())});
     if(request.symbols){
-     const history=await series(request.symbols,'3Y',{through:request.through,
-      ...(request.factorCsv?{adjustment:'all'}:{})});
+     const adjusted=Boolean(request.factorCsv)||request.returnBasis==='total';
+     const history=await series(request.symbols,'3Y',{through:request.through,...(adjusted?{adjustment:'all'}:{})});
      if(history.hasMore)throw failure('Provider history is truncated',503);
-     if(request.factorCsv&&history.adjustment!=='ALL_CORPORATE_ACTIONS')
-      throw failure('Factor-file mode requires dividend- and split-adjusted market closes',502);
+     if(adjusted&&history.adjustment!=='ALL_CORPORATE_ACTIONS')
+      throw failure('This study requires dividend- and split-adjusted market closes',502);
      request.history={requestedFrom:history.requestedFrom,fetchedAt:history.fetchedAt,source:history.source,
       feed:history.feed,adjustment:history.adjustment,prices:Object.fromEntries(request.symbols.map(symbol=>
        [symbol,(history.values[symbol]?.bars||[]).map(({date,close})=>[date,close])]))};
+    }
+    if(request.baseCurrency&&request.baseCurrency!=='USD'){
+     if(!fx)throw failure('FX provider unavailable',503);
+     request.fx=await fx(request.baseCurrency,request.event.anchor.slice(0,10),request.through);
     }
     if(request.mode==='rates'&&macro){
      const latest=east.format(now()),years=Math.min(10,Math.max(1,new Date(latest).getUTCFullYear()-new Date(request.asOf).getUTCFullYear()+1));
@@ -214,10 +240,12 @@ export function createQuantLabApi({series,detail,macro,now=()=>new Date(),evalua
       twoYear:eligible[0].find(row=>row.date===date).value,tenYear:eligible[1].find(row=>row.date===date).value}:null;
     }
     const ready=performance.now(),result=await evaluate(request);
-    reply(200,{...result,timing:{dataMs:Math.round(ready-started),calculationMs:Math.round(performance.now()-ready)}});
+    const report={...result,timing:{dataMs:Math.round(ready-started),calculationMs:Math.round(performance.now()-ready)}};
+    if(body.saveLabel&&report.status==='available')report.savedRun=await savedRuns.append(body.saveLabel,report);
+    reply(200,report);
    }finally{active--;}
   }catch(error){
-   const status=[400,404,405,413,415,422,429,502,503,504].includes(error?.status)?error.status:502;
+   const status=[400,403,404,405,413,415,422,429,502,503,504].includes(error?.status)?error.status:502;
    reply(status,{error:error?.status===status?error.message:'Quant research unavailable'});
   }
   return true;

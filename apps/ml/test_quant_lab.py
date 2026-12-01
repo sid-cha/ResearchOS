@@ -43,6 +43,33 @@ class QuantLabTests(TestCase):
         self.assertEqual(result, evaluate_portfolio_risk(observations, **options))
         self.assertEqual(result["simulated"]["expectedShortfall"], 0)
 
+    def test_held_out_controls_use_nonoverlapping_windows_before_event(self):
+        rng = np.random.default_rng(39)
+        count = 300
+        days = [(date(2024, 1, 1) + timedelta(days=i)).isoformat() for i in range(count)]
+        closes = [datetime.fromisoformat(day + "T21:00:00+00:00") for day in days]
+        returns = rng.normal(0, .005, (count - 1, 2))
+        returns[269, 0] = .2
+        prices = np.vstack((np.ones(2), np.cumprod(1 + returns, axis=0)))
+        result = event_window({"anchor": days[270]}, days, closes, prices)
+        for row in result["horizons"]:
+            windows = 119 // row["sessions"]
+            self.assertEqual(row["heldOutControls"]["windows"], windows)
+            self.assertAlmostEqual(row["heldOutControls"]["twoSidedEmpiricalRank"], 1 / (windows + 1))
+
+    def test_historical_fx_uses_reference_and_final_session_observations(self):
+        days = ["2024-11-12", "2024-11-13", "2024-11-14"]
+        prices = np.array([[100.], [106.], [110.]])
+        fx = {"source": "FRED DEXUSEU", "rates": [(days[0], 1.10), (days[2], 1.21)]}
+        request = {"event": {"anchor": days[1]}, "weights": {"SPY": 1}, "horizon": 2,
+                   "lossLimit": .2, "baseCurrency": "EUR", "fx": fx}
+        report = stress_report(request, days, None, prices)
+        self.assertAlmostEqual(report["portfolioReturn"], 0)
+        self.assertEqual(report["baseCurrency"], "EUR")
+        self.assertEqual(report["fxSource"], fx["source"])
+        missing = {**request, "fx": {**fx, "rates": [(days[0], 1.10), (days[1], 1.21)]}}
+        self.assertEqual(stress_report(missing, days, None, prices)["status"], "insufficient-data")
+
     def test_option_and_duration_reference_values(self):
         config = {"spot": 100, "strike": 100, "days": 365, "rate": .05, "dividend": 0,
                   "volatility": .2, "right": "call", "style": "european", "bid": 10.45058357, "ask": 11}

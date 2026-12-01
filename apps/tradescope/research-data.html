@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>TradeScope | Research Data</title>
+ <link rel="stylesheet" href="/hierarchy-navigation.css">
+ <link rel="stylesheet" href="/quant-lab.css">
+</head>
+<body>
+<header class="lab-header"><a class="brand" href="/market-hub.html#overview">TRADE<span>SCOPE</span></a></header>
+<main class="quant-lab">
+ <nav class="ts-context-links" aria-label="Research data views">
+  <a href="#coverage">Historical coverage</a><a href="#releases">CPI releases</a>
+  <a href="#options">Options chain</a><a href="#futures">Futures statistics</a>
+ </nav>
+ <h1 id="dataTitle">Research data</h1>
+ <div class="lab-layout">
+  <form id="dataForm" class="surface lab-form">
+   <fieldset id="dataFields"></fieldset>
+   <button id="dataLoad" class="lab-button primary">Load data</button>
+  </form>
+  <section class="surface lab-report"><h2>Source results</h2>
+   <p id="dataStatus" role="status" aria-live="polite">Choose a study input.</p>
+   <div id="dataOutput"></div>
+  </section>
+ </div>
+</main>
+<script src="/theme-controls.js"></script>
+<script src="/hierarchy-navigation.js"></script>
+<script src="/research-data.js" defer></script>
+</body>
+</html>

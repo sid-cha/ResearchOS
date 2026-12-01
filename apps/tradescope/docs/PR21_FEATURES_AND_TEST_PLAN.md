@@ -92,6 +92,18 @@ contains 97 public advisories and cyclone updates.
    the market study. Missing required closes should produce an unavailable
    outcome for that window.
 
+## Case Library, saved studies and provider coverage
+
+| Where to test | Action | Expected result |
+|---|---|---|
+| Events & Climate → Case Library | Search for `potash`. Open the Belarus case and apply `2023-03-07T18:03:41Z`. | The issuer disclosure appears. The later World Bank price vintage stays hidden until its release is eligible. |
+| Market → Quant Lab → Event Study | Open the potash market reaction and run it with configured historical prices. | The event uses IPI and XLB. With sufficient earlier history, the result shows a separate held-out control count and empirical rank per horizon. |
+| Quant Lab → Strategy replay or Stress | Name and run a study on the local backend. Reload, expand **Saved runs**, reopen the result and compare it to a second run. | The persisted result includes its inputs, method and input hash. Comparison shows the two returns and their basis. |
+| Quant Lab → Stress | Run a historical event in EUR or GBP with corporate-action-adjusted returns and configured Alpaca and FRED keys. | The result reports the adjustment and FX series. A missing reference-date or final-date FX observation withholds the result. |
+| Historical data coverage | Query SPY for `2008-10-10`, then for a recent completed session. | Each provider reports its own coverage. With EODHD configured, the older probe can return SPY observations even if IEX and FRED do not cover the requested date. |
+| Official release archive | Load the CPI release dated `2024-11-13`. Open **Study market reaction**. | The archive shows 0.2% month over month and `2024-11-13T13:30:00Z`. Consensus is shown only if captured before publication. The study opens at that release timestamp. |
+| Options and futures | Enable the licensed adapters in `.env`. Use an active OPRA expiry and an active CME ES contract for a recent completed date. | Each table identifies its provider. Options label a partial chain and show skew only when quotes meet the criteria. Futures show settlement and open interest by reference date and cash basis where FRED has a same-date close. |
+
 ## Repeatable checks
 
 - From `apps/tradescope`, run `npm test` and `npm run build:static`.

@@ -32,7 +32,7 @@ const node=(tag,text,classes)=>{
 const num=(value,digits=3)=>Number.isFinite(value)?value.toLocaleString('en-US',{maximumFractionDigits:digits}):'—';
 const pct=value=>Number.isFinite(value)?num(100*value,2)+'%':'—';
 async function api(path,body){
- const request=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'};
+ const request=body?{method:'POST',headers:{'Content-Type':'application/json',...(body.saveLabel?{'X-TradeScope-Research':'save-study'}:{})},body:JSON.stringify(body)}:{cache:'no-store'};
  const response=await fetch(path,{...request,signal:AbortSignal.timeout(45000)});
  const payload=await response.json().catch(()=>({}));
  if(!response.ok)throw Error(payload.error||'Research service unavailable. Start the local TradeScope server.');
@@ -109,6 +109,10 @@ function addEventControls(parent){
    const option=node('option',event.anchor.slice(0,10)+' · '+event.name);option.value=event.id;select.append(option);
   }
   const selected=query.get('caseId');
+  if(/^cpi-\d{4}-\d{2}-\d{2}$/.test(selected??'')){
+   const entry={id:selected,name:'U.S. headline CPI · '+selected.slice(4),symbol:'SPY',benchmark:'TLT'};
+   catalog.push(entry);const option=node('option',entry.name);option.value=entry.id;select.append(option);
+  }
   select.value=context.eventId?'capture':catalog.some(entry=>entry.id===selected)?selected:catalog[0].id;
   if(tool==='event-study'&&!context.symbol)defaultEventSymbols();
  }).catch(error=>{
@@ -140,6 +144,8 @@ function buildForm(){
   const select=choice('scenario','Scenario type',[['history','Historical event'],['manual','Custom price shocks']],'history');
   const eventBox=node('div'),custom=node('div');
   fields.append(eventBox,custom);addEventControls(eventBox);
+  choice('returnBasis','Historical return basis',[['price','Split-adjusted price'],['total','Dividend and split adjusted']],'price',eventBox);
+  choice('baseCurrency','Reporting currency',[['USD','USD'],['EUR','EUR'],['GBP','GBP']],'USD',eventBox);
   control('shocks','Shock returns (%)','textarea','SPY, -12\nTLT, 4',{parent:custom});
   choice('horizon','Horizon (sessions)',[[1,'1'],[5,'5'],[20,'20']],5);
   number('lossLimit','Portfolio loss limit (%)',10,.1,100);
@@ -222,7 +228,7 @@ async function requestInputs(){
     ...(entries.every(Boolean)?{actual:value('actual'),expectation:value('expectation'),expectedAt:entries[2],consensusSource:entries[3]}:{})};
   }
   case 'stress':return {mode,weights:weightsFrom('weights'),horizon:value('horizon'),lossLimit:value('lossLimit')/100,
-   ...(val('scenario')==='manual'?{shocks:weightsFrom('shocks')}:eventInputs())};
+   ...(val('scenario')==='manual'?{shocks:weightsFrom('shocks')}:{...eventInputs(),returnBasis:val('returnBasis'),baseCurrency:val('baseCurrency')})};
   case 'factors':{
    const factor=controls.factorFile.files[0],momentum=controls.momentumFile.files[0];
    const weights=weightsFrom('weights');
@@ -286,22 +292,25 @@ function performance(root,entries){
  table(root,['Result','Total return','Max drawdown','Volatility','Sharpe'],entries.map(([name,r])=>
   [name,pct(r.totalReturn),pct(r.maxDrawdown),pct(r.annualVolatility),num(r.annualSharpe)]));
 }
-function setIanReturn(anchor){
- if(!['ian-advisory','ian-landfall','ian-pgr','ian-all'].includes(anchor))return;
- const params=new URLSearchParams({crisisCase:'hurricane-ian'});
+function setCaseReturn(anchor){
+ const fertilizer=['potash-ofac','potash-ipi'].includes(anchor);
+ if(!fertilizer&&!['ian-advisory','ian-landfall','ian-pgr','ian-all'].includes(anchor))return;
+ const params=new URLSearchParams({crisisCase:fertilizer?'belarus-potash':'hurricane-ian'});
  if(query.has('evidenceAsOf'))params.set('evidenceAsOf',query.get('evidenceAsOf'));
  $('labBack').href='/?'+params+'#research/crisis';
- $('labBack').textContent='Hurricane Ian case';
+ $('labBack').textContent=fertilizer?'Potash disruption case':'Hurricane Ian case';
 }
 function eventRows(root,data){
  summary(root,[['First eligible session',data.firstSession],['Reference close',data.referenceClose],
   ['Pre-event sample',data.estimationReturns+' sessions'],['Benchmark beta',num(data.beta)]]);
- table(root,['Sessions',data.subject,data.benchmark,'Relative return','Abnormal return','Placebo range'],
+ table(root,['Sessions',data.subject,data.benchmark,'Relative return','Abnormal return','Placebo range','Holdout rank'],
   data.horizons.map(row=>[row.sessions,pct(row.subjectReturn),pct(row.benchmarkReturn),pct(row.relativeReturn),
-   pct(row.abnormalReturn),row.placeboRange?row.placeboRange.map(pct).join(' to '):row.reason??'—']));
+   pct(row.abnormalReturn),row.placeboRange?row.placeboRange.map(pct).join(' to '):row.reason??'—',
+   row.heldOutControls?pct(row.heldOutControls.twoSidedEmpiricalRank)+' · '+row.heldOutControls.windows+' windows':null]));
+ if(data.event?.actual!=null)root.append(node('p','As released · '+num(data.event.actual)+' '+data.event.units));
  if(data.surprise)summary(root,[['Reported',num(data.surprise.actual)],['Expected',num(data.surprise.expectation)],
   ['Surprise',num(data.surprise.difference)]]);
- if(data.surprise)root.append(node('p','User-supplied expectation · '+data.surprise.expectedAt+' · '+data.surprise.source,'lab-muted'));
+ if(data.surprise)root.append(node('p',(data.surprise.verification||'Expectation')+' · '+data.surprise.expectedAt+' · '+data.surprise.source,'lab-muted'));
  root.append(node('h3','Matched earlier events'));
  if(data.analogues.length){
   table(root,['Event','First session','1-session relative','5-session relative','20-session relative'],data.analogues.map(item=>
@@ -323,13 +332,15 @@ function eventRows(root,data){
 function render(data){
  const root=$('labOutput');root.replaceChildren();
  source(root,data.event);
- setIanReturn(data.event?.id);
+ setCaseReturn(data.event?.id);
  const isAvailable=data.status==='available';
  if(data.reason)root.append(node('p',data.reason));
  if(isAvailable||data.status==='pending'||data.allocations){
   switch(tool){
    case 'event-study':eventRows(root,data);break;
    case 'stress':
+    if(data.baseCurrency)root.append(node('p',data.baseCurrency+(data.fxSource?' · '+data.fxSource:'')+
+     ' · '+(data.coverage?.returnBasis||'Price return'),'lab-source'));
     summary(root,[['Portfolio change',pct(data.portfolioReturn)],['Loss limit',pct(data.lossLimit)],
      ['Reverse shock multiple',Number.isFinite(data.reverseShockMultiple)?num(data.reverseShockMultiple)+'×':'—'],
      ['Replay through',data.through??data.scenario]]);
@@ -397,13 +408,46 @@ function render(data){
  details.append(node('p',data.methodVersion+' · Input SHA-256 '+data.inputSha256));
  root.append(details);
 }
+function savedStudies(){
+ if(!['strategy','stress'].includes(tool))return;
+ const panel=node('details');panel.append(node('summary','Saved studies'));
+ const list=node('div');panel.append(list);
+ const show=node('button','Refresh saved studies');show.className='lab-button';show.type='button';panel.append(show);
+ $('labOutput').parentElement.append(panel);
+ text('saveLabel','Save this run as (optional)','',{required:false}).maxLength=100;
+ async function load(){
+  list.textContent='Loading saved studies…';
+  try{
+   const saved=await api('/api/quant-lab/saved?mode='+tool);
+   list.replaceChildren();
+   if(!saved.runs.length){list.textContent='No saved studies.';return;}
+   const select=node('select'),prompt=node('option','Open a saved study');prompt.value='';select.append(prompt);
+   for(const run of saved.runs){
+    const option=node('option',run.name+' · '+run.savedAt);option.value=run.id;select.append(option);
+   }
+   select.setAttribute('aria-label','Saved study');
+   select.addEventListener('change',async()=>{
+    if(!select.value)return;
+    try{const run=await api('/api/quant-lab/saved?id='+encodeURIComponent(select.value));
+     latest=run.report;render(latest);$('labDownload').hidden=false;$('labStatus').textContent='Opened '+run.name+'.';
+    }catch(error){$('labStatus').textContent=error.message;}
+   });
+   list.append(select);
+   table(list,['Run','Total return','Method','Source','Input fingerprint'],saved.runs.map(r=>
+    [r.name,pct(r.result),r.version,r.source,r.hash?.slice(0,16)]));
+  }catch(error){list.textContent=error.message;}
+ }
+ show.addEventListener('click',load);panel.addEventListener('toggle',()=>{if(panel.open)void load();});
+ return {panel,load};
+}
 $('labTitle').textContent=active.title;
 $('labPurpose').textContent=active.purpose;
 $('labBack').href=tool==='event-study'&&context.eventId?
  window.TradeScopeNavigationModel.destination('global-feed',context):active.back;
 $('labBack').textContent=tool==='event-study'&&context.eventId?'Active Events':active.area;
-setIanReturn(query.get('caseId'));
+setCaseReturn(query.get('caseId'));
 buildForm();
+const saved=savedStudies();
 window.addEventListener('hashchange',()=>{if(location.hash.slice(1)!==mode)location.reload();});
 $('labForm').addEventListener('submit',async event=>{
  event.preventDefault();latest=null;$('labDownload').hidden=true;$('labOutput').replaceChildren();
@@ -411,8 +455,10 @@ $('labForm').addEventListener('submit',async event=>{
  try{
   fields.disabled=true;$('labRun').disabled=true;status.textContent='Running research…';
   const request=await requestInputs();
+  if(val('saveLabel'))request.saveLabel=val('saveLabel');
   latest=await api('/api/quant-lab/run',request);render(latest);$('labDownload').hidden=false;
-  status.textContent=latest.status==='available'?'Study complete.':latest.status==='pending'?'Event outcomes are pending or unavailable.':'Study reported limited coverage or infeasible inputs.';
+  if(latest.savedRun&&saved?.panel.open)void saved.load();
+  status.textContent=latest.status==='available'?(latest.savedRun?'Study complete and saved.':'Study complete.'):latest.status==='pending'?'Event outcomes are pending or unavailable.':'Study reported limited coverage or infeasible inputs.';
  }catch(error){status.textContent=error.name==='TimeoutError'?'The research request timed out. Check data provider status and try again.':error.message;}
  finally{fields.disabled=false;$('labRun').disabled=false;}
 });

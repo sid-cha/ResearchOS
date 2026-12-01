@@ -32,7 +32,7 @@ const EQUITIES=Object.freeze([{symbol:'AAPL',name:'Apple'},{symbol:'MSFT',name:'
  {symbol:'AMZN',name:'Amazon'},{symbol:'AMD',name:'Advanced Micro Devices'},{symbol:'META',name:'Meta Platforms'},
  {symbol:'TSLA',name:'Tesla'},{symbol:'PLTR',name:'Palantir'}]);
 const EQUITY_SET=new Set(EQUITIES.map(x=>x.symbol));
-const BARS_ALLOWED=new Set([...ETF_CATALOG.map(x=>x.symbol),...EQUITIES.map(x=>x.symbol),...IAN_ISSUER_SYMBOLS]);
+const BARS_ALLOWED=new Set([...ETF_CATALOG.map(x=>x.symbol),...EQUITIES.map(x=>x.symbol),...IAN_ISSUER_SYMBOLS,'IPI']);
 const RANGE_DAYS=Object.freeze({'1M':42,'3M':110,'1Y':405,'3Y':1150});
 const FRED=Object.freeze([
  {id:'SP500',label:'S&P 500',unit:'index',group:'Markets'},

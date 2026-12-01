@@ -82,6 +82,7 @@ function updateCompanyLinks(){
  el('dashboardCompare').href=nav.destination('compare',context);
  el('compareBack').href=nav.destination('dashboard',context);
  el('financialMetricsLink').href=nav.destination('company',context);
+ el('dashboardChain').href='/research-data.html?'+new URLSearchParams(context)+'#options';
  el('dashboardOptions').href=nav.destination('quant-options',context);
  el('compareFactorLab').href=nav.destination('quant-factors',context);
  el('compareVolatilityLab').href=nav.destination('quant-volatility',context);
