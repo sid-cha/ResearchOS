@@ -2,7 +2,7 @@
  * This intentionally does not copy .env, backend source, tests, or package metadata.
  * A separate, secured API deployment is required for live data.
  */
-import {copyFile, mkdir, rm, readdir} from 'node:fs/promises';
+import {copyFile, mkdir, rm, readdir, readFile, writeFile} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -16,6 +16,11 @@ export const PUBLIC_ASSETS = Object.freeze([
 await rm(DEST, {recursive: true, force: true});
 await mkdir(DEST, {recursive: true});
 for (const name of PUBLIC_ASSETS) await copyFile(join(ROOT,name), join(DEST,name));
+if (process.argv.includes('--vercel-iex')) {
+  const target = join(DEST,'index.html');
+  const html = await readFile(target,'utf8');
+  await writeFile(target,html.replace('<head>','<head>\n<meta name="tradescope-iex-transport" content="snapshot">'));
+}
 const actual = await readdir(DEST);
 if (actual.length !== PUBLIC_ASSETS.length || actual.some(name => !PUBLIC_ASSETS.includes(name))) {
   throw new Error('Static build contains an unexpected file');

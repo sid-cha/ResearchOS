@@ -262,8 +262,10 @@ Defense in depth:
 - `.gitignore` excludes `.env` and `.env.*` (except the harmless template).
 - `.vercelignore` excludes environment files from **Vercel CLI** uploads; that configuration does **not** protect arbitrary manually created ZIP archives.
 - The local HTTP server serves only an explicit list of public assets, so `.env` cannot be requested over HTTP.
-- `npm run build:static` generates **only** sixteen allowlisted HTML/CSS/JS files into `dist/`; it never packages `.env`, server source, or secrets. **Deploy the `dist/` content only for a static UI preview**, not the entire project directory.
-- This static demo cannot execute the local `/api` endpoints. To offer live data on Vercel, deploy a secured backend, store credentials in server-side environment variables, and review market-data licensing and access controls first.
+- `npm run build:static` generates allowlisted HTML, CSS and JavaScript files in `dist/` for Vercel Drop and other static hosts. The archive contains public browser assets only.
+- To use **Monitor → Live IEX** on Vercel, import the GitHub repository as a Vercel project with **Root Directory** set to `apps/tradescope` and deploy a Preview from the branch with `vercel.json`. The build uses the project's configuration and publishes the static assets alongside a Node.js `/api/live` function.
+- In **Settings → Deployment Protection**, enable **Vercel Authentication** for the Preview. In **Settings → Environment Variables**, add `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` as **Secret** variables scoped to **Preview**. Redeploy the Preview after saving them. The Preview function uses the server credentials and the browser refreshes the latest IEX snapshots every 15 seconds. Use credentials and access settings that comply with your data entitlement.
+- After signing in to the Preview, open `/api/live` on the same host. A working response identifies `ALPACA_IEX` and includes timestamped prices under `snapshots`. The Monitor shows the same prices in **Live IEX**. Trade timestamps can stay unchanged outside the trading session. Saved studies, server-driven research workspaces and the continuous local stream run on the separate TradeScope backend.
 
 On Windows PowerShell, create and edit the local credentials file:
 

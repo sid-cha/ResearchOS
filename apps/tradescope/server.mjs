@@ -7,6 +7,7 @@ import {createIntelligenceApi} from './lib/api.mjs';
 import {createCaseApi} from './lib/case-api.mjs';
 import {createAssistantApi} from './lib/assistant-api.mjs';
 import {createMarketStream} from './lib/alpaca-stream.mjs';
+import {DEFAULT_SYMBOLS,publicTrade,publicQuote,sanitizeSnapshots,snapshotPath,snapshotPayload} from './lib/alpaca-snapshots.mjs';
 import {createMarketDelivery} from './lib/market-sse.mjs';
 import {createMarketCapture,createMarketCaptureApi} from './lib/market-capture.mjs';
 import {createResearchApi} from './lib/research-api.mjs';
@@ -70,7 +71,6 @@ const HOST = process.env.HOST || '127.0.0.1';
 const KEY = process.env.APCA_API_KEY_ID;
 const SECRET = process.env.APCA_API_SECRET_KEY;
 const ORIGIN = 'https://data.alpaca.markets';
-const DEFAULT_SYMBOLS = ['NVDA','AAPL','MSFT','TSLA','SPY','AMD','QQQ','META','AMZN','PLTR'];
 const MIME = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8'};
 let cachedSnapshot = {expires:0, value:null};
 const directorySources=makeSources();
@@ -186,12 +186,6 @@ async function alpacaGet(endpoint){
     return payload;
   }catch(e){if(e.name==='AbortError')throw Object.assign(new Error('Market data provider timed out'),{status:504});throw e;}finally{clearTimeout(timeout)}
 }
-const numberOrNull=value=>typeof value==='number'&&Number.isFinite(value)?value:null;
-const quantityOrNull=value=>numberOrNull(value)!==null&&value>=0?value:null;
-const venueOrNull=value=>typeof value==='string'&&/^[A-Za-z0-9@#*?._:+/-]{1,32}$/.test(value)?value:null;
-function publicTrade(symbol,t){if(!t||numberOrNull(t.p)===null||t.p<=0||typeof t.t!=='string')return null;return {symbol,sourceId:typeof t.i==='string'||Number.isSafeInteger(t.i)?String(t.i):null,time:t.t,price:t.p,quantity:quantityOrNull(t.s),venue:venueOrNull(t.x),conditions:Array.isArray(t.c)?t.c.filter(c=>typeof c==='string'&&/^[A-Za-z0-9@#*?._:+/-]{1,32}$/.test(c)).slice(0,32):null};}
-function publicQuote(symbol,q){if(!q||typeof q.t!=='string')return null;return {symbol,time:q.t,bid:numberOrNull(q.bp),ask:numberOrNull(q.ap),bidSize:quantityOrNull(q.bs),askSize:quantityOrNull(q.as),bidVenue:venueOrNull(q.bx),askVenue:venueOrNull(q.ax)};}
-function sanitizeSnapshots(snapshots){const result={};for(const sym of DEFAULT_SYMBOLS){const a=snapshots?.[sym];if(!a)continue;result[sym]={trade:publicTrade(sym,a.latestTrade),quote:publicQuote(sym,a.latestQuote),minuteBar:a.minuteBar?{time:a.minuteBar.t,open:a.minuteBar.o,high:a.minuteBar.h,low:a.minuteBar.l,close:a.minuteBar.c,volume:a.minuteBar.v}:null,previousClose:Number(a.prevDailyBar?.c)||null};}return result;}
 
 const defaultEventIntelligenceApi=createEventIntelligenceApi();
 const defaultGlobalEvents=createGlobalEventCollector({
@@ -359,8 +353,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
     if(u.pathname==='/api/health'){json(res,200,{ready:true,configured:Boolean(KEY&&SECRET),feed:'iex',pollSeconds:15,source:'ALPACA_IEX',marketData:marketStream.getHealth(),marketCapture:capture.state(),marketDataDisclaimer:'Single-venue IEX data; not the consolidated US market.'});return;}
     if(u.pathname==='/api/live'){
       if(Date.now()<cachedSnapshot.expires&&cachedSnapshot.value){json(res,200,{...cachedSnapshot.value,cacheHit:true});return;}
-      const symbols=DEFAULT_SYMBOLS.join(',');const response=await alpacaGet(`/v2/stocks/snapshots?symbols=${symbols}&feed=iex`);
-      const output={source:'ALPACA_IEX',mode:'LATEST_AVAILABLE',transport:'snapshot-polling',provider:'alpaca',feed:'iex',coverage:'single-venue',fetchedAt:new Date().toISOString(),snapshots:sanitizeSnapshots(response)};
+      const output=snapshotPayload(await alpacaGet(snapshotPath));
       cachedSnapshot={expires:Date.now()+14000,value:output};json(res,200,{...output,cacheHit:false});return;
     }
     if(u.pathname==='/api/history'){
