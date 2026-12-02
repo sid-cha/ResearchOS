@@ -172,11 +172,15 @@
    '<details><summary>Source clocks and analysis limits</summary><ul>'+data.limitations.map(item=>'<li>'+safe(item)+'</li>').join('')+'</ul>'+
    '<p>Normalized advisory index SHA-256 · '+safe(archive.sha256)+'</p></details>';
  }
- async function open(id){
+ async function open(id,fromCaseList=false){
   if(!id)return;
   if((dossiers.has(id)||selectedFromUrl())&&selectedFromUrl()!==id)rememberCase(id,'');
   const token=++requestId;status('Loading source references and transmission hypotheses…');
   try{const data=await read('/api/crisis/case?id='+encodeURIComponent(id));if(token!==requestId)return;detail(data);
+   for(const button of $('crisisCases').querySelectorAll('[data-crisis-id]')){
+    button.setAttribute('aria-pressed',String(button.dataset.crisisId===selected));
+   }
+   if(fromCaseList&&window.innerWidth<=920)$('crisisDetailHeading').focus();
    status(dossiers.has(data.case?.id)?'Loaded '+data.case.title+'. Select a cutoff to review available evidence.':
     'Loaded '+(data.case?.title||'case')+'.');
   }catch(error){if(token===requestId)status(error.message,true);}
@@ -187,7 +191,7 @@
   const from=$('crisisDateFrom').value,to=$('crisisDateTo').value;
   const results=catalog.cases.filter(c=>(!kind||c.kind===kind)&&(!from||c.anchorDate>=from)&&
    (!to||c.anchorDate&&c.anchorDate<=to)&&[c.title,c.region,...c.affectedSectors].join(' ').toLowerCase().includes(search));
-  $('crisisCases').innerHTML=results.length?results.map(c=>'<button type="button" data-crisis-id="'+safe(c.id)+'" class="crisis-case">'+
+  $('crisisCases').innerHTML=results.length?results.map(c=>'<button type="button" data-crisis-id="'+safe(c.id)+'" class="crisis-case" aria-pressed="'+(c.id===selected)+'">'+
    '<strong>'+safe(c.title)+'</strong><small>'+safe(kindLabel(c.kind))+' · '+safe(c.region)+'</small></button>').join(''):'<p>No matching cases.</p>';
  }
  for(const id of ['crisisSearch','crisisKind','crisisDateFrom','crisisDateTo'])$(id)?.addEventListener('input',paintCatalog);
@@ -197,11 +201,10 @@
    const result=await read('/api/crisis/catalog');if(token!==requestId)return;
    if(!Array.isArray(result.cases)||result.coverage?.calibratedPredictions!==false)throw Error('Unexpected historical case metadata');
    catalog=result;
-   $('crisisSelect').innerHTML=result.cases.map(c=>'<option value="'+safe(c.id)+'">'+safe(c.title)+'</option>').join('');
    paintCatalog();
    status(result.cases.length+' research cases loaded.');
    const chosen=result.cases.find(c=>c.id===selectedFromUrl())?.id||result.cases.find(c=>c.id===selected)?.id||result.cases[0]?.id;
-   if(chosen){$('crisisSelect').value=chosen;await open(chosen);}
+   if(chosen)await open(chosen);
   }catch(error){if(token===requestId)status(error.message,true);}
  }
 
@@ -389,8 +392,8 @@
  $('crisisDetail')?.addEventListener('click',event=>{if(event.target.closest?.('#crisisReplayRun'))void replayWarningHistory();});
  $('crisisDetail')?.addEventListener('click',event=>{if(event.target.closest?.('#crisisMacroRun'))void loadMacro();});
  $('crisisLoad')?.addEventListener('click',()=>void load());
- $('crisisOpen')?.addEventListener('click',()=>void open($('crisisSelect').value));
+ $('crisisBack')?.addEventListener('click',()=>$('crisisSearch').focus());
  $('crisisCases')?.addEventListener('click',event=>{const id=event.target.closest?.('[data-crisis-id]')?.dataset.crisisId;
-  if(id){$('crisisSelect').value=id;void open(id);}});
+  if(id)void open(id,true);});
  document.addEventListener('tradescope:research-tab',event=>{if(event.detail?.tab==='crisis'&&!catalog)void load();});
 })();
