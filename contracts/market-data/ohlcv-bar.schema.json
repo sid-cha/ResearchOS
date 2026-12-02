@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OhlcvBar",
+  "description": "Canonical completed OHLCV bar contract shared between TradeScope Node/UI and QuantCore C++.",
+  "type": "object",
+  "required": ["time", "open", "high", "low", "close", "volume"],
+  "properties": {
+    "time": { "type": "string", "description": "ISO-8601 UTC timestamp or YYYY-MM-DD session date." },
+    "open": { "type": "number", "exclusiveMinimum": 0 },
+    "high": { "type": "number", "exclusiveMinimum": 0 },
+    "low": { "type": "number", "exclusiveMinimum": 0 },
+    "close": { "type": "number", "exclusiveMinimum": 0 },
+    "volume": { "type": "number", "minimum": 0 }
+  },
+  "additionalProperties": false
+}

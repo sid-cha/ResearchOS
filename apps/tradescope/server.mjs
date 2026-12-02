@@ -7,6 +7,7 @@ import {createIntelligenceApi} from './lib/api.mjs';
 import {createCaseApi} from './lib/case-api.mjs';
 import {createAssistantApi} from './lib/assistant-api.mjs';
 import {createMarketStream} from './lib/alpaca-stream.mjs';
+import {DEFAULT_SYMBOLS,publicTrade,publicQuote,sanitizeSnapshots,snapshotPath,snapshotPayload} from './lib/alpaca-snapshots.mjs';
 import {createMarketDelivery} from './lib/market-sse.mjs';
 import {createMarketCapture,createMarketCaptureApi} from './lib/market-capture.mjs';
 import {createResearchApi} from './lib/research-api.mjs';
@@ -18,7 +19,9 @@ import {createEventArchive} from './lib/event-archive.mjs';
 import {createResearchUniverse} from './lib/research-universe.mjs';
 import {createDiscoveryApi} from './lib/discovery-api.mjs';
 import {createMonitorChartApi} from './lib/monitor-chart-api.mjs';
-import {createIntradayChartApi} from './lib/intraday-chart.mjs';
+import {createIntradayChartApi,createIntradayResearch} from './lib/intraday-chart.mjs';
+import {createPredictiveBaselineApi} from './lib/predictive-baseline.mjs';
+import {evaluateWithQuantCore} from './lib/quant-core-adapter.mjs';
 import {createCrisisAtlasApi} from './lib/crisis-atlas.mjs';
 import {createMacroVintage,createMacroVintageApi} from './lib/macro-vintage.mjs';
 import {createHistoricalBacktest,createHistoricalBacktestApi} from './lib/historical-backtest.mjs';
@@ -29,7 +32,13 @@ import {createTransmissionDossier,createTransmissionDossierApi} from './lib/tran
 import {createRegionalClimateApi} from './lib/regional-climate.mjs';
 import {createCommodityWorkbench,createCommodityApi} from './lib/commodity-platform.mjs';
 import {createCommodityFundamentals,createCommodityFundamentalsApi} from './lib/commodity-fundamentals.mjs';
+import {createQuantRunStore} from './lib/quant-runs.mjs';
+import {createResearchDataApi} from './lib/research-data.mjs';
+import {createMacroReleases} from './lib/macro-releases.mjs';
+import {addDays as researchDayOffset,createFredResearchObservations} from './lib/research-provider.mjs';
+import {createQuantLabApi} from './lib/quant-lab.mjs';
 import {createMarketHub,createMarketHubApi} from './lib/market-hub.mjs';
+import {createPortfolioRiskApi} from './lib/portfolio-risk-api.mjs';
 import {createProviderControl,createProviderControlApi} from './lib/provider-control.mjs';
 import {createFredExplorer,createFredExplorerApi} from './lib/fred-explorer.mjs';
 import {createEvidenceLedger,createEvidenceLedgerApi} from './lib/evidence-ledger.mjs';
@@ -62,7 +71,6 @@ const HOST = process.env.HOST || '127.0.0.1';
 const KEY = process.env.APCA_API_KEY_ID;
 const SECRET = process.env.APCA_API_SECRET_KEY;
 const ORIGIN = 'https://data.alpaca.markets';
-const DEFAULT_SYMBOLS = ['NVDA','AAPL','MSFT','TSLA','SPY','AMD','QQQ','META','AMZN','PLTR'];
 const MIME = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8'};
 let cachedSnapshot = {expires:0, value:null};
 const directorySources=makeSources();
@@ -72,7 +80,9 @@ const sharedSources=makeSources({instrumentResolver:symbol=>sharedUniverse.getIn
 const handleIntelligence = createIntelligenceApi(sharedSources);
 const defaultDiscoveryApi=createDiscoveryApi({universe:sharedUniverse,sources:sharedSources});
 const defaultMonitorChartApi=createMonitorChartApi({sources:sharedSources});
-const defaultIntradayChartApi=createIntradayChartApi({sources:sharedSources});
+const loadIntraday=createIntradayResearch({sources:sharedSources,evaluate:evaluateWithQuantCore});
+const defaultIntradayChartApi=createIntradayChartApi({loadIntraday});
+const defaultPredictiveBaselineApi=createPredictiveBaselineApi({loadIntraday});
 const defaultCrisisAtlasApi=createCrisisAtlasApi();
 const defaultCpcEnsoApi=createCpcEnsoApi();
 const defaultTransmissionApi=createTransmissionApi();
@@ -112,6 +122,7 @@ const defaultCommodityApi=createCommodityApi({service:defaultCommodityWorkbench}
 const defaultMarketHub=createMarketHub({companyFacts:sharedSources.companyFacts,validateSymbol:async symbol=>{
  try{await sharedUniverse.getInstrument(symbol);return true;}catch{return false;}
 }});
+const defaultPortfolioRiskApi=createPortfolioRiskApi({series:defaultMarketHub.series});
 const defaultMarketHubApi=createMarketHubApi({service:defaultMarketHub});
 const defaultFredExplorerApi=createFredExplorerApi({service:createFredExplorer({ledger:defaultEvidenceLedger})});
 const defaultProviderControl=createProviderControl({probes:{
@@ -155,6 +166,13 @@ function json(res,status,body){
 }
 function isoDateValid(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return false; const [y,m,day]=d.split('-').map(Number);const date=new Date(Date.UTC(y,m-1,day));return date.getUTCFullYear()===y&&date.getUTCMonth()===m-1&&date.getUTCDate()===day;}
 function nextUTCDate(d){const dt=new Date(`${d}T00:00:00Z`);dt.setUTCDate(dt.getUTCDate()+1);return dt.toISOString().slice(0,10);}
+const easternDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+const easternOffset=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',timeZoneName:'shortOffset'});
+function easternMidnight(day){
+  const midnight=Date.parse(day+'T00:00:00Z');
+  const offset=easternOffset.formatToParts(midnight+4*3600000).find(part=>part.type==='timeZoneName').value;
+  return new Date(midnight-Number(offset.slice(3))*3600000).toISOString();
+}
 async function alpacaGet(endpoint){
   if(!KEY||!SECRET) throw Object.assign(new Error('Credentials not set. Add Alpaca paper-data keys to .env and restart the server.'),{status:503});
   const url = new URL(endpoint,ORIGIN);
@@ -168,12 +186,6 @@ async function alpacaGet(endpoint){
     return payload;
   }catch(e){if(e.name==='AbortError')throw Object.assign(new Error('Market data provider timed out'),{status:504});throw e;}finally{clearTimeout(timeout)}
 }
-const numberOrNull=value=>typeof value==='number'&&Number.isFinite(value)?value:null;
-const quantityOrNull=value=>numberOrNull(value)!==null&&value>=0?value:null;
-const venueOrNull=value=>typeof value==='string'&&/^[A-Za-z0-9@#*?._:+/-]{1,32}$/.test(value)?value:null;
-function publicTrade(symbol,t){if(!t||numberOrNull(t.p)===null||t.p<=0||typeof t.t!=='string')return null;return {symbol,sourceId:typeof t.i==='string'||Number.isSafeInteger(t.i)?String(t.i):null,time:t.t,price:t.p,quantity:quantityOrNull(t.s),venue:venueOrNull(t.x),conditions:Array.isArray(t.c)?t.c.filter(c=>typeof c==='string'&&/^[A-Za-z0-9@#*?._:+/-]{1,32}$/.test(c)).slice(0,32):null};}
-function publicQuote(symbol,q){if(!q||typeof q.t!=='string')return null;return {symbol,time:q.t,bid:numberOrNull(q.bp),ask:numberOrNull(q.ap),bidSize:quantityOrNull(q.bs),askSize:quantityOrNull(q.as),bidVenue:venueOrNull(q.bx),askVenue:venueOrNull(q.ax)};}
-function sanitizeSnapshots(snapshots){const result={};for(const sym of DEFAULT_SYMBOLS){const a=snapshots?.[sym];if(!a)continue;result[sym]={trade:publicTrade(sym,a.latestTrade),quote:publicQuote(sym,a.latestQuote),minuteBar:a.minuteBar?{time:a.minuteBar.t,open:a.minuteBar.o,high:a.minuteBar.h,low:a.minuteBar.l,close:a.minuteBar.c,volume:a.minuteBar.v}:null,previousClose:Number(a.prevDailyBar?.c)||null};}return result;}
 
 const defaultEventIntelligenceApi=createEventIntelligenceApi();
 const defaultGlobalEvents=createGlobalEventCollector({
@@ -183,7 +195,7 @@ const defaultGlobalEvents=createGlobalEventCollector({
  intervalMs:Math.max(60000,Math.min(3600000,(Number(process.env.GLOBAL_EVENT_POLL_SECONDS)||300)*1000))
 });
 
-export function createServer({marketStream = createMarketStream({key:KEY,secret:SECRET,symbols:DEFAULT_SYMBOLS}), deliveryOptions = {}, researchApi = createResearchApi({filename:researchFile,monitorFilename:monitorFile,sources:sharedSources}), intelligenceApi = handleIntelligence, caseStore = defaultCaseStore, regulatoryApi = defaultRegulatoryApi, discoveryApi=defaultDiscoveryApi, monitorChartApi=defaultMonitorChartApi, intradayChartApi=defaultIntradayChartApi, crisisAtlasApi=defaultCrisisAtlasApi, macroVintageApi=defaultMacroVintageApi,backtestApi=defaultBacktestApi,climateApi=defaultCpcEnsoApi,transmissionApi=defaultTransmissionApi,regionalClimateApi=defaultRegionalClimateApi,commodityApi=defaultCommodityApi,commodityWorkbench=defaultCommodityWorkbench,fundamentalsApi=defaultFundamentalsApi,marketHubApi=defaultMarketHubApi,providerControlApi=defaultProviderControlApi,transmissionDossierApi=defaultTransmissionDossierApi,fredExplorerApi=defaultFredExplorerApi,evidenceLedgerApi=defaultEvidenceLedgerApi,geoExposureApi=defaultGeoExposureApi,facilityVerificationApi=defaultFacilityVerificationApi,exposureProofApi=defaultExposureProofApi,eventIntelligenceApi=defaultEventIntelligenceApi,captureService=null,globalEvents=defaultGlobalEvents,precursorApi=null,agentDesk=null,agentValidation=null,outcomeArchive=null,facilityExposure=null,relationshipVerifier=null,entityGraph=null} = {}){
+export function createServer({marketStream = createMarketStream({key:KEY,secret:SECRET,symbols:DEFAULT_SYMBOLS}), deliveryOptions = {}, researchApi = createResearchApi({filename:researchFile,monitorFilename:monitorFile,sources:sharedSources}), intelligenceApi = handleIntelligence, caseStore = defaultCaseStore, regulatoryApi = defaultRegulatoryApi, discoveryApi=defaultDiscoveryApi, monitorChartApi=defaultMonitorChartApi, intradayChartApi=defaultIntradayChartApi, predictiveBaselineApi=defaultPredictiveBaselineApi, crisisAtlasApi=defaultCrisisAtlasApi, macroVintageApi=defaultMacroVintageApi,backtestApi=defaultBacktestApi,climateApi=defaultCpcEnsoApi,transmissionApi=defaultTransmissionApi,regionalClimateApi=defaultRegionalClimateApi,commodityApi=defaultCommodityApi,commodityWorkbench=defaultCommodityWorkbench,fundamentalsApi=defaultFundamentalsApi,marketHubApi=defaultMarketHubApi,portfolioRiskApi=defaultPortfolioRiskApi,quantLabApi=null,providerControlApi=defaultProviderControlApi,transmissionDossierApi=defaultTransmissionDossierApi,fredExplorerApi=defaultFredExplorerApi,evidenceLedgerApi=defaultEvidenceLedgerApi,geoExposureApi=defaultGeoExposureApi,facilityVerificationApi=defaultFacilityVerificationApi,exposureProofApi=defaultExposureProofApi,eventIntelligenceApi=defaultEventIntelligenceApi,captureService=null,globalEvents=defaultGlobalEvents,precursorApi=null,agentDesk=null,agentValidation=null,outcomeArchive=null,facilityExposure=null,relationshipVerifier=null,entityGraph=null} = {}){
  const capture=captureService||createMarketCapture({stream:marketStream,
   dir:process.env.MARKET_CAPTURE_PATH||path.join(ROOT,'.local-data','market-captures'),
   enabled:process.env.MARKET_CAPTURE_ENABLED==='true'&&['127.0.0.1','localhost','::1'].includes(HOST),
@@ -193,6 +205,16 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
  const delivery=createMarketDelivery({...deliveryOptions,stream:marketStream,keepAlive:()=>capture.isRecording()});
  const captureApi=createMarketCaptureApi({service:capture,host:HOST});
  const globalEventApi=createGlobalEventApi({collector:globalEvents,host:HOST});
+ const researchLocal=['127.0.0.1','localhost','::1'].includes(HOST);
+ const researchDirectory=path.join(ROOT,'.local-data');
+ const fredResearch=createFredResearchObservations();
+ const macroReleases=createMacroReleases({filename:researchLocal?path.join(researchDirectory,'cpi-consensus.jsonl'):null});
+ const quantResearch=quantLabApi||createQuantLabApi({series:defaultMarketHub.series,macro:defaultMarketHub.macro,
+  macroRelease:macroReleases.get,detail:(id,options)=>globalEvents.detail(id,options),
+  fx:(currency,start,end)=>fredResearch(currency,researchDayOffset(start,-12),end),
+  savedRuns:researchLocal?createQuantRunStore(path.join(researchDirectory,'quant-runs.json')):null});
+ const researchData=createResearchDataApi({series:defaultMarketHub.series,benchmark:sharedLongHistoryMarket,
+  vintage:asOf=>sharedMacroVintage.snapshot(asOf),fred:fredResearch,macro:macroReleases,derivatives:researchLocal});
  const handlePrecursors=precursorApi||createPrecursorApi({engine:createPrecursorEngine({collector:globalEvents})});
  const researchDesk=agentDesk||createResearchAgentDesk({collector:globalEvents,
   filename:process.env.RESEARCH_AGENT_STORE_PATH||path.join(ROOT,'.local-data','agent-desk-runs.json'),
@@ -284,6 +306,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
     if(await captureApi(req,res,u))return;
     if(await monitorChartApi(req,res,u))return;
     if(await intradayChartApi(req,res,u))return;
+    if(await predictiveBaselineApi(req,res,u))return;
     if(await crisisAtlasApi(req,res,u))return;
     if(await climateApi(req,res,u))return;
     if(await globalEventApi(req,res,u))return;
@@ -312,6 +335,9 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
     if(await regionalClimateApi(req,res,u))return;
     if(await providerControlApi(req,res,u))return;
     if(await fundamentalsApi(req,res,u))return;
+    if(await quantResearch(req,res,u))return;
+    if(await researchData(req,res,u))return;
+    if(await portfolioRiskApi(req,res,u))return;
     if(await marketHubApi(req,res,u))return;
     if(await commodityApi(req,res,u))return;
     if(await fredExplorerApi(req,res,u))return;
@@ -327,20 +353,23 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
     if(u.pathname==='/api/health'){json(res,200,{ready:true,configured:Boolean(KEY&&SECRET),feed:'iex',pollSeconds:15,source:'ALPACA_IEX',marketData:marketStream.getHealth(),marketCapture:capture.state(),marketDataDisclaimer:'Single-venue IEX data; not the consolidated US market.'});return;}
     if(u.pathname==='/api/live'){
       if(Date.now()<cachedSnapshot.expires&&cachedSnapshot.value){json(res,200,{...cachedSnapshot.value,cacheHit:true});return;}
-      const symbols=DEFAULT_SYMBOLS.join(',');const response=await alpacaGet(`/v2/stocks/snapshots?symbols=${symbols}&feed=iex`);
-      const output={source:'ALPACA_IEX',mode:'LATEST_AVAILABLE',transport:'snapshot-polling',provider:'alpaca',feed:'iex',coverage:'single-venue',fetchedAt:new Date().toISOString(),snapshots:sanitizeSnapshots(response)};
+      const output=snapshotPayload(await alpacaGet(snapshotPath));
       cachedSnapshot={expires:Date.now()+14000,value:output};json(res,200,{...output,cacheHit:false});return;
     }
     if(u.pathname==='/api/history'){
       const symbol=(u.searchParams.get('symbol')||'AAPL').toUpperCase();const day=u.searchParams.get('date')||'';const feed=(u.searchParams.get('feed')||'iex').toLowerCase();
       if(!DEFAULT_SYMBOLS.includes(symbol)||!isoDateValid(day)||!['iex','sip'].includes(feed)){json(res,400,{error:'Choose a supported symbol and valid YYYY-MM-DD date'});return;}
-      const today=new Date().toISOString().slice(0,10);
-      if(day>today||day<'2016-01-01'||(feed==='sip'&&day>=today)){json(res,400,{error:'Historical date is outside supported range'});return;}
-      const upstream=await alpacaGet(`/v2/stocks/${symbol}/trades?feed=${feed}&start=${day}T00%3A00%3A00Z&end=${nextUTCDate(day)}T00%3A00%3A00Z&sort=desc&limit=1000`);
-      const trades=(upstream.trades||[]).map(t=>publicTrade(symbol,t)).filter(Boolean).reverse();
-      json(res,200,{source:feed==='sip'?'ALPACA_SIP_HISTORY':'ALPACA_IEX',mode:'HISTORICAL_TRADES',feed,symbol,date:day,fetchedAt:new Date().toISOString(),trades,hasMore:Boolean(upstream.next_page_token),limit:1000});return;
+      const today=easternDay.format(new Date());
+      if(day>today||day<'2016-01-01'){json(res,400,{error:'Choose a US Eastern date from 2016 through today.'});return;}
+      if(feed==='sip'&&day===today){json(res,400,{error:'Choose a prior US Eastern date for SIP, or select IEX for today.'});return;}
+      const start=easternMidnight(day),end=easternMidnight(nextUTCDate(day));
+      const params=new URLSearchParams({feed,start,end,sort:'desc',limit:'1000'});
+      const upstream=await alpacaGet(`/v2/stocks/${symbol}/trades?${params}`);
+      if(upstream.trades!=null&&!Array.isArray(upstream.trades)){json(res,502,{error:'Invalid historical trade response from Alpaca.'});return;}
+      const trades=(upstream.trades||[]).map(t=>publicTrade(symbol,t)).filter(t=>t&&Date.parse(t.time)>=Date.parse(start)&&Date.parse(t.time)<Date.parse(end)).reverse();
+      json(res,200,{source:feed==='sip'?'ALPACA_SIP_HISTORY':'ALPACA_IEX',mode:'HISTORICAL_TRADES',feed,symbol,date:day,timezone:'America/New_York',fetchedAt:new Date().toISOString(),trades,hasMore:Boolean(upstream.next_page_token),limit:1000});return;
     }
-    const ALLOWED={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/styles.css':'styles.css','/live-adapter.js':'live-adapter.js','/event-workspace.js':'event-workspace.js','/intelligence.css':'intelligence.css','/cases.css':'cases.css','/case-workspace.js':'case-workspace.js','/assistant-workspace.js':'assistant-workspace.js','/theme-controls.js':'theme-controls.js','/terminal-theme.css':'terminal-theme.css','/workspace-nav.js':'workspace-nav.js','/research-workspace.js':'research-workspace.js','/research.css':'research.css','/research-operations.js':'research-operations.js','/research-operations.css':'research-operations.css','/discovery-workspace.js':'discovery-workspace.js','/discovery-workspace.css':'discovery-workspace.css','/monitor-candles.js':'monitor-candles.js','/monitor-candles.css':'monitor-candles.css','/crisis-workspace.js':'crisis-workspace.js','/crisis-workspace.css':'crisis-workspace.css','/commodity.html':'commodity.html','/commodity.js':'commodity.js','/commodity.css':'commodity.css','/market-hub.html':'market-hub.html','/market-hub.js':'market-hub.js','/market-hub.css':'market-hub.css','/source-control.html':'source-control.html','/source-control.js':'source-control.js','/source-control.css':'source-control.css','/transmission-lab.html':'transmission-lab.html','/transmission-lab.js':'transmission-lab.js','/transmission-lab.css':'transmission-lab.css','/fred-research.html':'fred-research.html','/fred-research.js':'fred-research.js','/fred-research.css':'fred-research.css','/evidence-ledger.html':'evidence-ledger.html','/evidence-ledger.js':'evidence-ledger.js','/evidence-ledger.css':'evidence-ledger.css','/geo-exposure.html':'geo-exposure.html','/geo-exposure.js':'geo-exposure.js','/geo-exposure.css':'geo-exposure.css','/exposure-review.html':'exposure-review.html','/exposure-review.js':'exposure-review.js','/exposure-review.css':'exposure-review.css','/event-portal.html':'event-portal.html','/event-portal.js':'event-portal.js','/event-portal.css':'event-portal.css','/hierarchy-navigation.js':'hierarchy-navigation.js','/hierarchy-navigation.css':'hierarchy-navigation.css','/market-capture.html':'market-capture.html','/market-capture.js':'market-capture.js','/market-capture.css':'market-capture.css','/agent-desk.html':'agent-desk.html','/agent-desk.js':'agent-desk.js','/agent-desk.css':'agent-desk.css','/agent-validation.html':'agent-validation.html','/agent-validation.js':'agent-validation.js','/agent-validation.css':'agent-validation.css','/facility-exposure.html':'facility-exposure.html','/facility-exposure.js':'facility-exposure.js','/facility-exposure.css':'facility-exposure.css','/relationship-verification.html':'relationship-verification.html','/relationship-verification.js':'relationship-verification.js','/relationship-verification.css':'relationship-verification.css','/entity-graph.html':'entity-graph.html','/entity-graph.js':'entity-graph.js','/entity-graph.css':'entity-graph.css','/corroboration-case.html':'corroboration-case.html','/corroboration-case.js':'corroboration-case.js','/corroboration-case.css':'corroboration-case.css','/hazard-footprints.html':'hazard-footprints.html','/hazard-footprints.js':'hazard-footprints.js','/hazard-footprints.css':'hazard-footprints.css','/usgs-shakemap.html':'usgs-shakemap.html','/usgs-shakemap.js':'usgs-shakemap.js','/usgs-shakemap.css':'usgs-shakemap.css','/corporate-precursor.html':'corporate-precursor.html','/corporate-precursor.js':'corporate-precursor.js','/corporate-precursor.css':'corporate-precursor.css','/mechanism-radar.html':'mechanism-radar.html','/mechanism-radar.js':'mechanism-radar.js','/mechanism-radar.css':'mechanism-radar.css','/climate-numeric.html':'climate-numeric.html','/climate-numeric.js':'climate-numeric.js','/climate-numeric.css':'climate-numeric.css','/source-monitor.html':'source-monitor.html','/source-monitor.js':'source-monitor.js','/source-monitor.css':'source-monitor.css','/dynamic-exposure.html':'dynamic-exposure.html','/dynamic-exposure.js':'dynamic-exposure.js','/dynamic-exposure.css':'dynamic-exposure.css'};
+    const ALLOWED={'/':'index.html','/research-data.html':'research-data.html','/research-data.js':'research-data.js','/quant-lab.html':'quant-lab.html','/quant-lab.js':'quant-lab.js','/quant-lab.css':'quant-lab.css','/index.html':'index.html','/app.js':'app.js','/styles.css':'styles.css','/live-adapter.js':'live-adapter.js','/event-workspace.js':'event-workspace.js','/intelligence.css':'intelligence.css','/cases.css':'cases.css','/case-workspace.js':'case-workspace.js','/assistant-workspace.js':'assistant-workspace.js','/theme-controls.js':'theme-controls.js','/terminal-theme.css':'terminal-theme.css','/workspace-nav.js':'workspace-nav.js','/research-workspace.js':'research-workspace.js','/research.css':'research.css','/research-operations.js':'research-operations.js','/research-operations.css':'research-operations.css','/discovery-workspace.js':'discovery-workspace.js','/discovery-workspace.css':'discovery-workspace.css','/monitor-candles.js':'monitor-candles.js','/monitor-candles.css':'monitor-candles.css','/crisis-workspace.js':'crisis-workspace.js','/crisis-workspace.css':'crisis-workspace.css','/commodity.html':'commodity.html','/commodity.js':'commodity.js','/commodity.css':'commodity.css','/market-hub.html':'market-hub.html','/market-hub.js':'market-hub.js','/market-hub.css':'market-hub.css','/source-control.html':'source-control.html','/source-control.js':'source-control.js','/source-control.css':'source-control.css','/transmission-lab.html':'transmission-lab.html','/transmission-lab.js':'transmission-lab.js','/transmission-lab.css':'transmission-lab.css','/fred-research.html':'fred-research.html','/fred-research.js':'fred-research.js','/fred-research.css':'fred-research.css','/evidence-ledger.html':'evidence-ledger.html','/evidence-ledger.js':'evidence-ledger.js','/evidence-ledger.css':'evidence-ledger.css','/geo-exposure.html':'geo-exposure.html','/geo-exposure.js':'geo-exposure.js','/geo-exposure.css':'geo-exposure.css','/exposure-review.html':'exposure-review.html','/exposure-review.js':'exposure-review.js','/exposure-review.css':'exposure-review.css','/event-portal.html':'event-portal.html','/event-portal.js':'event-portal.js','/event-portal.css':'event-portal.css','/hierarchy-navigation.js':'hierarchy-navigation.js','/hierarchy-navigation.css':'hierarchy-navigation.css','/market-capture.html':'market-capture.html','/market-capture.js':'market-capture.js','/market-capture.css':'market-capture.css','/agent-desk.html':'agent-desk.html','/agent-desk.js':'agent-desk.js','/agent-desk.css':'agent-desk.css','/agent-validation.html':'agent-validation.html','/agent-validation.js':'agent-validation.js','/agent-validation.css':'agent-validation.css','/facility-exposure.html':'facility-exposure.html','/facility-exposure.js':'facility-exposure.js','/facility-exposure.css':'facility-exposure.css','/relationship-verification.html':'relationship-verification.html','/relationship-verification.js':'relationship-verification.js','/relationship-verification.css':'relationship-verification.css','/entity-graph.html':'entity-graph.html','/entity-graph.js':'entity-graph.js','/entity-graph.css':'entity-graph.css','/corroboration-case.html':'corroboration-case.html','/corroboration-case.js':'corroboration-case.js','/corroboration-case.css':'corroboration-case.css','/hazard-footprints.html':'hazard-footprints.html','/hazard-footprints.js':'hazard-footprints.js','/hazard-footprints.css':'hazard-footprints.css','/usgs-shakemap.html':'usgs-shakemap.html','/usgs-shakemap.js':'usgs-shakemap.js','/usgs-shakemap.css':'usgs-shakemap.css','/corporate-precursor.html':'corporate-precursor.html','/corporate-precursor.js':'corporate-precursor.js','/corporate-precursor.css':'corporate-precursor.css','/mechanism-radar.html':'mechanism-radar.html','/mechanism-radar.js':'mechanism-radar.js','/mechanism-radar.css':'mechanism-radar.css','/climate-numeric.html':'climate-numeric.html','/climate-numeric.js':'climate-numeric.js','/climate-numeric.css':'climate-numeric.css','/source-monitor.html':'source-monitor.html','/source-monitor.js':'source-monitor.js','/source-monitor.css':'source-monitor.css','/dynamic-exposure.html':'dynamic-exposure.html','/dynamic-exposure.js':'dynamic-exposure.js','/dynamic-exposure.css':'dynamic-exposure.css'};
     const file=ALLOWED[u.pathname];if(!file){json(res,404,{error:'Not found'});return;}
     const data=await fs.readFile(path.join(ROOT,file));
     res.writeHead(200,{'Content-Type':MIME[path.extname(file)],'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'"});res.end(data);
@@ -363,11 +392,11 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
  server.closeClimateNumeric=()=>climateNumeric.close?.();
  server.closeSourceMonitor=()=>sourceMonitor.close?.();
  server.closeResearch=()=>{researchApi.close?.();commodityWorkbench.close?.();};
- server.once('listening',async()=>{try{globalEvents.start?.();}catch{console.error('Global event collector could not start.');}
+ server.once('listening',async()=>{macroReleases.start();try{globalEvents.start?.();}catch{console.error('Global event collector could not start.');}
   try{await researchApi.start?.();}catch{console.error('Local research monitoring could not start; check the monitor store.');}
   try{await commodityWorkbench.start?.();}catch{console.error('Local commodity pilot scheduler could not start; check its store.');}
   try{await sourceMonitor.start();}catch{console.error('Local source monitoring did not start; inspect private journal and opt-in settings.');}});
- server.once('close',()=>{delivery.close();void capture.close();void globalEvents.close?.();void researchDesk.close?.();void validation.close?.();void officialArchive.close?.();void facilityService.close?.();void relationshipService.close?.();void entityGraphService.close?.();void hazardService.close?.();void shakeMapService.close?.();void corporatePrecursor.close?.();void mechanismRadar.close?.();void climateNumeric.close?.();void sourceMonitor.close?.();server.closeResearch();});
+ server.once('close',()=>{macroReleases.close();delivery.close();void capture.close();void globalEvents.close?.();void researchDesk.close?.();void validation.close?.();void officialArchive.close?.();void facilityService.close?.();void relationshipService.close?.();void entityGraphService.close?.();void hazardService.close?.();void shakeMapService.close?.();void corporatePrecursor.close?.();void mechanismRadar.close?.();void climateNumeric.close?.();void sourceMonitor.close?.();server.closeResearch();});
  return server;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

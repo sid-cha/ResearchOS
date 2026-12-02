@@ -181,3 +181,48 @@ test('invalid directory schema and unregistered injected symbols fail without un
  await assert.rejects(unregistered.researchBars('COST',RANGE),error=>error.status===400&&!error.message.includes('PRIVATE'));assert.equal(calls,0);
  const absent=makeSources({env:{},fetchImpl:async()=>{calls++;throw Error();}});await assert.rejects(absent.searchInstruments('cost'),{status:503});assert.equal(calls,0);
 });
+
+test('raw SIP intraday export uses a separate cache from the split-adjusted IEX chart',async()=>{
+ const requests=[];
+ const sources=makeSources({env:ENV,fetchImpl:async url=>{
+  requests.push(new URL(url));
+  return response({bars:[bar(0)]});
+ }});
+ const iex=await sources.intradayBars('SPY');
+ const sip=await sources.intradayBars('SPY',{feed:'sip',adjustment:'raw'});
+ assert.equal(iex.source,'ALPACA_IEX');
+ assert.equal(iex.adjustment,'split');
+ assert.equal(sip.source,'ALPACA_SIP');
+ assert.equal(sip.adjustment,'raw');
+ assert.equal(requests[1].origin,'https://data.alpaca.markets');
+ assert.equal(requests[1].searchParams.get('feed'),'sip');
+ assert.equal(requests[1].searchParams.get('adjustment'),'raw');
+ await assert.rejects(sources.intradayBars('SPY',{feed:'unknown'}),{status:400});
+ assert.equal(requests.length,2);
+});
+
+test('Alpaca corporate actions page through documented split and dividend groups without inventing availability',async()=>{
+ const urls=[];
+ const split={id:'split',symbol:'SPY',ex_date:'2025-01-08',process_date:'2025-01-09'};
+ const sources=makeSources({env:ENV,fetchImpl:async url=>{
+  urls.push(new URL(url));
+  return urls.length===1
+   ?response({corporate_actions:{forward_splits:[split]},next_page_token:'page2'})
+   :response({corporate_actions:{forward_splits:[split],cash_dividends:[{
+    ...split,id:'dividend',ex_date:'2025-01-16'
+   }]},next_page_token:null});
+ }});
+ const exported=await sources.corporateActions('SPY',RANGE);
+ assert.equal(urls[0].origin,'https://data.alpaca.markets');
+ assert.equal(urls[0].pathname,'/v1/corporate-actions');
+ assert.equal(urls[0].searchParams.get('symbols'),'SPY');
+ assert.equal(urls[0].searchParams.get('types'),'cash_dividend,forward_split,reverse_split');
+ assert.equal(urls[1].searchParams.get('page_token'),'page2');
+ assert.deepEqual(exported.events,[
+  {sourceEventId:'split',kind:'split',exDate:'2025-01-08',processDate:'2025-01-09'},
+  {sourceEventId:'dividend',kind:'dividend',exDate:'2025-01-16',processDate:'2025-01-09'}
+ ]);
+ assert.ok(Number.isFinite(Date.parse(exported.observedAt)));
+ await assert.rejects(sources.corporateActions('SPY',{start:'2024-01-01',end:'2025-03-01'}),{status:400});
+ assert.equal(urls.length,2);
+});

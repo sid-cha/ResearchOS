@@ -92,6 +92,9 @@ test('capture timestamps, duplicate no-op, revisions and as-of replay survive se
  assert.equal(revised.revisions.length,2);
  assert.equal(revised.revisions[0].capturedAt,T1);
  assert.equal(revised.revisions[1].event.title,'Revised description');
+ const historicalDetail=await h.service.detail('USGS:us7001',{asOf:T1});
+ assert.deepEqual(historicalDetail.revisions.map(row=>row.event.title),['First report']);
+ assert.equal(historicalDetail.lastObservedAt,T1);
  const old=await h.service.list({source:'USGS',asOf:T1});
  assert.equal(old.events[0].title,'First report');
  assert.equal(old.events[0].revision,1);
@@ -161,6 +164,14 @@ test('manual refresh is opt-in loopback POST; readonly archive remains available
  const results=await (await fetch(root+'events?asOf='+encodeURIComponent(T1))).json();
  assert.equal(results.total,3);
  assert.equal((await fetch(root+'detail?id=USGS%3Aus7001')).status,200);
+ const historical=new URLSearchParams({id:'USGS:us7001',asOf:T1});
+ const detail=await (await fetch(root+'detail?'+historical)).json();
+ assert.equal(detail.revisions.length,1);
+ assert.equal(detail.lastObservedAt,T1);
+ historical.set('asOf',new Date(Date.parse(T1)-1).toISOString());
+ assert.equal((await fetch(root+'detail?'+historical)).status,404);
+ assert.equal((await fetch(root+'detail?id=USGS%3Aus7001&asOf=bad')).status,400);
+ assert.equal((await fetch(root+'detail?id=USGS%3Aus7001&asOf=x&asOf=y')).status,400);
  assert.equal((await fetch(root+'events?limit=1000')).status,400);
  assert.equal((await fetch(root+'detail?id=../../.env')).status,400);
 });

@@ -150,6 +150,13 @@ The product becomes a repeatable evidence path: **what was observed, what was kn
 
 The [Python prototype](../apps/ml/main.py) and [legacy scenario service](../apps/api/src/main/java/com/researchos/api/service/ScenarioService.java) must stay labeled as prototype/simulation behavior until replaced and evaluated. The scenario service's industry-name coefficient matching is an analyst assumption mechanism, not a measured causal impact model. The [legacy document pipeline](../apps/api/src/main/java/com/researchos/api/service/DocumentService.java) also differs from TradeScope's fixed-source SEC passage reader; unifying their repositories does not make their extraction quality equivalent.
 
+## Quantitative finance extension
+
+The [TradeScope quantitative finance PRD](TRADESCOPE_QUANT_FINANCE_PRD.md)
+maps portfolio risk, factor attribution, options valuation and relative-value
+research to the existing workspaces. It defines a versioned offline evaluation
+path before adding portfolio data providers and UI reports.
+
 ## Decision summary for the current build
 
 Proceed with identity, event revision and corporate evidence compatibility now. Verify the optional Java boundary for newly registered instruments in this release. Then prioritize central identity/archive repositories and analyst workflow migration before hosted monitoring or multiple users. Keep the local app operational, migrate the Next shell after workflow parity, and bring Python into trusted research only after real deterministic implementations and evaluation replace its stubs.

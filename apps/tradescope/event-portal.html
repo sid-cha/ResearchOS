@@ -1,15 +1,14 @@
 <!doctype html>
 <html lang="en" data-theme="dark">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="ResearchOS Event Intelligence: shared cross-domain event research, pre-event evidence, economic transmission and adversarial review.">
-<title>ResearchOS | Global Event Intelligence</title>
+<meta name="description" content="TradeScope Event Intelligence: shared cross-domain event research, pre-event evidence, economic transmission and adversarial review.">
+<title>TradeScope | Global Event Intelligence</title>
 <link rel="stylesheet" href="/event-portal.css"><link rel="stylesheet" href="/hierarchy-navigation.css">
 </head>
 <body>
 <header class="topbar">
- <a class="brand" href="/"><span class="brandmark">R<span>.</span></span><span><strong>RESEARCH<span>OS</span></strong><small>EVENT INTELLIGENCE</small></span></a>
+ <a class="brand" href="/"><span class="brandmark">T<span>.</span></span><span><strong>TRADE<span>SCOPE</span></strong><small>EVENT INTELLIGENCE</small></span></a>
  <nav aria-label="Product navigation"><a href="/market-hub.html">Markets</a><a href="/transmission-lab.html">Transmission Lab</a><a href="/exposure-review.html">Exposure Proof</a><a href="/evidence-ledger.html">Evidence Ledger</a><a href="/source-control.html">Data Sources</a></nav>
- <span class="build-tag">v0.33 · PRECURSOR RESEARCH PILOT</span>
 </header>
 <main>
  <section class="hero">
@@ -21,10 +20,10 @@
  </section>
  <div class="warning"><strong>Evidence boundary</strong> Vulnerability documents are research leads, not a prediction of any specific disaster. FAA live status is airport-level, not a complete historical archive of nationwide orders. No automated trading or verified company loss forecast.</div>
  <section id="global-feed" class="library-section collector-section">
-  <div class="section-title"><div><p class="eyebrow">01 / CAPTURED SOURCE EVENTS</p>
-   <h2>Global event collection</h2><p>USGS earthquakes, NASA natural hazards and FAA airport advisories, each with its own source clock, local first-observed timestamp and revisions.</p></div>
+  <div class="section-title"><div>
+   <h2>Active Events</h2><p>USGS earthquakes, NASA natural hazards and FAA airport advisories, each with its own source clock, local first-observed timestamp and revisions.</p></div>
    <span id="globalFeedState" class="quiet-pill">Checking local collector…</span></div>
-  <div class="warning"><strong>Source integrity:</strong> Local first observed is the time this ResearchOS instance first captured the normalized event, not the original first public alert. An event absent from a bounded provider response is not automatically resolved. These events do not establish issuer exposure, market losses or predictions.</div>
+  <div class="warning"><strong>Source integrity:</strong> Local first observed is the time this TradeScope instance first captured the normalized event, not the original first public alert. An event absent from a bounded provider response is not automatically resolved. These events do not establish issuer exposure, market losses or predictions.</div>
   <div class="case-controls collector-controls">
    <label for="globalSource">PROVIDER<select id="globalSource"><option value="">All captured providers</option><option value="USGS">USGS earthquakes</option><option value="NASA_EONET">NASA EONET hazards</option><option value="FAA_NAS_STATUS">FAA airport events</option></select></label>
    <label for="globalFamily">FAMILY<select id="globalFamily"><option value="">All families</option><option value="climate">Climate &amp; disasters</option><option value="aviation">Aviation &amp; transport</option></select></label>
@@ -36,7 +35,7 @@
   <p id="globalFeedMessage" class="live-status" role="status" aria-live="polite">Event collection is off by default. Enable locally before requesting any external data.</p>
   <div class="collector-grid">
    <div id="globalEventList" class="collector-list"><div class="empty">No saved source events loaded.</div></div>
-   <aside id="globalEventDetail" class="collector-detail"><strong>Evidence &amp; revisions</strong><p>Inspect a saved event to review its locally observed revisions.</p></aside>
+   <aside id="globalEventDetail" class="collector-detail" tabindex="-1" aria-label="Selected event"><strong>Event detail</strong><p>Open a captured event to review its timeline, exposure, and research options.</p></aside>
   </div>
  </section>
 
@@ -98,8 +97,8 @@
    <div id="faaResults" class="faa-grid"></div>
   </section>
  </section>
- <footer><span>ResearchOS v0.33 · Local engineering pilot</span><span>All original sources remain independently linked · No prediction probability or financial impact certified</span></footer>
+ <footer><span>TradeScope v0.33 · Local engineering pilot</span><span>All original sources remain independently linked · No prediction probability or financial impact certified</span></footer>
 </main>
 <script src="/event-portal.js" defer></script>
-<script src="/hierarchy-navigation.js"></script>
+<script src="/theme-controls.js"></script><script src="/hierarchy-navigation.js"></script>
 </body></html>

@@ -8,6 +8,7 @@
   const MAX_EVENTS = 1000;
   const POLL_MS = 15000;
   const HEARTBEAT_TIMEOUT_MS = 45000;
+  const snapshotOnly = document.querySelector('meta[name="tradescope-iex-transport"]')?.content === 'snapshot';
   const state = {
     mode:'DEMO', generation:0, events:[], seen:new Set(), snapshots:{},
     source:null, pollTimer:null, watchTimer:null, renderTimer:null,
@@ -199,7 +200,7 @@
     const exchangeTime = state.transport === 'streaming' ? health.lastExchangeEventTime : state.pollLastEvent;
     const ingestedAt = state.transport === 'streaming' ? health.lastIngestedAt : state.pollIngestedAt;
     byId('feedProvider').textContent = demo ? 'SYNTHETIC FIXTURE' : `ALPACA / ${state.feed.toUpperCase()}${state.feed==='iex'?' · SINGLE VENUE':' · HISTORICAL SAMPLE'}`;
-    byId('feedTransport').textContent = demo ? 'DEMO · SYNTHETIC' : history ? 'HISTORY · REAL OBSERVATIONS' : state.transport === 'streaming' ? 'LIVE REQUESTED · WEBSOCKET → SSE' : 'LIVE REQUESTED · REST POLLING FALLBACK';
+    byId('feedTransport').textContent = demo ? 'DEMO · SYNTHETIC' : history ? 'HISTORY · REAL OBSERVATIONS' : state.transport === 'streaming' ? 'LIVE REQUESTED · WEBSOCKET → SSE' : snapshotOnly ? 'IEX · 15-SECOND SNAPSHOTS' : 'LIVE REQUESTED · REST POLLING FALLBACK';
     byId('feedConnection').textContent = demo ? 'No provider connection' : history ? 'Historical request only' : `${health.status || 'connecting'}${health.message && health.status !== 'streaming' ? ' · '+health.message : ''}${state.streamError ? ' · '+state.streamError : ''}`;
     byId('feedExchangeTime').textContent = validTime(exchangeTime) ? exchangeTime : '—';
     byId('feedIngestedTime').textContent = validTime(ingestedAt) ? ingestedAt : '—';
@@ -253,12 +254,12 @@
       state.pollLastEvent = times.at(-1) || null;
       state.pollIngestedAt = data.fetchedAt || null;
       state.pollError = null;
-      setStatus(`IEX REST POLLING FALLBACK · ${state.pollLastEvent ? 'latest '+timeET(state.pollLastEvent)+' ET' : 'no observations'} · ${state.events.length} retained observations`,'ok');
+      setStatus(`${snapshotOnly ? 'IEX SNAPSHOTS' : 'IEX REST POLLING FALLBACK'} · ${state.pollLastEvent ? 'latest '+timeET(state.pollLastEvent)+' ET' : 'no observations'} · ${state.events.length} retained observations`,'ok');
       renderHealth();
     } catch (error) {
       if (!current(generation,'LIVE') || (controller.signal.aborted && !controller.deadlineExpired)) return;
       state.pollError = controller.deadlineExpired ? 'Snapshot request timed out' : 'Snapshot request failed';
-      setStatus('IEX REST FALLBACK ERROR: '+(controller.deadlineExpired ? 'Snapshot request timed out' : error.message),'failed');
+      setStatus((snapshotOnly ? 'IEX SNAPSHOT ERROR: ' : 'IEX REST FALLBACK ERROR: ')+(controller.deadlineExpired ? 'Snapshot request timed out' : error.message),'failed');
       renderHealth();
     } finally {
       if (state.pollRequest === controller) state.pollRequest = null;
@@ -266,9 +267,11 @@
   }
   function live() {
     const generation = resetMarketState('LIVE');
-    setStatus('CONNECTING TO IEX STREAM · REST FALLBACK ENABLED');
+    setStatus(snapshotOnly ? 'LOADING IEX SNAPSHOTS' : 'CONNECTING TO IEX STREAM · REST FALLBACK ENABLED');
+    if (snapshotOnly) state.health = {status:'snapshot polling'};
     state.lastHeartbeat = Date.now();
     startFallback(generation);
+    if (snapshotOnly) return;
     if (typeof EventSource === 'function') {
       try {
         const source = new EventSource('/api/stream');
@@ -363,22 +366,30 @@
       state.pollLastEvent = rows.at(-1)?.eventTime || null;
       state.pollIngestedAt = data.fetchedAt || null;
       addRows(rows);
-      setStatus(`${rows.length} real ${state.feed.toUpperCase()} historical trades · ${symbol} · ${date}${data.hasMore ? ' · newest 1,000 only' : ''}`,'ok');
+      if(rows.length) setStatus(`${rows.length} real ${state.feed.toUpperCase()} historical trades · ${symbol} · ${date} ET${data.hasMore ? ' · newest 1,000 only' : ''}`,'ok');
+      else setStatus(`No trades returned for ${symbol} on ${date} ET. Try another trading date or check the selected feed's coverage.`,'pending');
       renderHealth();
     } catch (error) {
-      if (current(generation,'HISTORY') && state.historyRequest===controller && (!controller.signal.aborted || controller.deadlineExpired)) setStatus('HISTORY ERROR: '+(controller.deadlineExpired ? 'Historical request timed out' : error.message),'failed');
+      if (current(generation,'HISTORY') && state.historyRequest===controller && (!controller.signal.aborted || controller.deadlineExpired)){
+        const message=controller.deadlineExpired?'Historical request timed out':error.message;
+        const hint=feed==='sip'&&/authentication|entitlement/i.test(message)?'. Check your SIP entitlement or choose IEX.':'';
+        setStatus('HISTORY ERROR: '+message+hint,'failed');
+      }
     } finally {
       if (state.historyRequest === controller) state.historyRequest = null;
     }
   }
   byId('modeDemo').addEventListener('click',() => resetMarketState('DEMO'));
+  if (snapshotOnly) byId('modeLive').textContent = 'LIVE IEX · SNAPSHOTS';
   byId('modeLive').addEventListener('click',live);
   byId('modeHistory').addEventListener('click',history);
   byId('loadHistory').addEventListener('click',loadHistory);
   window.addEventListener('pagehide',() => resetMarketState('DEMO'));
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate()-1);
-  byId('historyDate').value = yesterday.toISOString().slice(0,10);
-  byId('historyDate').max = new Date().toISOString().slice(0,10);
+  const easternDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+  const today=easternDate.format(new Date());
+  const prior=new Date(today+'T00:00:00Z');
+  do{prior.setUTCDate(prior.getUTCDate()-1);}while([0,6].includes(prior.getUTCDay()));
+  byId('historyDate').value=prior.toISOString().slice(0,10);
+  byId('historyDate').max=today;
   renderHealth();
 })();

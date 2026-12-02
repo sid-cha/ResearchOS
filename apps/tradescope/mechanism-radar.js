@@ -42,7 +42,7 @@ function render(){
   for(const s of group.observations.slice(0,12)){
    const box=el(card,'div',undefined,'source-line');
    el(box,'p',s.title);
-   el(box,'small',s.provider+' · ResearchOS first captured '+s.localFirstSeenAt+
+   el(box,'small',s.provider+' · TradeScope first captured '+s.localFirstSeenAt+
     (s.issueDateClaimedByArchive?' · NOAA issue date claimed '+s.issueDateClaimedByArchive:''));
    if(s.sourceUrl){const a=el(box,'a','Original source');a.href=s.sourceUrl;a.target='_blank';a.rel='noopener noreferrer';}
   }
@@ -94,7 +94,7 @@ $('mechanismExport').addEventListener('click',()=>{
  if(!report)return;
  const body=JSON.stringify(report,null,2)+'\n',blob=new Blob([body],{type:'application/json'}),
   url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download='ResearchOS_v045_mechanism_discovery.json';
+ a.href=url;a.download='TradeScope_v045_mechanism_discovery.json';
  document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
 });
 void(async()=>{

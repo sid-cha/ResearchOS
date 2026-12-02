@@ -262,8 +262,10 @@ Defense in depth:
 - `.gitignore` excludes `.env` and `.env.*` (except the harmless template).
 - `.vercelignore` excludes environment files from **Vercel CLI** uploads; that configuration does **not** protect arbitrary manually created ZIP archives.
 - The local HTTP server serves only an explicit list of public assets, so `.env` cannot be requested over HTTP.
-- `npm run build:static` generates **only** sixteen allowlisted HTML/CSS/JS files into `dist/`; it never packages `.env`, server source, or secrets. **Deploy the `dist/` content only for a static UI preview**, not the entire project directory.
-- This static demo cannot execute the local `/api` endpoints. To offer live data on Vercel, deploy a secured backend, store credentials in server-side environment variables, and review market-data licensing and access controls first.
+- `npm run build:static` generates allowlisted HTML, CSS and JavaScript files in `dist/` for Vercel Drop and other static hosts. The archive contains public browser assets only.
+- To use **Monitor → Live IEX** on Vercel, import the GitHub repository as a Vercel project with **Root Directory** set to `apps/tradescope` and deploy a Preview from the branch with `vercel.json`. The build uses the project's configuration and publishes the static assets alongside a Node.js `/api/live` function.
+- In **Settings → Deployment Protection**, enable **Vercel Authentication** for the Preview. In **Settings → Environment Variables**, add `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` as **Secret** variables scoped to **Preview**. Redeploy the Preview after saving them. The Preview function uses the server credentials and the browser refreshes the latest IEX snapshots every 15 seconds. Use credentials and access settings that comply with your data entitlement.
+- After signing in to the Preview, open `/api/live` on the same host. A working response identifies `ALPACA_IEX` and includes timestamped prices under `snapshots`. The Monitor shows the same prices in **Live IEX**. Trade timestamps can stay unchanged outside the trading session. Saved studies, server-driven research workspaces and the continuous local stream run on the separate TradeScope backend.
 
 On Windows PowerShell, create and edit the local credentials file:
 
@@ -438,3 +440,130 @@ acceptance notes: [v0.13 monitor chart documentation](docs/V013_MONITOR_DAILY_CA
 Draft PR #14 remains unmerged; real-provider and interactive-browser review
 are outstanding, despite passing CI. The source ZIP is a review build, not a
 packaged release.
+
+### Local intraday replay
+
+Convert a local raw OHLCV export into a checksummed research snapshot, then replay
+it with an optional UTC cutoff and one-way execution cost in basis points:
+
+```sh
+node scripts/intraday-replay.mjs snapshot bars.json snapshot.json
+node scripts/intraday-replay.mjs replay snapshot.json 2026-11-12T21:00:00Z 5
+```
+
+The input is a JSON object with `schemaVersion: 1`, `symbol`, `interval`
+(`1Min` or `5Min`), `source`, `feed`, `adjustment: "raw"`, `capturedAt`,
+`calendar: {source, sessions}`, and `bars`. Each session supplies UTC
+`open` and `close` timestamps. Each bar supplies a UTC start `time` and
+numeric `open`, `high`, `low`, `close`, and `volume`. Include the actual
+exchange session windows for the export, including any shortened sessions.
+The snapshot command creates a new file and prints its SHA-256.
+
+Replay compares one-bar price persistence with taking every eligible long
+opportunity. Both use the next bar's open and that bar's close, report results
+before and after the assumed costs, and reset at session boundaries and data
+gaps. The cutoff limits completed bar times. Historical data revisions and
+executable liquidity require separate validation.
+
+#### Exchange calendars, Parquet archives, and offline model evaluation
+
+From the repository root, install the isolated research dependencies and run:
+
+```sh
+python -m pip install -r apps/ml/requirements-market-research.txt
+python apps/ml/market_research.py prepare bars.json snapshot.json --exchange XNYS --start 2025-11-12 --end 2025-11-28
+python apps/ml/market_research.py pack snapshot.json archive.parquet
+python apps/ml/market_research.py unpack archive.parquet round-trip.json
+python apps/ml/market_research.py train archive.parquet
+```
+
+`prepare` generates UTC exchange windows from the selected calendar. It accepts
+`--actions actions.csv --actions-source SOURCE` for a timestamped split and
+dividend ledger with columns `kind,effectiveAt,knownAt`. Effective boundaries
+reset intraday history on raw prices. Parquet restores the original snapshot
+checksum, including its calendar, action records and price basis.
+
+`train` evaluates multinomial logistic models at T+1 through T+5 and reports
+Brier score and log loss on matched holdouts. Each fold uses an earlier fit
+partition and a separate temperature-calibration partition. Supply an earlier
+`--as-of UTC_TIMESTAMP` to limit the run.
+
+For additional inputs, pass `--quotes`, `--trades`, `--options` or `--futures` a
+normalized local JSON export. Each export contains `schemaVersion: 1`, `kind`
+(the plural argument name), `symbol` (underlying), `source`, `feed` and
+`records`. Every record requires UTC `eventAt` and `knownAt` timestamps.
+
+| Export | Record fields |
+|---|---|
+| Quotes | `bidPrice`, `askPrice`, optional `bidSize`, `askSize` |
+| Trades | Unique `id`, `price`, `size`; use the same source and feed as quotes for midpoint signing |
+| Options | `expiryAt` and any of `impliedVolatility`, `skew`, `delta`, `gamma`, `openInterest` |
+| Futures | `frontContract`, `nextContract`, their `frontExpiryAt` and `nextExpiryAt`, and comparable `spotPrice`, `frontPrice`, `nextPrice` in the same currency and units |
+
+Use consistently defined contract summaries and the actual field publication
+time as `knownAt`. Quotes older than 30 seconds and derivatives summaries older
+than one day are treated as unavailable. `--spread-aware` uses the larger of
+5 bps and the decision-time spread and requires a fresh quote for a sample.
+Reports keep the supplied feed labels and report observed feature coverage.
+
+With your configured Alpaca credentials, fetch a bounded raw IEX or SIP bar
+export. SIP requires an entitled account. TradeScope Monitor keeps using IEX.
+
+```sh
+node --env-file-if-exists=apps/tradescope/.env apps/tradescope/scripts/export-research-input.mjs bars SPY 5Min 5 sip bars.json
+```
+
+Pass `--regular-only` with the dates covered by the export when preparing a
+regular-session archive. The option drops bars outside the chosen exchange windows.
+
+To use locally captured quote and trade observations, convert the same verified
+TradeScope capture into separate input files:
+
+```sh
+node apps/tradescope/scripts/export-research-input.mjs capture PATH_TO_CAPTURES CAPTURE_ID SPY quotes quotes.json
+node apps/tradescope/scripts/export-research-input.mjs capture PATH_TO_CAPTURES CAPTURE_ID SPY trades trades.json
+python apps/ml/market_research.py train archive.parquet --quotes quotes.json --trades trades.json --spread-aware
+```
+
+To enrich a US-equity snapshot with Alpaca split and cash-dividend records:
+
+```sh
+node --env-file-if-exists=apps/tradescope/.env apps/tradescope/scripts/export-research-input.mjs actions SPY 2025-11-01 2025-12-31 actions.json
+python apps/ml/market_research.py prepare bars.json snapshot.json --exchange XNYS --start 2025-11-12 --end 2025-11-28 --alpaca-actions actions.json
+```
+
+The first command queries Alpaca's corporate-action date window. Allow for
+records processed outside the bar range. Archive preparation uses the ex-date
+and the selected exchange's regular session open to place each raw-price reset.
+It preserves Alpaca's process date, record ID, and the time the export was
+observed. Original publication time is unknown for these records, so they
+are used as retrospective reset markers. Use the timestamped CSV path when
+you have independent availability evidence.
+
+### Portfolio risk in Market Hub
+
+Open **Markets → Market Data → Watchlists → Portfolio risk**. Enter 1–10 U.S.
+symbols with positive percentage weights that total 100%, or copy the selected
+watchlist at equal weights. Choose a prior U.S. Eastern cutoff, a horizon and
+confidence. **Download scenario report** saves the inputs, results, coverage,
+and input hash to JSON.
+
+The card uses server-configured Alpaca credentials for split-adjusted IEX
+daily prices. It requires the Python dependencies in
+`apps/ml/requirements-market-research.txt`. For a Windows checkout launched
+from the repository root in PowerShell:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r .\apps\ml\requirements-market-research.txt
+$env:PORTFOLIO_RISK_PYTHON = (Resolve-Path .\.venv\Scripts\python.exe).Path
+cd .\apps\tradescope
+npm start
+```
+
+Restart the local server after setting its Python path or market-data keys.
+The adapter uses the latest contiguous set of common XNYS sessions on or
+before the cutoff. It reports missing closes and withholds estimates when
+the historical sample is too thin. Results use USD price returns excluding
+dividends and assume fixed weights rebalanced without costs. The UI describes
+the history and assumptions used in each run.

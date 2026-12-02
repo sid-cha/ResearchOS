@@ -201,7 +201,7 @@ async function exportDataset(format){
   const body=await response.text();
   const blob=new Blob([body],{type:format==='csv'?'text/csv;charset=utf-8':'application/json;charset=utf-8'});
   const href=URL.createObjectURL(blob),link=document.createElement('a');
-  link.href=href;link.download='ResearchOS_v036_prospective_'+(cutoff||'latest').replace(/[^a-zA-Z0-9_-]/g,'_')+'.'+format;
+  link.href=href;link.download='TradeScope_v036_prospective_'+(cutoff||'latest').replace(/[^a-zA-Z0-9_-]/g,'_')+'.'+format;
   document.body.append(link);link.click();link.remove();URL.revokeObjectURL(href);
   if(format==='json'){
    const result=JSON.parse(body);

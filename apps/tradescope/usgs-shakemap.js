@@ -83,7 +83,7 @@ $('mmiExport').addEventListener('click',()=>{
  const data=JSON.stringify(report,null,2)+'\n';
  const blob=new Blob([data],{type:'application/json;charset=utf-8'});
  const link=document.createElement('a'),url=URL.createObjectURL(blob);
- link.href=url;link.download='ResearchOS_v043_USGS_ShakeMap_MMI.json';
+ link.href=url;link.download='TradeScope_v043_USGS_ShakeMap_MMI.json';
  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 });
 void(async()=>{

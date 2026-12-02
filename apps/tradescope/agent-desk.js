@@ -12,6 +12,7 @@ async function api(route,{method='GET',body=null}={}){
  return json;
 }
 let active=false,ready=false;
+let entryContext;
 async function loadConfig(){
  const x=await api('catalog');
  ready=x.enabled===true;
@@ -23,10 +24,12 @@ async function loadConfig(){
  return x;
 }
 async function loadEvents(){
- const response=await fetch('/api/global-events/events?limit=200',{cache:'no-store'});
+ const asOf=el('deskAsOf').value.trim(),query=new URLSearchParams({limit:'200'});
+ if(asOf)query.set('asOf',asOf);
+ const response=await fetch('/api/global-events/events?'+query,{cache:'no-store'});
  const x=await response.json().catch(()=>({}));
  if(!response.ok)throw Error(x.error||'Could not load locally captured events');
- const select=el('deskEvent'),before=select.value;
+ const select=el('deskEvent'),before=select.value||entryContext?.eventId;
  select.replaceChildren();
  append(select,'option','Choose a source event').value='';
  for(const e of x.events||[]){
@@ -36,6 +39,7 @@ async function loadEvents(){
  if(before&&Array.from(select.options).some(o=>o.value===before))select.value=before;
  el('deskRun').disabled=!ready||!select.value||active;
  if(x.isPartial)text('deskStatus','Archive contains more than 200 events. Narrow or archive older events before running agents.');
+ else if(before&&!select.value)text('deskStatus','The linked event is unavailable at this cutoff. Review its captured timeline or choose another event.');
  else if(!x.events.length)text('deskStatus','No locally captured events. Collect a permitted source event in Global Event Intelligence first.');
  else text('deskStatus',x.events.length+' captured source events available; choose one to investigate.');
 }
@@ -112,6 +116,10 @@ async function run(){
 el('deskEvent').addEventListener('change',()=>{el('deskRun').disabled=!ready||!el('deskEvent').value||active;});
 el('deskRun').addEventListener('click',()=>void run());
 el('deskReloadEvents').addEventListener('click',()=>void loadEvents().catch(e=>text('deskStatus',e.message)));
-void (async()=>{try{await loadConfig();await Promise.all([loadEvents(),loadRuns()]);}
+void (async()=>{try{
+ await loadConfig();
+ entryContext=window.TradeScopeNavigationModel.readContext(window.location.search);
+ el('deskAsOf').value=entryContext.asOf;
+ await Promise.all([loadEvents(),loadRuns()]);}
  catch(e){text('deskStatus','Agent Desk initialization unavailable: '+e.message);}})();
 })();

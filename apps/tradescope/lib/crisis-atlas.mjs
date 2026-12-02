@@ -3,7 +3,13 @@
  * point-in-time indicator observations. Vintage validation is a hard prerequisite
  * for backtests, probability estimates and alerts.
  */
+import {createIanDossier, IAN_ARCHIVE_URL, IAN_CASE_ID} from './hurricane-ian.mjs';
+
+import {POTASH_CASE_ID, potashDossier} from './potash-case.mjs';
+
 const SOURCES=Object.freeze({
+ ofac:{name:'U.S. Treasury designation record',url:'https://home.treasury.gov/news/press-releases/jy0512'},
+ ian:{name:'NHC Hurricane Ian Advisory Archive',url:IAN_ARCHIVE_URL},
  nber:{name:'NBER Business Cycle Dating',url:'https://www.nber.org/research/business-cycle-dating'},
  fred:{name:'FRED 10y–3m Treasury Spread',url:'https://fred.stlouisfed.org/series/T10Y3M'},
  credit:{name:'FRED High Yield Credit Spread',url:'https://fred.stlouisfed.org/series/BAMLH0A0HYM2'},
@@ -41,6 +47,19 @@ const cases=[
   ],
   pathways:['pandemic-supply','credit-funding'],affectedSectors:['Travel','Healthcare','Retail','Technology','Insurance','Shipping'],
   caveats:['WHO pandemic declaration on March 11, 2020 is AFTER this reference selloff date and must never be backfilled into a January signal','No real-time warnings or prediction metrics reconstructed here']},
+ {id:IAN_CASE_ID,kind:'documented_event',title:'Hurricane Ian · Florida insurance losses (2022)',
+  anchorDate:'2022-09-23',anchorMeaning:'First NHC advisory for the system later named Ian',
+  historicalOutcome:'Original NHC advisories link to dated insurer filings reporting losses attributed to Ian.',
+  candidateSignals:[{name:'NHC public advisories and updates',sourceIds:['ian'],
+   lead:'Advisories and the Florida landfall bulletin carry UTC issuance times.',
+   interpretation:'Storm progression supplies the hazard timeline. The filings describe financial exposure on later dates.'}],
+  pathways:['storm-insurance'],affectedSectors:['Property & Casualty Insurance','Reinsurance'],
+  caveats:['Issuer loss estimates use different accounting and reinsurance bases.','Market prices reflect overlapping announcements.']},
+ {id:POTASH_CASE_ID,kind:'documented_event',title:'Belarus potash supply disruption (2021–22)',region:'Belarus / global',
+  anchorDate:'2021-12-02',anchorMeaning:'Treasury designates the Belarusian Potash Company',
+  historicalOutcome:'The World Bank benchmark and issuer filing document subsequent prices.',
+  candidateSignals:[{name:'Published potash exporter designation',sourceIds:['ofac'],lead:'Official announcement date',interpretation:'A policy shock with a wind-down period.'}],
+  pathways:['potash-trade'],affectedSectors:['Fertilizer','Agriculture'],caveats:['Other supply shocks overlap this period.']},
  {id:'enso-fertilizer',kind:'scenario',title:'ENSO → South American crops → fertilizer and potash exposure',
   anchorDate:null,anchorMeaning:'Forward research hypothesis, not a historical one-off crash date',
   historicalOutcome:'No return forecast: rainfall distributions, acreage, yield and fertilizer demand vary by crop, country, season and ENSO phase',
@@ -74,6 +93,15 @@ const cases=[
   caveats:['No measured regional exposure or asset-specific earnings effects attached','Climate scenarios are not financial forecasts']}
 ];
 const pathways=[
+ {id:'potash-trade',name:'Potash supply and fertilizer prices',driver:'Trade restrictions',
+  nodes:['Export restrictions','Global availability','Benchmark prices','Issuer realized sales prices'],
+  indicators:['Official restrictions','Benchmarks','SEC issuer disclosures'],sectors:['Fertilizer','Agriculture'],sources:['ofac'],
+  test:'Compare dated observations and read issuer-specific filings before measuring returns.'},
+ {id:'storm-insurance',name:'Storm hazard and insurance losses',driver:'Tropical cyclone exposure',
+  nodes:['NHC advisory and landfall record','Reported exposure in Florida','Issuer claim estimates','Anticipated reinsurance recoveries'],
+  indicators:['Recorded advisory issuance','Dated issuer disclosure','Gross loss estimates and recoveries'],
+  sectors:['Property & Casualty Insurance','Reinsurance'],sources:['ian'],
+  test:'Compare source clocks and accounting bases before comparing issuers. Measure event returns separately from disclosed losses.'},
  {id:'credit-funding',name:'Credit stress propagation',driver:'Funding risk / leverage',nodes:['Lending standards and defaults','Counterparty funding spreads','Credit availability','Corporate refinancing costs','Earnings and equity sensitivity'],
   indicators:['High-yield spread','Funding stress','Yield curve','Loan-loss disclosures'],sectors:['Banks','Insurance','Homebuilders'],sources:['credit','fred','alf'],
   test:'Evaluate conditional drawdown distributions only from contemporaneously available, lagged data; compare against a no-signal baseline.'},
@@ -96,22 +124,25 @@ const pathways=[
 const copy=x=>structuredClone(x);
 export function createCrisisAtlas(){
  return Object.freeze({
-  list(){return {schemaVersion:1,methodVersion:'curated-mechanism-catalog-v1',cases:copy(cases.map(c=>({id:c.id,kind:c.kind,title:c.title,anchorDate:c.anchorDate,affectedSectors:c.affectedSectors}))),pathways:copy(pathways.map(p=>({id:p.id,name:p.name,driver:p.driver,sectors:p.sectors}))),
+  list(){return {schemaVersion:1,methodVersion:'curated-mechanism-catalog-v1',cases:copy(cases.map(c=>({id:c.id,kind:c.kind,title:c.title,anchorDate:c.anchorDate,affectedSectors:c.affectedSectors,region:c.region??(c.id===IAN_CASE_ID?'United States / Florida':'Global')}))),pathways:copy(pathways.map(p=>({id:p.id,name:p.name,driver:p.driver,sectors:p.sectors}))),
    sourceCount:Object.keys(SOURCES).length,coverage:{historicalVintagesReconstructed:false,calibratedPredictions:false,statisticalBacktest:false,liveWarningFeed:false},
-   limitations:['Case studies and transmission pathways are curated research hypotheses, not a point-in-time reconstructed database.','No probability, security recommendation, validated early-warning lead time or causal relationship is inferred.']};},
+   limitations:['Scenario studies use curated research hypotheses. Documented events have separate dated evidence dossiers.','No probability, security recommendation, validated early-warning lead time or causal relationship is inferred.']};},
   detail(id){const item=cases.find(c=>c.id===id);
    if(!item)return null;
    const linked=pathways.filter(p=>item.pathways.includes(p.id));
    const refs=[...new Set([...item.candidateSignals.flatMap(x=>x.sourceIds),...linked.flatMap(p=>p.sources)])];
-   return {schemaVersion:1,methodVersion:'curated-mechanism-catalog-v1',case:copy(item),pathways:copy(linked),sources:refs.map(id=>({id,...SOURCES[id]})),
-    evidenceStatus:'SOURCE_REFERENCES_ONLY_NOT_RECONSTRUCTED_POINT_IN_TIME',
+   const record={schemaVersion:1,methodVersion:'curated-mechanism-catalog-v1',case:copy(item),
+    pathways:copy(linked),sources:refs.map(id=>({id,...SOURCES[id]}))};
+   if(item.kind==='documented_event')return {...record,evidenceStatus:'DATED_ARCHIVE_AND_ISSUER_DISCLOSURES',
+    limitations:['The dossier uses dated advisories and issuer-reported estimates. Market studies measure observed returns around the selected anchor.']};
+   return {...record,evidenceStatus:'SOURCE_REFERENCES_ONLY_NOT_RECONSTRUCTED_POINT_IN_TIME',
     validationRequired:['Recover dated original source publications and revisions','Join region/crop/commodity to issuer exposure and financial period','Use lagged features and leakage-safe walk-forward/backtest','Report precision, false positives, conditional returns and baseline comparisons'],
     limitations:['All early-warning candidates are retrospective research leads, not verified ex-ante alerts.','No measured feature values, estimates, current risk level or forecast are provided.']};
   },
   pathway(id){const item=pathways.find(p=>p.id===id);return item?copy({...item,sources:item.sources.map(id=>({id,...SOURCES[id]}))}):null;}
  });
 }
-export function createCrisisAtlasApi({atlas=createCrisisAtlas()}={}){
+export function createCrisisAtlasApi({atlas=createCrisisAtlas(),ianDossier=createIanDossier(),fertilizerDossier=potashDossier}={}){
  return async(req,res,url)=>{
   if(!url.pathname.startsWith('/api/crisis/'))return false;
   const reply=(status,result)=>{if(!res.writableEnded){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(result));}};
@@ -119,6 +150,17 @@ export function createCrisisAtlasApi({atlas=createCrisisAtlas()}={}){
   const endpoint=url.pathname.slice('/api/crisis/'.length);
   if(endpoint==='catalog'){reply(200,atlas.list());return true;}
   if(endpoint==='case'){const id=url.searchParams.get('id');const item=atlas.detail(id);reply(item?200:404,item||{error:'Unknown case study'});return true;}
+  if(endpoint==='evidence'){
+   if(url.searchParams.getAll('id').length!==1||
+      [...url.searchParams.keys()].some(key=>!['id','asOf'].includes(key)||url.searchParams.getAll(key).length!==1)){
+    reply(400,{error:'Choose a case and an optional historical cutoff'});return true;
+   }
+   const dossier=({[IAN_CASE_ID]:ianDossier,[POTASH_CASE_ID]:fertilizerDossier})[url.searchParams.get('id')];
+   if(![IAN_CASE_ID,POTASH_CASE_ID].includes(url.searchParams.get('id'))){reply(404,{error:'No dated evidence dossier for this case'});return true;}
+   try{reply(200,await dossier(url.searchParams.get('asOf')));}
+   catch(error){const invalid=error?.status===400;reply(invalid?400:502,{error:invalid?error.message:'Case evidence unavailable'});}
+   return true;
+  }
   if(endpoint==='pathway'){const id=url.searchParams.get('id');const item=atlas.pathway(id);reply(item?200:404,item||{error:'Unknown transmission pathway'});return true;}
   reply(404,{error:'Unknown crisis research endpoint'});return true;
  };

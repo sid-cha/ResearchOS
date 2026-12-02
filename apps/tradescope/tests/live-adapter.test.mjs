@@ -13,7 +13,7 @@ const snapshot = (price=255,time='2026-11-12T19:59:59Z') => ({source:'ALPACA_IEX
 const health = overrides => ({provider:'alpaca',feed:'iex',coverage:'single-venue',status:'streaming',observationsReceived:0,duplicatesDiscarded:0,reconnectionAttempts:0,...overrides});
 const observation = overrides => ({schemaVersion:1,provider:'alpaca',feed:'iex',coverage:'single-venue',mode:'LIVE',symbol:'AAPL',instrumentId:'US_EQUITY:AAPL',eventType:'trade',sourceEventId:'73',exchange:'V',exchangeEventTime:'2026-11-12T20:00:00.123456789Z',receivedAt:'2026-11-12T20:00:00.125Z',ingestedAt:'2026-11-12T20:00:00.126Z',trade:{price:256,size:50,conditions:['@']},quote:null,bar:null,quality:{validation:'valid'},...overrides});
 
-function harness({fetchImpl=async()=>response(snapshot()),withApp=false}={}) {
+function harness({fetchImpl=async()=>response(snapshot()),withApp=false,snapshotOnly=false}={}) {
   let clock=baseTime, timerId=0;
   const timers=new Map(), elements=new Map(), selectors=new Map(), calls=[], requests=[], streams=[];
   class Element {
@@ -29,6 +29,7 @@ function harness({fetchImpl=async()=>response(snapshot()),withApp=false}={}) {
   const getElement = id => {if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
   const navigation=['monitor','blotter','signals','replay','intel','cases'].map(name=>{const button=getElement('nav'+name[0].toUpperCase()+name.slice(1));button.dataset.nav=name;return button;});
   const document={getElementById:getElement,createElement:()=>new Element(),querySelectorAll:selector=>selector==='.nav-link'?navigation:[],querySelector:selector=>{if(!selectors.has(selector))selectors.set(selector,new Element());return selectors.get(selector);}};
+  if(snapshotOnly)document.querySelector('meta[name="tradescope-iex-transport"]').content='snapshot';
   getElement('historySymbol').value='AAPL';getElement('historyFeed').value='sip';
   class EventSource {
     constructor(url){this.url=url;this.handlers=new Map();this.closed=false;streams.push(this);}
@@ -137,6 +138,20 @@ test('LIVE uses SSE when subscribed, labels REST fallback, and retains normalize
   const fetched=h.requests.length;await h.advance(15000);assert.equal(h.requests.length,fetched);
   await h.click('modeDemo');assert.equal(h.streams[0].closed,true);assert.equal(h.latest().mode,'DEMO');
   const calls=h.calls.length;h.streams[0].emit('observation',observation({sourceEventId:'late'}));await h.advance(500);assert.equal(h.calls.length,calls);
+});
+
+test('Vercel Monitor shows IEX snapshots without opening a stream',async()=>{
+  const h=harness({snapshotOnly:true});
+  await h.click('modeLive');await h.advance(250);
+  assert.equal(h.streams.length,0);
+  assert.equal(h.requests[0].url,'/api/live');
+  assert.equal(h.latest().prices.AAPL.price,255);
+  assert.match(h.element('connectionStatus').textContent,/^IEX SNAPSHOTS/);
+  await h.advance(60000);
+  assert.equal(h.requests.length,5);
+  assert.match(h.element('connectionStatus').textContent,/^IEX SNAPSHOTS/);
+  await h.click('modeDemo');await h.advance(15000);
+  assert.equal(h.requests.length,5);
 });
 
 test('late LIVE and HISTORY responses cannot populate another mode or a later LIVE generation',async()=>{

@@ -133,7 +133,7 @@ $('monitorExport').addEventListener('click',()=>{
  const data=JSON.stringify(report,null,2)+'\n';
  const blob=new Blob([data],{type:'application/json;charset=utf-8'}),
   url=URL.createObjectURL(blob),link=document.createElement('a');
- link.href=url;link.download='ResearchOS_v047_source_monitor_audit.json';
+ link.href=url;link.download='TradeScope_v047_source_monitor_audit.json';
  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 });
 void(async()=>{

@@ -236,7 +236,7 @@ export function createClimateNumeric({filename,fetchImpl=globalThis.fetch,
   sourceFamily:'NOAA_CPC_FIXED_MONTHLY_FILES',
   automaticCollection:false,officialENSOClassification:false,
   historicPublicationTimeVerified:false,
-  warning:'Source data can be revised after a measured month. Only a local capture clock establishes when ResearchOS learned this value.'});
+  warning:'Source data can be revised after a measured month. Only a local capture clock establishes when TradeScope learned this value.'});
  async function capture({metricId}={}){
   local();if(!rightsAcknowledged)throw error('Source terms and retention acknowledgement required',403);
   const metric=datasets.get(metricId);if(!metric)throw error('Use a registered NOAA index');

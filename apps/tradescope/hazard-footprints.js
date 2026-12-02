@@ -109,11 +109,11 @@ el('downloadFootprints').addEventListener('click',()=>{
    actualDamageVerified:false,sourceCompletenessVerified:false}
  })));
  const body=JSON.stringify({type:'FeatureCollection',
-  researchAsOf:report.asOf,provenance:'ResearchOS v0.42 bounded snapshots; not certified hazard damage',
+  researchAsOf:report.asOf,provenance:'TradeScope v0.42 bounded snapshots; not certified hazard damage',
   features},null,2)+'\n';
  const file=new Blob([body],{type:'application/geo+json'});
  const url=URL.createObjectURL(file),a=document.createElement('a');
- a.href=url;a.download='ResearchOS_v042_hazard_footprints.geojson';
+ a.href=url;a.download='TradeScope_v042_hazard_footprints.geojson';
  document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
 });
 void(async()=>{

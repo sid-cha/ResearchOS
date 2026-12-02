@@ -13,6 +13,11 @@
   const validTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
   const time = value => validTime(value) ? value : 'Not supplied';
   const tabs = ['company','signals','screener','filings','discovery','analogues','crisis','atlas','monitoring'];
+  const tabTitles={
+    company:'Company metrics',signals:'Research alerts',screener:'Advanced screener',filings:'SEC filings',
+    discovery:'Issuer discovery',analogues:'Historical event comparisons',crisis:'Case library',
+    atlas:'Market atlas',monitoring:'Watchlist monitoring'
+  };
   const state = {
     tab:'company',symbol:'AAPL',generation:0,screenGeneration:0,eventGeneration:0,
     catalog:null,catalogPromise:null,company:null,evaluations:[],alerts:null,screens:[],presets:[],
@@ -123,7 +128,6 @@
     state.catalogPromise = read('/api/research/catalog',{key:'catalog',timeoutMs:20000}).then(data => {
       if (!Array.isArray(data.definitions) || !Array.isArray(data.instruments)) throw Error('The research catalog response is incomplete.');
       state.catalog=data;state.presets=array(data.presets);
-      if (!data.instruments.some(item => item.symbol===state.symbol) && data.instruments[0]) state.symbol=data.instruments[0].symbol;
       if (!state.selectedSymbols.size) data.instruments.forEach(item => state.selectedSymbols.add(item.symbol));
       if (!state.conditions.length && data.definitions.length) state.conditions=[{metricId:data.definitions.find(d=>d.id==='technical.rsi14')?.id||data.definitions[0].id,operator:'lt',value:30}];
       renderCatalog();return data;
@@ -132,7 +136,9 @@
   }
   function renderCatalog() {
     const instruments=array(state.catalog?.instruments);
-    $('researchSymbol').innerHTML=instruments.map(item=>'<option value="'+esc(item.symbol)+'">'+esc(item.symbol)+' · '+esc(item.name||item.symbol)+'</option>').join('');
+    const options=instruments.some(item=>item.symbol===state.symbol)?instruments:
+      [...instruments,{symbol:state.symbol,name:'Outside the research pilot'}];
+    $('researchSymbol').innerHTML=options.map(item=>'<option value="'+esc(item.symbol)+'">'+esc(item.symbol)+' · '+esc(item.name||item.symbol)+'</option>').join('');
     $('researchSymbol').value=state.symbol;
     $('researchCoverage').textContent=instruments.length+' supported instruments · provider coverage and metric availability are explicit';
     const groups=[...new Set(definitions().map(item=>item.group||'Other'))];
@@ -380,6 +386,11 @@
       state.screens=state.screens.filter(item=>item.id!==selected.id);state.selectedScreen=null;renderScreenChoices();status('Saved screen deleted.','success');
     });
   }
+  function companyResultLink(symbol) {
+    if(!window.TradeScopeNavigationModel||!/^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol||''))return '';
+    const href=window.TradeScopeNavigationModel.destination('dashboard',{symbol});
+    return '<a href="'+esc(href)+'">Open '+esc(symbol)+'</a>';
+  }
   function renderScreenResults() {
     if(!state.screenResults){$('researchScreenResultCount').textContent='NOT RUN';$('researchScreenResults').innerHTML='<div class="research-empty">Run the current criteria to inspect explained matches. Changing a condition clears the previous result.</div>';return;}
     const results=array(state.screenResults.results),matches=results.filter(item=>item.match===true||item.matched===true);
@@ -388,7 +399,7 @@
     $('researchScreenCoverage').textContent=typeof coverage==='string'?coverage:message(coverage)||results.length+' supported symbols evaluated; missing source inputs remain unknown.';
     $('researchScreenResults').innerHTML=(results.length?results.map((result,index)=>{
       const matched=result.match??result.matched,kind=matched===true?'matched':matched===false?'not_matched':'unknown';
-      return '<article class="research-screen-result"><div class="research-screen-result-heading"><h4>'+esc(result.symbol||'')+' '+stateBadge(result.status||kind)+'</h4>'+(matched===true?'<button type="button" data-research-investigate-screen="'+index+'">OPEN INVESTIGATION ↗</button>':'')+'</div><p>'+esc(message(result.reason)||result.message||(matched===true?'All required matching conditions passed.':matched===false?'The requested conditions did not match.':'The required inputs do not establish a match.'))+'</p><details><summary>Inspect condition evidence</summary>'+evidenceHtml(result.evidence||result.conditions||result.evaluation?.evidence)+'</details></article>';
+      return '<article class="research-screen-result"><div class="research-screen-result-heading"><h4>'+esc(result.symbol||'')+' '+stateBadge(result.status||kind)+'</h4>'+companyResultLink(result.symbol)+(matched===true?'<button type="button" data-research-investigate-screen="'+index+'">OPEN INVESTIGATION ↗</button>':'')+'</div><p>'+esc(message(result.reason)||result.message||(matched===true?'All required matching conditions passed.':matched===false?'The requested conditions did not match.':'The required inputs do not establish a match.'))+'</p><details><summary>Inspect condition evidence</summary>'+evidenceHtml(result.evidence||result.conditions||result.evaluation?.evidence)+'</details></article>';
     }).join(''):'<div class="research-empty">No screen results were returned.</div>')+
       (array(state.screenResults.errors).length?'<div class="research-source-errors"><ul>'+state.screenResults.errors.map(error=>'<li>'+esc((error.symbol?error.symbol+': ':'')+message(error))+'</li>').join('')+'</ul></div>':'');
   }
@@ -535,6 +546,10 @@
   }
   function showTab(tab) {
     if(!tabs.includes(tab))tab='company';state.tab=tab;
+    $('researchTitle').textContent=tabTitles[tab];
+    $('researchToolbar').hidden=['crisis','screener','atlas','monitoring'].includes(tab);
+    $('researchLoad').hidden=tab!=='company';
+    $('researchAsOf').hidden=tab!=='company';
     document.querySelectorAll('[data-research-tab]').forEach(button=>{const selected=button.dataset.researchTab===tab;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;});
     document.querySelectorAll('[data-research-panel]').forEach(panel=>{panel.hidden=panel.dataset.researchPanel!==tab;});
     if(tab==='signals'){renderEvaluations();void loadAlerts();}
@@ -553,7 +568,14 @@
   function delegated(container,handler){on(container,'click',event=>{const target=event.target.closest?.('button');if(target)handler(target.dataset,event);});}
   on('researchLoad','click',loadCompany);
   on('researchCatalogRetry','click',()=>action('catalog','global','Refreshing the metric and instrument catalog…',async()=>{await ensureCatalog(true);status('Research catalog loaded. Sources remain requested explicitly.','success');}));
-  on('researchSymbol','change',event=>changeSymbol(event.target.value));
+  on('researchSymbol','change',event=>{
+    changeSymbol(event.target.value);
+    if(!window.location||!window.history)return;
+    const url=new URL(window.location.href);
+    url.searchParams.set('symbol',state.symbol);
+    window.history.replaceState(null,'',url.pathname+url.search+url.hash);
+    document.dispatchEvent(new CustomEvent('tradescope:navigation-context'));
+  });
   for(const id of ['researchMetricSearch','researchMetricGroup','researchMetricAvailability'])on(id,id==='researchMetricSearch'?'input':'change',renderCompany);
   delegated('researchGroups',data=>{if(data.researchGroup!==undefined){$('researchMetricGroup').value=data.researchGroup;renderCompany();}});
   on('researchEvaluate','click',evaluate);on('researchRefreshAlerts','click',loadAlerts);
@@ -600,5 +622,29 @@
   document.addEventListener('tradescope:research-alerts-changed',()=>{void loadAlerts();});
   document.addEventListener('visibilitychange',watchAlerts);
   window.addEventListener('pagehide',()=>{clearTimeout(alertsTimer);for(const job of state.requests.values())job.controller.abort();state.requests.clear();});
-  window.TradeScopeResearch=Object.freeze({openTab:showTab,getSelection:()=>({symbol:state.symbol,tab:state.tab,company:state.company?structuredClone(state.company):null})});
+  function setLinkContext({symbol,eventId,asOf},tab) {
+    if(symbol&&['company','filings','signals','discovery','analogues'].includes(tab)){
+      changeSymbol(symbol);
+      if(state.catalog)renderCatalog();
+      else if(!Array.from($('researchSymbol').options).some(option=>option.value===symbol)){
+        const option=document.createElement('option');option.value=option.textContent=symbol;
+        $('researchSymbol').append(option);
+      }
+      $('researchSymbol').value=symbol;
+    }
+    if(tab!=='analogues'||!eventId?.startsWith('USGS:'))return;
+    const selectedId=eventId.slice(5);
+    if(state.theme==='earthquake'&&state.eventId===selectedId)return;
+    state.eventGeneration++;abortScope('event');
+    state.theme='earthquake';state.eventId=selectedId;
+    state.earthquakes=[];state.analogues=null;state.outcomes=null;state.outcomeEvent=null;
+    $('researchTheme').value='earthquake';
+    $('researchGeoTopic').disabled=true;$('researchHazardType').disabled=true;
+    $('researchEarthquake').innerHTML='<option value="'+esc(selectedId)+'">'+esc(eventId)+'</option>';
+    $('researchEarthquake').value=selectedId;
+    $('researchEventFacts').textContent='USGS comparison uses the current retrospective archive.'+
+      (asOf?' Return to Active Events to review evidence as of '+asOf+'.':'');
+    renderAnalogues();renderOutcomes();
+  }
+  window.TradeScopeResearch=Object.freeze({openTab:showTab,setLinkContext,getSelection:()=>({symbol:state.symbol,tab:state.tab,company:state.company?structuredClone(state.company):null})});
 })();

@@ -110,7 +110,7 @@ $('numericExport').addEventListener('click',()=>{
  const data=JSON.stringify(report,null,2)+'\n';
  const blob=new Blob([data],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob);
  const link=document.createElement('a');link.href=url;
- link.download='ResearchOS_v046_noaa_climate_numeric.json';
+ link.download='TradeScope_v046_noaa_climate_numeric.json';
  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 });
 void(async()=>{

@@ -1,7 +1,4 @@
-/* ResearchOS unified three-tier navigation: one information architecture across the local terminal and research portals.
- * Level 1 chooses a product area, Level 2 chooses a module, Level 3 opens an existing tool.
- * No additional data source, model call, or user secret is required.
- */
+/* Shared workspace navigation and bookmarkable tool routes. */
 (()=>{
 'use strict';
 const TREE=[
@@ -11,15 +8,23 @@ const TREE=[
    {id:'blotter',label:'Trade Blotter',href:'/#blotter'},
    {id:'feed-health',label:'Feed Integrity',href:'/#feed-health'},
    {id:'recordings',label:'Capture & Replay',href:'/market-capture.html'},
-   {id:'replay',label:'Replay Lab',href:'/#replay'}]},
+   {id:'replay',label:'Replay Lab',href:'/#replay'},
+   {id:'quant-strategy',label:'Strategy Replay',href:'/quant-lab.html#strategy'}]},
   {id:'market-data',label:'Market Data',tools:[
-   {id:'overview',label:'Market Overview',href:'/market-hub.html#overview'},
+   {id:'overview',label:'Market Dashboard',href:'/market-hub.html#overview'},
    {id:'dashboard',label:'Stock Dashboard',href:'/market-hub.html#dashboard'},
    {id:'compare',label:'Compare',href:'/market-hub.html#compare'},
    {id:'financials',label:'Financials',href:'/market-hub.html#financials'},
    {id:'watchlists',label:'Watchlists',href:'/market-hub.html#watchlists'},
    {id:'etfs',label:'ETF Themes',href:'/market-hub.html#themes'},
-   {id:'macro',label:'Macro',href:'/market-hub.html#macro'}]},
+   {id:'macro',label:'Macro',href:'/market-hub.html#macro'},
+   {id:'quant-stress',label:'Watchlist Stress Test',href:'/quant-lab.html#stress'},
+   {id:'quant-factors',label:'Factor Exposure',href:'/quant-lab.html#factors'},
+   {id:'quant-allocation',label:'Allocation Comparison',href:'/quant-lab.html#allocation'},
+   {id:'quant-rates',label:'Rates and Duration',href:'/quant-lab.html#rates'},
+   {id:'quant-options',label:'Options Calculator',href:'/quant-lab.html#options'},
+   {id:'quant-volatility',label:'Volatility Study',href:'/quant-lab.html#volatility'},
+   {id:'quant-pairs',label:'Pairs Research',href:'/quant-lab.html#pairs'}]},
   {id:'signals',label:'Signals & Screens',tools:[
    {id:'signals',label:'Signal Research',href:'/#research/signals'},
    {id:'screener',label:'Screener',href:'/#research/screener'},
@@ -71,6 +76,7 @@ const TREE=[
   {id:'historical',label:'Historical Research',tools:[
    {id:'analogues',label:'Event Analogues',href:'/#research/analogues'},
    {id:'crisis',label:'Crisis & Climate',href:'/#research/crisis'},
+   {id:'quant-event-study',label:'Event Study',href:'/quant-lab.html#event-study'},
    {id:'vintage',label:'FRED / ALFRED',href:'/fred-research.html'}]}]},
  {id:'agents',label:'Research Agents',sections:[
   {id:'agent-workbench',label:'Agent Workbench',tools:[
@@ -102,64 +108,191 @@ function resolve(pathname='/',hash=''){
    ||tools.find(x=>rootPath(x.href.split('#')[0])===rootPath(pathname))
    ||tools[0];
 }
-const model={tree:TREE,tools,resolve};
+const byId=new Map(tools.map(tool=>[tool.id,tool]));
+const workspaces=[
+ {id:'markets',label:'Markets',default:'overview',tabs:[
+  {id:'overview',label:'Overview',related:['etfs']},
+  {id:'market-screener',label:'Screener',related:['screener']},
+  {id:'watchlists',label:'Watchlists',related:['signals','monitoring','quant-stress','quant-factors','quant-allocation']},
+  {id:'macro',label:'Macro',related:['vintage','quant-rates']},
+  {id:'monitor',label:'Intraday',related:['blotter','replay','recordings','quant-strategy']}
+ ]},
+ {id:'companies',label:'Companies',default:'dashboard',tabs:[
+  {id:'dashboard',label:'Price',related:['compare','quant-options','quant-volatility','quant-pairs']},
+  {id:'financials',label:'Financials',related:['company']},
+  {id:'filings',label:'Filings & News',related:['corporate-precursors','news-first-seen']},
+  {id:'facility-crosswalk',label:'Facilities',related:['facility-candidates','relationship-verification','effective-timeline','entity-graph','proof','source-corroboration','source-challenges']}
+ ]},
+ {id:'events',label:'Events & Climate',default:'global-feed',tabs:[
+  {id:'global-feed',label:'Active Events',related:['global-event-universe','terminal-events','precursor-radar','dynamic-exposure-graph','exposure-review-paths','exposure-proof-gates','geo-exposure','hazard-footprints','hazard-revisions','usgs-shakemap-mmi','usgs-mmi-history']},
+  {id:'crisis',label:'Case Library',related:['analogues','aviation','quant-event-study']},
+  {id:'noaa-numerical-precursors',label:'Climate Signals',related:['noaa-precursor-vintages','mechanism-radar','mechanism-ensopath','transmission-lab','commodity']}
+ ]}
+];
+const symbolPattern=/^[A-Z][A-Z0-9.-]{0,11}$/;
+const eventPattern=/^(?:USGS|NASA_EONET|FAA_NAS_STATUS):[A-Za-z0-9_.:-]{1,150}$/;
+const utcPattern=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const symbolRoutes=new Set(['dashboard','compare','financials','company','filings','corporate-precursors','news-first-seen','quant-factors','quant-options','quant-volatility','quant-pairs','quant-strategy']);
+const eventRoutes=new Set(['global-feed','dynamic-exposure-graph','exposure-review-paths','exposure-proof-gates','agent-desk','anti-agent','analogues','quant-event-study','quant-stress']);
+function readContext(search=''){
+ const query=new URLSearchParams(search),symbol=query.get('symbol'),eventId=query.get('eventId'),asOf=query.get('asOf');
+ return {
+  symbol:symbolPattern.test(symbol||'')?symbol:'',
+  eventId:eventPattern.test(eventId||'')?eventId:'',
+  asOf:asOf&&utcPattern.test(asOf)&&Number.isFinite(Date.parse(asOf))?asOf:''
+ };
+}
+function destination(id,context={}){
+ const tool=byId.get(id);
+ const url=new URL(tool.href,'https://tradescope.local');
+ if(symbolRoutes.has(id)&&symbolPattern.test(context.symbol||''))url.searchParams.set('symbol',context.symbol);
+ if(eventRoutes.has(id)&&eventPattern.test(context.eventId||'')){
+  url.searchParams.set('eventId',context.eventId);
+  if(utcPattern.test(context.asOf||'')&&Number.isFinite(Date.parse(context.asOf)))url.searchParams.set('asOf',context.asOf);
+ }
+ return url.pathname+url.search+url.hash;
+}
+function workspaceSelection(id){
+ for(const workspace of workspaces){
+  const tab=workspace.tabs.find(x=>x.id===id||x.related.includes(id));
+  if(tab)return {workspace,tab};
+ }
+ return {workspace:null,tab:null};
+}
+const model={tree:TREE,tools,workspaces,resolve,readContext,destination,workspaceSelection};
 if(typeof window!=='undefined')window.TradeScopeNavigationModel=model;
 if(typeof document==='undefined'||!document.body)return;
 const header=document.querySelector('header');
 if(!header)return;
-const isRoot=()=>rootPath(window.location.pathname)==='/';
 const nativeNav=header.querySelector('nav:not(.ts-hierarchy-nav)');
 if(nativeNav){nativeNav.hidden=true;nativeNav.setAttribute('aria-hidden','true');}
-const shell=document.createElement('section');shell.className='ts-hierarchy';shell.setAttribute('aria-label','ResearchOS three-level navigation');
+const shell=document.createElement('section');shell.className='ts-hierarchy';shell.setAttribute('aria-label','TradeScope navigation');
 shell.id='researchosNavigation';
+document.body.classList?.add('ts-shell-active');
+header.classList.add('ts-workspace-header');
 header.insertAdjacentElement('afterend',shell);
-let selectedGroup=null,selectedSection=null;
-const $=(selector)=>document.querySelector(selector);
-const findGroup=id=>TREE.find(x=>x.id===id)||TREE[0];
-function makeNav(title,items,selected,onClick,{links=false,active=null}={}){
- const row=document.createElement('div');row.className='ts-hierarchy-row';
- const label=document.createElement('span');label.className='ts-hierarchy-row-label';label.textContent=title;row.append(label);
- const nav=document.createElement('nav');nav.className='ts-hierarchy-nav';nav.setAttribute('aria-label',title);
- for(const item of items){
-  const control=document.createElement(links?'a':'button');
-  control.className='ts-hierarchy-tab';
-  control.textContent=item.label;
-  control.dataset.navItem=item.id;
-  if(links){control.href=item.href; if(item.id===active)control.setAttribute('aria-current','page');}
-  else {control.type='button';control.setAttribute('aria-pressed',String(item.id===selected));}
-  if(item.id===selected || links&&item.id===active)control.classList.add('is-selected');
-  control.addEventListener('click',event=>onClick(item,event));
-  nav.append(control);
+const isRoot=()=>rootPath(window.location.pathname)==='/';
+const $=selector=>document.querySelector(selector);
+const context=()=>readContext(window.location.search);
+const create=(tag,label)=>{
+ const node=document.createElement(tag);
+ if(label)node.textContent=label;
+ return node;
+};
+let searchSequence=0;
+function navigate(event,anchor){
+ const target=new URL(anchor.href,window.location.origin);
+ if(!isRoot()||target.pathname!==window.location.pathname||target.search!==window.location.search||
+    event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+ event.preventDefault();
+ if(window.location.hash!==target.hash)window.history.pushState(null,'',target.pathname+target.search+target.hash);
+ onLocationChange();
+ shell.querySelector?.('[aria-current="page"]')?.focus();
+}
+function navLink(id,label,current=false,selection=context()){
+ const a=create('a',label??byId.get(id).label);
+ a.className='ts-hierarchy-tab';
+ a.dataset.navItem=id;
+ a.href=destination(id,selection);
+ if(current){a.classList.add('is-selected');a.setAttribute('aria-current','page');}
+ a.addEventListener('click',event=>navigate(event,a));
+ return a;
+}
+function navigation(label,className){
+ const nav=create('nav');
+ nav.className=className;
+ nav.setAttribute('aria-label',label);
+ return nav;
+}
+function tickerSearch(){
+ const form=create('form');form.className='ts-ticker-search';form.setAttribute('role','search');
+ const input=create('input');input.type='search';input.placeholder='Ticker or company';input.maxLength=100;
+ input.setAttribute('aria-label','Find a ticker or company');input.autocomplete='off';
+ const button=create('button','Search');button.type='submit';button.className='ts-hierarchy-tab';
+ const results=create('div');results.className='ts-ticker-results';results.hidden=true;results.setAttribute('aria-live','polite');
+ form.append(input,button,results);
+ input.addEventListener('input',()=>{searchSequence++;results.hidden=true;});
+ form.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){searchSequence++;results.hidden=true;input.focus();}
+ });
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();const query=input.value.trim();
+  if(!query)return;
+  const sequence=++searchSequence;
+  results.hidden=false;results.textContent='Searching…';
+  try{
+   const response=await fetch('/api/discovery/search?'+new URLSearchParams({q:query,limit:8}),{cache:'no-store'});
+   if(!response.ok)throw Error('Search unavailable');
+   const payload=await response.json();
+   if(sequence!==searchSequence)return;
+   const entries=(payload.results||[]).filter(item=>symbolPattern.test(item.symbol));
+   results.replaceChildren(...entries.map(item=>navLink('dashboard',item.symbol+' · '+(item.name||item.symbol),false,{symbol:item.symbol})));
+   if(!entries.length)results.textContent='No matching companies.';
+  }catch{
+   if(sequence!==searchSequence)return;
+   const symbol=query.toUpperCase();
+   results.replaceChildren(symbolPattern.test(symbol)?navLink('dashboard','Open '+symbol,false,{symbol}):create('span','Company search is unavailable.'));
+  }
+ });
+ return form;
+}
+function toolDirectory(){
+ const details=create('details');details.className='ts-tool-directory';
+ details.append(create('summary','Settings & tools'));
+ const panel=create('div');panel.className='ts-tool-directory-panel';
+ const filter=create('input');filter.type='search';filter.placeholder='Filter tools';filter.setAttribute('aria-label','Filter tools');
+ const list=navigation('Tool directory','ts-tool-directory-list');
+ const groups=[
+  {label:'Settings & data',ids:['source-control','feed-health','autonomous-source-monitor','source-monitor-inbox','source-monitor-audit','evidence-ledger','source-contracts','recordings']},
+  {label:'Saved investigations',ids:['cases','assistant','agent-desk','agent-runs','agent-validation','outcome-evidence']},
+  {label:'All tools',ids:tools.map(tool=>tool.id)}
+ ];
+ function update(){
+  const query=filter.value.trim().toLowerCase();
+  const used=new Set();
+  const sections=[];
+  for(const group of groups){
+   const ids=group.ids.filter(id=>!used.has(id)&&byId.get(id).label.toLowerCase().includes(query));
+   if(!ids.length)continue;
+   const section=create('div');section.append(create('strong',group.label));
+   for(const id of ids){used.add(id);section.append(navLink(id));}
+   sections.push(section);
+  }
+  list.replaceChildren(...(sections.length?sections:[create('span','No matching tools.')]));
  }
- row.append(nav);return row;
+ filter.addEventListener('input',update);
+ panel.append(filter,list);details.append(panel);update();
+ return details;
 }
+const contextActions={
+ 'market-screener':[['market-screener','Fundamentals'],['screener','Advanced Rules']],
+ macro:[['macro','Latest'],['vintage','As of date']],
+ filings:[['filings','SEC Filings'],['corporate-precursors','Company News']]
+};
 function render(){
- const group=findGroup(selectedGroup),section=group.sections.find(x=>x.id===selectedSection)||group.sections[0];
  const active=resolve(window.location.pathname,window.location.hash);
- shell.replaceChildren(
-  makeNav('LEVEL 1 · PRODUCT',TREE,group.id,item=>{selectedGroup=item.id;selectedSection=item.sections[0].id;render();}),
-  makeNav('LEVEL 2 · MODULE',group.sections,section.id,item=>{selectedSection=item.id;render();}),
-  makeNav('LEVEL 3 · TOOLS',section.tools,null,(item,event)=>{
-   const target=new URL(item.href,window.location.origin);
-   // Let native hash navigation activate existing standalone view-tab controllers and anchor scrolling.
-   // The terminal uses controlled in-page workspaces, so it handles its own hash route explicitly.
-   if(isRoot()&&rootPath(target.pathname)===rootPath(window.location.pathname)){
-    event.preventDefault();
-    if(window.location.pathname+window.location.hash!==target.pathname+target.hash){
-     window.history.pushState(null,'',target.pathname+target.hash);
-    }
-    applyLocalRoute();selectFromLocation();
-   }
-  },{links:true,active:active.group===group.id&&active.section===section.id?active.id:null})
- );
- const detail=document.createElement('p');detail.className='ts-hierarchy-caption';
- detail.textContent='ACTIVE WORKSPACE  /  '+active.groupLabel+'  ›  '+active.sectionLabel+'  ›  '+active.label+
-  '  ·  Provider coverage is source-specific; pilot and simulated results remain labeled.';
- shell.append(detail);
-}
-function selectFromLocation(){
- const current=resolve(window.location.pathname,window.location.hash);
- selectedGroup=current.group;selectedSection=current.section;render();
+ const {workspace,tab}=workspaceSelection(active.id);
+ const primary=navigation('Workspaces','ts-hierarchy-nav');
+ for(const area of workspaces){
+  const link=navLink(area.default,area.label,workspace?.id===area.id);
+  link.dataset.workspace=area.id;
+  if(workspace?.id===area.id)link.setAttribute('aria-current','location');
+  primary.append(link);
+ }
+ const row=create('div');row.className='ts-hierarchy-row';
+ const shortcut=navLink('watchlists','Watchlists');
+ shortcut.setAttribute('aria-label','Open watchlists');
+ row.append(primary,tickerSearch(),shortcut,toolDirectory());
+ const sections=workspace?navigation(workspace.label+' views','ts-section-nav'):null;
+ if(sections){
+  for(const item of workspace.tabs)sections.append(navLink(item.id,item.label,tab.id===item.id));
+ }
+ const related=active.id==='replay'?[['replay','Event Replay'],['quant-strategy','Strategy Replay']]:contextActions[tab?.id];
+ const subnav=related?navigation(tab.label+' views','ts-context-nav'):null;
+ if(subnav){
+  for(const [id,label] of related)subnav.append(navLink(id,label,active.id===id));
+ }
+ shell.replaceChildren(...[row,sections,subnav].filter(Boolean));
 }
 function applyLocalRoute(){
  if(!isRoot())return;
@@ -173,6 +306,7 @@ function applyLocalRoute(){
   if(!/^(company|signals|screener|atlas|monitoring|filings|discovery|crisis|analogues)$/.test(part))return;
   nav='research';tab=part;
  }else if(value&&value!=='monitor')return;
+ if(tab)window.TradeScopeResearch?.setLinkContext(context(),tab);
  const legacy=$('.legacy-navigation [data-nav="'+nav+'"]');
  legacy?.click();
  if(tab)$('[data-research-tab="'+tab+'"]')?.click();
@@ -181,17 +315,16 @@ function applyLocalRoute(){
   if(value==='assist')$('#assistQuestion')?.focus?.({preventScroll:true});
  });
 }
-function onLocationChange(){applyLocalRoute();selectFromLocation();}
+function onLocationChange(){applyLocalRoute();render();}
 window.addEventListener('popstate',onLocationChange);
 window.addEventListener('hashchange',onLocationChange);
+document.addEventListener('tradescope:navigation-context',render);
 document.addEventListener('click',event=>{
- const tab=event.target.closest?.('[data-research-tab]');const market=event.target.closest?.('#navTabs [data-view]');
- if(isRoot()&&tab){
-  const dest='/#research/'+tab.dataset.researchTab;
-  if(window.location.pathname+window.location.hash!==dest)window.history.replaceState(null,'',dest);
-  selectFromLocation();
- }else if(market){window.requestAnimationFrame?.(selectFromLocation);}
+ const tab=event.target.closest?.('[data-research-tab]');
+ if(!isRoot()||!tab)return;
+ const dest='/#research/'+tab.dataset.researchTab;
+ if(window.location.hash!==dest.slice(1))window.history.replaceState(null,'','/'+window.location.search+dest.slice(1));
+ render();
 });
-selectFromLocation();
-applyLocalRoute();
+onLocationChange();
 })();

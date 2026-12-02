@@ -67,3 +67,26 @@ test('Monitor intraday selector requests supported interval without mixing daily
  assert.match(h.element('chartHistoryMeta').textContent,/HISTORICAL \/ COMPLETED 5Min IEX BARS/);
  assert.doesNotMatch(h.element('chartHistoryMeta').textContent,/PREDICTION PROBABILITY/);
 });
+
+test('Monitor renders backend predictiveResearch summary with Wilson CI, baseline and abstention disclosure',async()=>{
+ const intraday={...chart,mode:'HISTORICAL_COMPLETED_INTRADAY_BARS',interval:'5Min',windowSessions:undefined,
+  bars:[{time:'2026-11-12T19:30:00.000Z',open:100,high:102,low:99,close:101,volume:1000},
+  {time:'2026-11-12T19:35:00.000Z',open:101,high:104,low:100,close:103,volume:1100}],asOf:'2026-11-12T19:35:00.000Z',
+  predictiveResearch:{
+   schemaVersion:1,modelVersion:'predictive-baseline-v1',latestPattern:'Up candle',featureAsOf:'2026-11-12T19:35:00.000Z',
+   neutralBandBps:5,minSamples:20,
+   coverage:{totalBars:250,contiguousPairs:245,discontinuities:4},
+   horizons:[{label:'T+1',n:25,upRate:0.52,downRate:0.32,neutralRate:0.16,upCi95:{low:0.33,high:0.7},downCi95:{low:0.17,high:0.52},abstained:false,unconditional:{n:120,upRate:0.45}},
+    {label:'T+2',n:12,abstained:true,unconditional:{n:80,upRate:0.48}}],
+   walkForward:{abstained:true,abstentionReason:'Insufficient chronological split samples'},
+   limitations:['Single-venue IEX historical sample only; not a calibrated forecast or live signal.']
+  }};
+ const h=harness(async url=>({ok:true,json:async()=>url.includes('/intraday?')?intraday:chart}));
+ h.element('chartInterval').value='5Min';
+ h.window.TradeScopeCandles.render({mode:'LIVE',symbol:'NVDA'});await h.flush();
+ const html=h.element('marketChart').innerHTML;
+ assert.match(html,/Predictive Intelligence · predictive-baseline-v1/);
+ assert.match(html,/Baseline Up/);
+ assert.match(html,/52\.0% \(33–70%\)/);
+ assert.match(html,/Walk-forward evaluation withheld/);
+});

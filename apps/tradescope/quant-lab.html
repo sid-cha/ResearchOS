@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>TradeScope | Quant Research</title>
+ <link rel="stylesheet" href="/hierarchy-navigation.css">
+ <link rel="stylesheet" href="/quant-lab.css">
+</head>
+<body>
+<header class="lab-header">
+ <a class="brand" href="/market-hub.html#overview" aria-label="TradeScope home">TRADE<span>SCOPE</span></a>
+</header>
+<main class="quant-lab">
+ <a id="labBack" class="lab-back" href="/market-hub.html#overview">Markets</a>
+ <h1 id="labTitle">Quant research</h1>
+ <p id="labPurpose" class="lab-muted"></p>
+ <div class="lab-layout">
+  <form id="labForm" class="surface lab-form" aria-labelledby="labInputs">
+   <h2 id="labInputs">Inputs</h2>
+   <fieldset id="labFields"></fieldset>
+   <button id="labRun" class="lab-button primary" type="submit">Run study</button>
+  </form>
+  <section class="surface lab-report" aria-labelledby="labResults">
+   <div class="lab-report-header">
+    <h2 id="labResults">Results</h2>
+    <button id="labDownload" class="lab-button" type="button" hidden>Download report</button>
+   </div>
+   <p id="labStatus" class="lab-muted" role="status" aria-live="polite">Set the inputs and run the study.</p>
+   <div id="labOutput"></div>
+  </section>
+ </div>
+</main>
+<script src="/theme-controls.js"></script>
+<script src="/hierarchy-navigation.js"></script>
+<script src="/quant-lab.js" defer></script>
+</body>
+</html>

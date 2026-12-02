@@ -50,6 +50,77 @@
    return Number.isFinite(prev)?prev:null;
   });
  }
+
+ function predictiveResearch(result){
+  const report=result?.predictiveResearch;
+  if(!report||!['1Min','5Min'].includes(result.interval))return '';
+  const fmtPct=v=>v===null||v===undefined?'—':(100*v).toFixed(1)+'%';
+  const fmtCi=(rate,ci)=>rate===null||!ci?'—':fmtPct(rate)+' ('+(100*ci.low).toFixed(0)+'–'+(100*ci.high).toFixed(0)+'%)';
+  const rows=(report.horizons||[]).map(h=>
+   '<tr><td>'+escapeText(h.label)+'</td><td>'+h.n+'</td><td>'+
+   (h.abstained?'—':fmtCi(h.upRate,h.upCi95))+'</td><td>'+
+   (h.abstained?'—':fmtCi(h.downRate,h.downCi95))+'</td><td>'+
+   (h.abstained?'—':fmtPct(h.neutralRate))+'</td><td>'+
+   (h.unconditional?.n?fmtPct(h.unconditional.upRate)+' (n='+h.unconditional.n+')':'—')+'</td></tr>'
+  ).join('');
+  const cov=report.coverage||{};
+  const wf=report.walkForward||{};
+  const wfRows=(wf.horizons||[]).filter(h=>h.brier).map(h=>
+   '<tr><td>'+escapeText(h.label)+'</td><td>'+h.scoredN+'/'+h.eligibleN+'</td><td>'+
+   h.brier.pattern.toFixed(3)+'</td><td>'+h.brier.unconditional.toFixed(3)+'</td><td>'+
+   h.brier.persistence.toFixed(3)+'</td><td>'+(h.brier.momentum?.toFixed(3)??'—')+'</td></tr>'
+  ).join('');
+  const reliabilityRows=(wf.horizons||[]).flatMap(h=>
+   Object.entries(h.reliability||{}).flatMap(([outcome,bins])=>bins.map(bin=>
+    '<tr><td>'+escapeText(h.label)+'</td><td>'+escapeText(outcome)+'</td><td>'+
+    fmtPct(bin.lower)+'–'+fmtPct(bin.upper)+'</td><td>'+escapeText(String(bin.n))+'</td><td>'+
+    fmtPct(bin.meanProbability)+'</td><td>'+fmtCi(bin.observedRate,bin.observedCi95)+'</td></tr>'
+   ))
+  ).join('');
+  const scaledRows=(wf.volatilityScaled?.horizons||[]).map((h,i)=>
+   '<tr><td>'+escapeText(h.label)+'</td><td>'+escapeText(String(h.scoredN))+'</td><td>'+
+   fmtPct(wf.horizons?.[i]?.observedNeutralRate)+'</td><td>'+fmtPct(h.observedNeutralRate)+'</td><td>'+
+   h.folds.map(f=>f.neutralBandBps===null?'—':f.neutralBandBps.toFixed(1)).join(' / ')+'</td></tr>'
+  ).join('');
+  const contextNames={trend:'Trend',relativeVolume:'Relative volume',session:'Session time'};
+  const contextRows=(wf.horizons||[]).flatMap(h=>
+   Object.entries(h.marketContext||{}).map(([feature,score])=>
+    '<tr><td>'+escapeText(h.label)+'</td><td>'+escapeText(contextNames[feature]||feature)+'</td><td>'+
+    escapeText(String(score.scoredN))+'</td><td>'+fmtPct(score.coverage)+'</td><td>'+
+    (score.brier?.pattern.toFixed(3)??'—')+'</td><td>'+(score.brier?.context.toFixed(3)??'—')+'</td></tr>'
+   )
+  ).join('');
+  const context=report.marketContext?.latest;
+  const sessionNames={openingHour:'Opening hour',midSession:'Mid-session',closingHour:'Closing hour',outsideRegularHours:'Outside regular hours'};
+  const contextLine=context
+   ?'<p>Latest context · trend '+escapeText(context.trend??'unavailable')+' · relative volume '+
+    (context.volumeRatio==null?'unavailable':context.volumeRatio.toFixed(2)+'×')+' · '+
+    escapeText(sessionNames[context.session]||context.session)+' (ET clock)</p>'
+   :'';
+  const wfText=wf.abstained
+   ?'Walk-forward evaluation withheld ('+escapeText(wf.abstentionReason||'insufficient chronological samples')+')'
+   :'Walk-forward evaluation across '+escapeText(String(wf.foldCount||1))+' folds with a '+escapeText(String(wf.embargoBars||0))+'-bar embargo.';
+  const patternLine=report.latestPattern
+   ?'Latest completed pattern: <strong>'+escapeText(report.latestPattern)+'</strong> · '+escapeText(report.featureAsOf||'')
+   :escapeText(report.abstentionReason||'Pattern classification withheld.');
+  return '<section class="candle-metrics" style="display:block"><h3>Predictive Intelligence · '+escapeText(report.modelVersion||'baseline')+'</h3>'+
+   '<p>'+patternLine+'</p>'+
+   '<p>Coverage: '+escapeText(String(cov.totalBars||0))+' bars · '+escapeText(String(cov.contiguousPairs||0))+' contiguous · '+escapeText(String(cov.discontinuities||0))+' gaps. Neutral ±'+escapeText(String(report.neutralBandBps||5))+' bps. Min '+escapeText(String(report.minSamples||20))+' non-overlapping observations per horizon (95% Wilson CI).</p>'+
+   (rows?'<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Samples</th><th>Up (95% CI)</th><th>Down (95% CI)</th><th>Neutral</th><th>Baseline Up</th></tr></thead><tbody>'+rows+'</tbody></table>':'')+
+   '<p>'+wfText+'</p>'+
+   (wfRows?'<table style="width:100%;text-align:left"><caption>Out-of-sample Brier scores (lower is better)</caption><thead><tr><th>Horizon</th><th>Scored / eligible</th><th>Pattern</th><th>Unconditional</th><th>Persistence</th><th>Momentum</th></tr></thead><tbody>'+wfRows+'</tbody></table>':'')+
+   (contextRows?'<details><summary>Point-in-time market context</summary>'+contextLine+
+    '<table style="width:100%;text-align:left"><caption>Matched out-of-sample Brier scores (lower is better)</caption>'+
+    '<thead><tr><th>Horizon</th><th>Feature</th><th>Scored</th><th>Coverage</th><th>Pattern</th>'+
+    '<th>Pattern + feature</th></tr></thead><tbody>'+contextRows+'</tbody></table></details>':contextLine)+
+   (scaledRows?'<details><summary>Experimental volatility-scaled neutral band</summary>'+
+    '<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Scored</th><th>Fixed neutral rate</th>'+
+    '<th>Scaled neutral rate</th><th>Band by fold (bps)</th></tr></thead><tbody>'+scaledRows+'</tbody></table></details>':'')+
+   (reliabilityRows?'<details><summary>Out-of-sample probability reliability</summary>'+
+    '<table style="width:100%;text-align:left"><thead><tr><th>Horizon</th><th>Outcome</th><th>Probability bin</th>'+
+    '<th>Samples</th><th>Mean probability</th><th>Observed (95% CI)</th></tr></thead><tbody>'+reliabilityRows+'</tbody></table></details>':'')+
+   '<p>'+escapeText((report.limitations||[]).join(' '))+'</p></section>';
+ }
  function draw(result){
   const bars=result.bars;
   if(!bars.length){
@@ -71,12 +142,13 @@
     '<text class="candle-label" x="'+(width-right+7)+'" y="'+(axisY+3).toFixed(2)+'">'+tick.toFixed(2)+'</text>';
   }).join('');
   const candles=bars.map((b,i)=>{
-   const rise=b.close>=b.open,color=rise?'candle-up':'candle-down',cx=x(i),bodyTop=Math.min(y(b.open),y(b.close));
+   const color=b.close>b.open?'candle-up':b.close<b.open?'candle-down':'candle-flat';
+   const cx=x(i),bodyTop=Math.min(y(b.open),y(b.close));
    const bodyHeight=Math.max(1.25,Math.abs(y(b.open)-y(b.close))),title=escapeText(b.time+' · Open '+money(b.open)+
     ' · High '+money(b.high)+' · Low '+money(b.low)+' · Close '+money(b.close)+' · IEX volume '+volume(b.volume));
    return '<g class="'+color+'"><title>'+title+'</title>'+
     '<line x1="'+cx.toFixed(2)+'" x2="'+cx.toFixed(2)+'" y1="'+y(b.high).toFixed(2)+'" y2="'+y(b.low).toFixed(2)+'"/>'+
-    '<rect x="'+(cx-candleWidth/2).toFixed(2)+'" y="'+bodyTop.toFixed(2)+'" width="'+candleWidth.toFixed(2)+'" height="'+bodyHeight.toFixed(2)+'"/>'+
+    '<rect class="candle-body" x="'+(cx-candleWidth/2).toFixed(2)+'" y="'+bodyTop.toFixed(2)+'" width="'+candleWidth.toFixed(2)+'" height="'+bodyHeight.toFixed(2)+'"/>'+
     '<rect class="candle-volume" x="'+(cx-candleWidth/2).toFixed(2)+'" y="'+volumeY(b.volume).toFixed(2)+'" width="'+candleWidth.toFixed(2)+'" height="'+(volumeBottom-volumeY(b.volume)).toFixed(2)+'"/></g>';
   }).join('');
   const avg=(period,style)=>{
@@ -103,13 +175,14 @@
    grid+'<line class="candle-divider" x1="'+left+'" y1="217" x2="'+(width-right)+'" y2="217"/>'+
    candles+avg(20,'candle-sma20')+avg(50,'candle-sma50')+ticks+
    '<text class="candle-label" x="12" y="240">VOLUME</text></svg>'+
+   '<div class="candle-key">Hollow · up <span>Filled · down</span><span>Gray · unchanged</span></div>'+
    '<div class="candle-metrics">'+
    '<span>LAST COMPLETED '+(intraday?'BAR':'SESSION')+' CLOSE <strong>'+money(last.close)+'</strong></span>'+
    '<span>SMA20 <strong>'+(sma20===null?'UNAVAILABLE':money(sma20))+'</strong></span>'+
    '<span>SMA50 <strong>'+(sma50===null?'UNAVAILABLE':money(sma50))+'</strong></span>'+
    '<span>'+escapeText(intraday?'BAR VOLUME':'DAILY VOLUME')+' <strong>'+volume(last.volume)+'</strong></span>'+
    '<span>REL. BAR VOLUME / PRIOR 20 <strong>'+(relativeVolume===null?'UNAVAILABLE':relativeVolume.toFixed(2)+'×')+'</strong></span>'+
-   '</div>';
+   '</div>'+predictiveResearch(result);
   sourceLabel(result);
  }
  function empty(message){

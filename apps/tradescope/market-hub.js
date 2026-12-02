@@ -13,7 +13,7 @@ const fmt=(n,d=2)=>validNum(n)?new Intl.NumberFormat('en-US',{minimumFractionDig
 const money=n=>validNum(n)?'$'+fmt(n,2):'—';
 const financialValue=(n,unit)=>!validNum(n)?'—':unit==='USD'?('$'+compact(n)):unit==='USD/share'?money(n):unit==='%'?fmt(n,2)+'%':fmt(n,2);
 const pct=n=>!validNum(n)?'—':(n>0?'+':'')+fmt(n,2)+'%';
-const tone=n=>!validNum(n)?'neutral':n<0?'negative':'positive';
+const tone=n=>!validNum(n)||n===0?'neutral':n<0?'negative':'positive';
 const setStatus=s=>el('notice').textContent=s;
 const stored=(key,fallback)=>{try{const v=JSON.parse(localStorage.getItem(key));return v??fallback;}catch{return fallback;}};
 const persist=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
@@ -21,7 +21,8 @@ const DEFAULT_METRICS=['price','revenue','revenueGrowth','netIncome','netMargin'
 const state={catalog:null,instruments:[],symbol:'AAPL',view:'overview',activeWatch:null,
  watchlists:[],comparison:stored('ts-compare-selection-v1',['AAPL','MSFT','NVDA','AMZN','META']),
  layout:stored('ts-market-layout-v1',DEFAULT_METRICS),savedSize:stored('ts-chart-size-v1','S'),latestChart:null};
-const palette=['#2263e5','#ed7c34','#15918e','#885bc9','#c99526','#ce4b6e','#34868b','#607bb7','#5a9561','#99614c'];
+const seriesColors=Array.from({length:5},(_,i)=>'var(--ts-series-'+(i+1)+')');
+const seriesStyles=['','7 3','2 3','9 3 2 3','4 5','10 5','2 6','4 2 1 2','6 4 6 2','1 2'];
 const cache=new Map();
 const asset=rec=>rec&&rec.last?rec.last.close:null;
 const textIf=v=>v==null?'—':String(v);
@@ -61,23 +62,43 @@ function plotLines(collection,{height=190,normalized=false}={}){
    (hi-lo<370*86400000?' / '+String(new Date(t).getUTCMonth()+1).padStart(2,'0'):'')+'</text>';
  }).join('');
  const paths=lines.map((line,i)=>{
-  const color=line.color||palette[i%palette.length];
+  const color=seriesColors[i%seriesColors.length],dash=seriesStyles[i%seriesStyles.length];
   const points=line.points.map(p=>x(Date.parse(p.date+'T00:00:00Z')).toFixed(2)+','+y(p.value).toFixed(2));
   const d='M'+points.join('L');
-  return '<path fill="none" stroke="'+esc(color)+'" stroke-width="'+(collection.length>1?2:2.7)+'" vector-effect="non-scaling-stroke" d="'+d+'"/>';
+  return '<path fill="none" stroke="'+esc(color)+'" stroke-width="'+(lines.length>1?2:2.7)+'" stroke-dasharray="'+(lines.length>1?dash:'')+'" vector-effect="non-scaling-stroke" d="'+d+'"/>';
  }).join('');
  const last=lines[0].points.at(-1),foot=last?last.date:'';
- const legend=collection.length>1?'<div class="plot-legend">'+lines.map((l,i)=>'<span><i class="legend-dot" style="background:'+
-  esc(l.color||palette[i%palette.length])+'"></i>'+esc(l.name||l.symbol||('Series '+(i+1)))+'</span>').join('')+'</div>':'';
+ const legend=lines.length>1?'<div class="plot-legend">'+lines.map((line,i)=>
+  '<span><svg viewBox="0 0 28 10" aria-hidden="true"><line x1="0" x2="28" y1="5" y2="5" stroke="'+seriesColors[i%seriesColors.length]+
+  '" stroke-width="2" stroke-dasharray="'+seriesStyles[i%seriesStyles.length]+'"/></svg>'+esc(line.name||line.symbol||('Series '+(i+1)))+'</span>'
+ ).join('')+'</div>':'';
  return legend+'<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="'+esc(lines.map(x=>x.name||x.symbol||'Series').join(', '))+
   ' historical observed data ending '+esc(foot)+'">'+ticks+timeLabels+paths+'</svg>';
+}
+function updateCompanyLinks(){
+ const nav=window.TradeScopeNavigationModel;
+ if(!nav)return;
+ const context={symbol:state.symbol};
+ el('dashboardCompare').href=nav.destination('compare',context);
+ el('compareBack').href=nav.destination('dashboard',context);
+ el('financialMetricsLink').href=nav.destination('company',context);
+ el('dashboardChain').href='/research-data.html?'+new URLSearchParams(context)+'#options';
+ el('dashboardOptions').href=nav.destination('quant-options',context);
+ el('compareFactorLab').href=nav.destination('quant-factors',context);
+ el('compareVolatilityLab').href=nav.destination('quant-volatility',context);
+ el('comparePairsLab').href=nav.destination('quant-pairs',context);
 }
 function selectSymbol(symbol){
  if(!/^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol))return;
  if(!allowed().has(symbol)){setStatus(symbol+' is not registered. Use the search dropdown to register it first.');return;}
  state.symbol=symbol;renderTickers();
- if(state.view==='dashboard')void dashboard();
- else if(state.view==='financials')void financials();
+ const url=new URL(window.location.href);
+ url.searchParams.set('symbol',symbol);
+ window.history.replaceState(null,'',url.pathname+url.search+url.hash);
+ lastRoute=url.search+url.hash;
+ updateCompanyLinks();
+ document.dispatchEvent(new Event('tradescope:navigation-context'));
+ if(['dashboard','financials'].includes(state.view))changeView(state.view);
  else if(state.view==='compare'&&!state.comparison.includes(symbol))addComparison(symbol);
  else changeView('dashboard');
 }
@@ -106,13 +127,35 @@ async function findTickers(input){
 function changeView(key){
  if(!['overview','dashboard','compare','financials','watchlists','screener','themes','macro'].includes(key))return;
  state.view=key;
- // Level 3 deep links are bookmarkable; do not change route in test harnesses or another app.
- if(typeof window!=='undefined'&&window.location?.pathname==='/market-hub.html'&&window.history?.replaceState&&window.location.hash!=='#'+key){
-  window.history.replaceState(null,'','#'+key);
+ const company=['dashboard','financials','compare'].includes(key);
+ el('marketTickerSidebar').hidden=!company;
+ el('marketWorkspaceTitle').textContent=company?'Company research':'Markets';
+ if(window.location?.pathname==='/market-hub.html'&&window.location.hash!=='#'+key){
+  const url=new URL(window.location.href);
+  url.hash=key;
+  if(company)url.searchParams.set('symbol',state.symbol);
+  window.history.pushState(null,'',url.pathname+url.search+url.hash);
+  lastRoute=url.search+url.hash;
+  document.dispatchEvent(new Event('tradescope:navigation-context'));
  }
- document.querySelectorAll('#navTabs [data-view]').forEach(x=>x.classList.toggle('active',x.dataset.view===key));
+ updateCompanyLinks();
+ document.querySelectorAll('#navTabs [data-view]').forEach(x=>{
+  const active=x.dataset.view===key;
+  x.classList.toggle('active',active);
+  x.setAttribute('aria-pressed',String(active));
+ });
  document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id==='view-'+key));
+ el('registerSelectedTicker').hidden=!company||allowed().has(state.symbol);
+ if(company&&!allowed().has(state.symbol)){
+  const body={dashboard:'dashboardCharts',financials:'financialTable',compare:'compareChart'};
+  el(body[key]).replaceChildren();
+  el('dashboardSymbol').textContent=el('financialSymbol').textContent=state.symbol;
+  el('registerSelectedTicker').textContent='Register '+state.symbol;
+  setStatus(state.symbol+' is outside your registered universe. Register it to open its research.');
+  return;
+ }
  const load={overview, dashboard,compare,financials,watchlists, themes,macro};
+ if(key==='compare'&&!state.comparison.includes(state.symbol))state.comparison=[state.symbol,...state.comparison.slice(0,9)];
  if(load[key])void load[key]();
  else if(key==='screener')setStatus('The screener covers registered pilot issuers; run it to fetch filed company metrics.');
 }
@@ -125,32 +168,64 @@ function marketRow(item,bar){
  return '<div class="market-row"><div><strong>'+esc(item.label)+'</strong><small>'+esc(item.symbol)+'</small></div>'+
   '<div class="price">'+(price!=null?money(price):'—')+'</div><div class="price '+tone(ret)+'">'+pct(ret)+'</div></div>';
 }
+let overviewGeneration=0;
 async function overview(){
- setStatus('Loading sourced, completed-session market proxies…');
+ const generation=++overviewGeneration;
+ setStatus('Loading completed-session market proxies…');
  const groups=['US Equity','US Sectors','Fixed Income','Global Markets','Commodities & Currency'];
- el('overviewGroups').innerHTML=groups.map((g,i)=>'<div class="surface"><h3>'+esc(g)+'<small id="groupAsOf'+i+'">Data source pending</small></h3>'+
-  '<div id="marketGroup'+i+'" class="market-rows"><div class="empty">Loading…</div></div></div>').join('');
- const all=[];
- for(let i=0;i<groups.length;i++){
-  const items=groupRows(groups[i],10);
-  try{
-   const data=await series(items.map(x=>x.symbol),'1Y');const rows=items.map(x=>marketRow(x,data.values[x.symbol]));
-   el('marketGroup'+i).innerHTML=rows.join('');
-   el('groupAsOf'+i).textContent='IEX · latest completed session';
-   all.push(...items.map(x=>({item:x,bar:data.values[x.symbol]})));
-  }catch(e){
-   el('marketGroup'+i).innerHTML='<div class="empty">'+esc(e.message)+'</div>';
-   el('groupAsOf'+i).textContent='Unavailable';
-  }
- }
- const priority=['SPY','QQQ','TLT','GLD'];
- el('overviewStats').innerHTML=priority.map(s=>{
-  const o=all.find(x=>x.item.symbol===s),bar=o?.bar;
-  return '<article><small>'+esc(o?.item.label||s)+' · '+esc(s)+'</small><strong>'+money(asset(bar))+'</strong><em class="'+
+ const requests=groups.map(group=>({group,items:groupRows(group,10)}));
+ const semiconductor=state.catalog.etfs.find(item=>item.symbol==='SMH');
+ if(semiconductor)requests.push({group:'Semiconductors',items:[semiconductor]});
+ el('overviewStats').textContent='';
+ el('overviewSummary').textContent='';
+ el('overviewSectors').textContent='';
+ el('overviewGroups').innerHTML='<div class="surface empty">Loading ETF groups…</div>';
+ const results=await Promise.allSettled(requests.map(({items})=>series(items.map(item=>item.symbol),'1Y')));
+ if(generation!==overviewGeneration||state.view!=='overview')return;
+ const all=new Map();
+ el('overviewGroups').innerHTML=requests.map(({group,items},i)=>{
+  const result=results[i];
+  const values=result.status==='fulfilled'?result.value.values:{};
+  for(const item of items)if(!all.get(item.symbol)?.bar)all.set(item.symbol,{item,bar:values[item.symbol]});
+  const available=items.some(item=>validNum(asset(values[item.symbol])));
+  const details=result.status==='rejected'?'<p class="empty">'+esc(result.reason.message)+'</p>':'';
+  return '<article class="surface"><h3>'+esc(group)+'<small>'+(available?'IEX · completed sessions':'Unavailable')+
+   '</small></h3><div class="market-rows">'+items.map(item=>marketRow(item,values[item.symbol])).join('')+details+'</div></article>';
+ }).join('');
+ const priority=['SPY','QQQ','DIA','IWM','GLD','SLV','USO','SMH'];
+ el('overviewStats').innerHTML=priority.map(symbol=>{
+  const {item,bar}=all.get(symbol)||{item:state.catalog.etfs.find(x=>x.symbol===symbol)};
+  return '<article><small>'+esc(symbol)+' · '+esc(item?.label||'ETF proxy')+'</small><strong>'+money(asset(bar))+'</strong><em class="'+
    tone(bar?.returns?.d1)+'">'+pct(bar?.returns?.d1)+'</em><small>'+esc(bar?.asOf||'No source data')+'</small></article>';
  }).join('');
- setStatus(all.length?'Overview shows split-adjusted IEX completed-session ETF proxies. Prices are not index levels or consolidated real-time quotes.':
-  'Market-data provider is not configured or is unavailable. No values have been invented.');
+ const reported=[...all.values()].filter(({bar})=>validNum(bar?.returns?.d1)&&bar.asOf);
+ const session=reported.map(({bar})=>bar.asOf).sort().at(-1);
+ const ranked=reported.filter(({bar})=>bar.asOf===session).sort((a,b)=>b.bar.returns.d1-a.bar.returns.d1);
+ const gainers=ranked.filter(({bar})=>bar.returns.d1>0);
+ const losers=ranked.filter(({bar})=>bar.returns.d1<0).reverse();
+ const sectorSymbols=new Set(requests.find(x=>x.group==='US Sectors').items.map(item=>item.symbol));
+ el('overviewSectors').innerHTML=[...sectorSymbols].map(symbol=>{
+  const {item,bar}=all.get(symbol);
+  return '<article><strong>'+esc(symbol)+'</strong> <small>'+esc(item.label)+'</small>'+
+   '<div class="'+tone(bar?.returns?.d1)+'">'+pct(bar?.returns?.d1)+'</div></article>';
+ }).join('');
+ const sectors=gainers.filter(({item})=>sectorSymbols.has(item.symbol));
+ const summary=(title,rows,empty)=>'<article class="surface"><h3>'+title+'</h3>'+
+  (rows.length?rows.slice(0,4).map(({item,bar})=>marketRow(item,bar)).join(''):'<p class="empty">'+empty+'</p>')+'</article>';
+ el('overviewSummary').innerHTML='<article class="surface"><h3>Tracked ETF breadth</h3>'+
+  (ranked.length?'<dl class="breadth-counts"><div><dt>Advancing</dt><dd>'+gainers.length+'</dd></div>'+
+   '<div><dt>Declining</dt><dd>'+losers.length+'</dd></div><div><dt>Unchanged</dt><dd>'+
+   (ranked.length-gainers.length-losers.length)+'</dd></div></dl><p class="micro">'+esc(session)+' · '+ranked.length+
+   ' comparable ETF proxies</p>':'<p class="empty">No comparable completed-session returns.</p>')+'</article>'+
+  summary('Tracked gainers',gainers,'No advancing proxies with comparable data.')+
+  summary('Tracked losers',losers,'No declining proxies with comparable data.')+
+  summary('Sector leaders',sectors,'No advancing sectors with comparable data.');
+ const available=[...all.values()].filter(({bar})=>validNum(asset(bar))).length;
+ const failure=results.find(result=>result.status==='rejected')?.reason?.message;
+ const configured=state.catalog.credentials?.marketDataConfigured;
+ setStatus(available?'Completed IEX sessions · '+available+' of '+all.size+' tracked proxies have prices.':
+  configured===false?'Alpaca market-data credentials are missing from the server. Configure them and restart TradeScope.':
+  failure||'No completed-session prices were returned for the tracked proxies.');
 }
 function card(metric,price,financial){
  const id=metric;let points=[],label=id,unit='',source='',value=null,asOf=null;
@@ -170,13 +245,16 @@ function card(metric,price,financial){
   '<strong>'+shown+'</strong><small>'+esc(source)+' · '+esc(asOf||'not available')+'</small>'+
   '<div class="plot">'+plotLines([{name:label,points}],{height:170})+'</div></article>';
 }
+let dashboardGeneration=0;
 async function dashboard(){
- el('dashboardSymbol').textContent=state.symbol;
+ const symbol=state.symbol,generation=++dashboardGeneration;
+ el('dashboardSymbol').textContent=symbol;
  el('dashboardCharts').className='chart-grid size-'+(el('chartSize').value||'S');
  el('dashboardCharts').innerHTML='<div class="empty">Loading data without synthetic fillers…</div>';
  const range=el('dashboardRange').value;
- const [a,b]=await Promise.allSettled([series([state.symbol],range),fin(state.symbol)]);
- const data=a.status==='fulfilled'?a.value.values[state.symbol]:null;
+ const [a,b]=await Promise.allSettled([series([symbol],range),fin(symbol)]);
+ if(generation!==dashboardGeneration||symbol!==state.symbol||state.view!=='dashboard')return;
+ const data=a.status==='fulfilled'?a.value.values[symbol]:null;
  const facts=b.status==='fulfilled'?b.value:null;
  el('dashboardCharts').innerHTML=state.layout.map(id=>card(id,data,facts)).join('');
  el('dashboardProvenance').textContent='Price: '+(a.status==='fulfilled'?'Alpaca IEX single-venue, completed split-adjusted daily bars.':a.reason.message)+
@@ -189,7 +267,7 @@ async function financials(){
  el('financialTable').innerHTML='<div class="empty">Loading SEC annual XBRL filings…</div>';
  const symbol=state.symbol;
  try{
-  const d=await fin(symbol);if(symbol!==state.symbol)return;
+  const d=await fin(symbol);if(symbol!==state.symbol||state.view!=='financials')return;
   el('financialSource').textContent=esc(d.company||symbol)+' · '+d.source+
    ' · '+d.sourceUrl+' · historical annual periods limited to what SEC reports and filing dates support.';
   const years=[...new Set(Object.values(d.series).flatMap(arr=>arr.map(x=>x.fiscalEnd)))].sort().reverse().slice(0,12);
@@ -203,7 +281,7 @@ async function financials(){
   el('financialTable').innerHTML='<table class="data-table"><thead>'+header+'</thead><tbody>'+body+'</tbody></table>';
   state.latestFinancial=d;renderFinancialDetail('revenue');
   setStatus('Financial statements show SEC filing dates and annual fiscal periods; no analyst consensus or intraday values.');
- }catch(e){el('financialTable').innerHTML='<div class="empty">'+esc(e.message)+'</div>';el('financialSource').textContent='SEC original data unavailable.';}
+ }catch(e){if(symbol!==state.symbol||state.view!=='financials')return;el('financialTable').innerHTML='<div class="empty">'+esc(e.message)+'</div>';el('financialSource').textContent='SEC original data unavailable.';}
 }
 function renderFinancialDetail(metricId){
  const d=state.latestFinancial,metric=d?.metrics?.find(x=>x.id===metricId);if(!metric)return;
@@ -231,11 +309,11 @@ async function compare(){
   const present=raw.filter(x=>x.bars.length>1);
   if(present.length<2)throw Error('At least two eligible market histories are required.');
   const commonStart=present.map(x=>x.bars[0].date).sort().at(-1);state.latestComparison.commonStart=commonStart;
-  const datasets=present.map((x,i)=>{
+  const datasets=present.map(x=>{
    const arr=x.bars.filter(b=>b.date>=commonStart);
    if(arr.length<2)return {name:x.symbol,points:[]};
    const base=arr[0].close;
-   return {name:x.symbol,color:palette[i%palette.length],points:arr.map(b=>({date:b.date,value:(b.close/base-1)*100}))};
+   return {name:x.symbol,points:arr.map(b=>({date:b.date,value:(b.close/base-1)*100}))};
   });
   const excluded=raw.filter(x=>!present.includes(x)).map(x=>x.symbol);
   el('compareChart').innerHTML=plotLines(datasets,{height:330,normalized:true});
@@ -245,7 +323,17 @@ async function compare(){
   setStatus('Comparison uses actual available completed-session bar observations, without price interpolation.');
  }catch(e){el('compareChart').innerHTML='<div class="empty">'+esc(e.message)+'</div>';el('compareSource').textContent='Comparison data unavailable.';}
 }
+function updateRiskWatchlist(){
+ const count=state.activeWatch?.symbols.length??0;
+ el('riskFromWatchlist').disabled=count<1||count>10;
+ const list=state.activeWatch;
+ for(const [control,mode] of [['watchStressLab','stress'],['watchFactorLab','factors'],['watchAllocationLab','allocation']]){
+  const params=list?new URLSearchParams({watchlistId:list.id}):null;
+  el(control).href='/quant-lab.html'+(params?'?'+params:'')+'#'+mode;
+ }
+}
 async function watchlists(){
+ updateRiskWatchlist();
  el('savedWatchlists').innerHTML='<div class="empty">Loading local watchlists…</div>';
  try{
   const d=await json('/api/discovery/watchlists');state.watchlists=d.watchlists||[];
@@ -253,6 +341,81 @@ async function watchlists(){
    '" class="'+(state.activeWatch?.id===w.id?'active':'')+'">'+esc(w.name)+
    ' · '+esc(w.symbols.length)+' symbols</button>').join(''):'<div class="empty">No saved lists. Create your first collection.</div>';
  }catch(e){el('savedWatchlists').innerHTML='<div class="empty">'+esc(e.message)+'</div>';}
+}
+let latestRisk=null;
+function clearRisk(){
+ latestRisk=null;
+ el('riskStatus').textContent='';
+ el('riskResult').replaceChildren();
+ el('riskDownload').hidden=true;
+}
+function watchlistToRisk(){
+ const symbols=state.activeWatch?.symbols||[];
+ if(!symbols.length||symbols.length>10)return;
+ const base=Math.floor(10000/symbols.length),extra=10000%symbols.length;
+ el('riskHoldings').value=symbols.map((symbol,i)=>symbol+', '+((base+Number(i<extra))/100).toFixed(2)).join('\n');
+ clearRisk();
+}
+async function runRisk(event){
+ event.preventDefault();
+ clearRisk();
+ const status=el('riskStatus'),fields=el('riskFields'),weights={};
+ const rows=el('riskHoldings').value.trim().toUpperCase().split(/\r?\n/).filter(row=>row.trim());
+ for(const row of rows){
+  const match=/^\s*([A-Z][A-Z0-9.-]{0,11})\s*,\s*(\d+(?:\.\d+)?)\s*%?\s*$/.exec(row);
+  if(!match||Object.hasOwn(weights,match[1])||Number(match[2])<=0){
+   status.textContent='Enter each symbol once, with a positive percentage (for example SPY, 60).';
+   return;
+  }
+  weights[match[1]]=Number(match[2])/100;
+ }
+ if(!rows.length||rows.length>10||Math.abs(Object.values(weights).reduce((sum,weight)=>sum+weight,0)-1)>1e-9){
+  status.textContent='Enter 1–10 symbols with weights totaling 100%.';
+  return;
+ }
+ const request={weights,asOf:el('riskAsOf').value,horizon:Number(el('riskHorizon').value),confidence:Number(el('riskConfidence').value),blockLength:Number(el('riskBlockLength').value)};
+ fields.disabled=true;
+ status.textContent='Loading completed sessions and calculating scenario losses…';
+ try{
+  const report=await json('/api/market-hub/portfolio-risk',{
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)
+  });
+  const coverage=report.coverage;
+  latestRisk={request,report};
+  el('riskDownload').hidden=false;
+  status.textContent=report.status==='available'
+   ?`${request.horizon}-session horizon · ${request.confidence*100}% confidence · ${report.sampleSessions} aligned return sessions.`
+   :'Risk estimates withheld. There are too few contiguous common returns for the selected horizon and confidence.';
+  const percent=value=>validNum(value)?fmt(value*100)+'%':'—';
+  const metricRow=(title,result)=>'<tr><th scope="row">'+title+'</th><td>'+percent(result?.var)+'</td><td>'+
+   percent(result?.expectedShortfall)+'</td><td>'+esc(result?.scenarios??'—')+'</td></tr>';
+  const sample=coverage.firstCloseSession?coverage.firstCloseSession+' to '+coverage.lastCloseSession:'No shared price run';
+  const missing=Object.entries(coverage.symbolCoverage).filter(([,count])=>count>0)
+   .map(([symbol,count])=>symbol+' '+count).join(', ');
+  el('riskResult').innerHTML='<div class="table-panel"><table class="data-table"><thead><tr>'+
+   '<th scope="col">Method</th><th scope="col">VaR</th><th scope="col">Expected shortfall</th><th scope="col">Scenarios</th>'+
+   '</tr></thead><tbody>'+metricRow('Historical',report.historical)+metricRow(request.blockLength>1?'Moving-block bootstrap':'Bootstrap',report.simulated)+'</tbody></table></div>'+
+   '<p class="micro">Positive values are losses. '+esc(coverage.feed.toUpperCase())+
+   ' · USD split-adjusted price returns · '+esc(sample)+'</p>'+
+   '<details><summary>Coverage and assumptions</summary><p>'+esc(coverage.calendar)+
+   ' · Latest scheduled session '+esc(coverage.latestScheduledSession??'—')+
+   (missing?' · Missing closes in requested window: '+esc(missing):'')+
+   '.</p><p>Uses the latest contiguous common run and rebalances to fixed weights at zero cost. '+
+   'The bootstrap samples '+request.blockLength+' consecutive session(s) per block and keeps same-day co-movement. '+
+   'Prices exclude dividends and may reflect later split revisions.</p></details>';
+ }catch(error){
+  status.textContent=error.message;
+ }finally{
+  fields.disabled=false;
+ }
+}
+function downloadRisk(){
+ if(!latestRisk)return;
+ const url=URL.createObjectURL(new Blob([JSON.stringify(latestRisk,null,2)],{type:'application/json'}));
+ const link=document.createElement('a');
+ link.href=url;link.download='portfolio-risk-'+latestRisk.request.asOf+'.json';
+ document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function watchSave(e){
  e.preventDefault();
@@ -267,7 +430,7 @@ async function watchSave(e){
   el('watchDelete').disabled=false;await watchlists();
  }catch(err){el('watchStatus').textContent=err.message;}
 }
-function newWatch(){state.activeWatch=null;el('watchName').value='';el('watchSymbols').value='';el('watchDelete').disabled=true;el('watchStatus').textContent='Create a new collection of registered symbols.';}
+function newWatch(){state.activeWatch=null;updateRiskWatchlist();el('watchName').value='';el('watchSymbols').value='';el('watchDelete').disabled=true;el('watchStatus').textContent='Create a new collection of registered symbols.';}
 async function deleteWatch(){
  const w=state.activeWatch;if(!w)return;
  try{
@@ -369,11 +532,25 @@ async function init(){
   el('providerStatus').textContent='IEX '+(state.catalog.credentials.marketDataConfigured?'configured':'not configured')+
    ' · FRED '+(state.catalog.credentials.fredConfigured?'configured':'not configured');
   el('sourceMode').textContent='SEC · IEX · FRED';
-  const requested=typeof window!=='undefined'?window.location?.hash?.slice(1):null;
-  renderTickers();changeView(['overview','dashboard','compare','financials','watchlists','screener','themes','macro'].includes(requested)?requested:'overview');
+  onRouteChange();
  }catch(e){setStatus('Market hub initialization failed: '+e.message);}
 }
 
+function applyRoute(){
+ const requested=window.location.hash.slice(1);
+ const symbol=window.TradeScopeNavigationModel?.readContext(window.location.search).symbol;
+ if(symbol)state.symbol=symbol;
+ renderTickers();
+ changeView(['overview','dashboard','compare','financials','watchlists','screener','themes','macro'].includes(requested)?requested:'overview');
+}
+async function registerSymbol(symbol){
+ setStatus('Registering '+symbol+' from SEC directory…');
+ try{
+  const data=await json('/api/discovery/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol})});
+  state.instruments=[...state.instruments.filter(x=>x.symbol!==data.instrument.symbol),data.instrument];
+  return true;
+ }catch(error){setStatus(error.message);return false;}
+}
 function downloadCsv(filename,headers,rows){
  const csv=[headers,...rows].map(row=>row.map(v=>{
   const raw=v==null?'':String(v);return '"'+raw.replace(/"/g,'""')+'"';
@@ -424,20 +601,16 @@ el('tickerSearch').addEventListener('input',e=>{clearTimeout(searchTimeout);sear
 el('tickerMatches').addEventListener('click',async e=>{
  const b=e.target.closest('[data-search-symbol]');if(!b)return;
  const symbol=b.dataset.searchSymbol;
- if(b.dataset.registered!=='true'){
-  setStatus('Registering '+symbol+' from SEC directory…');
-  try{const d=await json('/api/discovery/register',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({symbol})});
-   state.instruments=[...state.instruments.filter(x=>x.symbol!==d.instrument.symbol),d.instrument];
-  }catch(e){setStatus(e.message);return;}
- }
+ if(b.dataset.registered!=='true'&&!await registerSymbol(symbol))return;
  el('tickerSearch').value='';el('tickerMatches').innerHTML='';selectSymbol(symbol);
 });
-el('modeSwitch').addEventListener('click',()=>{
- const root=document.documentElement;const next=root.dataset.theme==='dark'?'light':'dark';
- root.dataset.theme=next;persist('ts-market-theme-v1',next);
+el('registerSelectedTicker').addEventListener('click',async ()=>{
+ const button=el('registerSelectedTicker'),symbol=state.symbol;
+ button.disabled=true;
+ try{
+  if(await registerSymbol(symbol)&&symbol===state.symbol){renderTickers();changeView(state.view);}
+ }finally{button.disabled=false;}
 });
-document.documentElement.dataset.theme=stored('ts-market-theme-v1','light')==='dark'?'dark':'light';
 el('refreshOverview').addEventListener('click',()=>void overview());
 el('dashboardRange').addEventListener('change',()=>void dashboard());
 el('chartSize').addEventListener('change',()=>{state.savedSize=el('chartSize').value;persist('ts-chart-size-v1',state.savedSize);void dashboard();});
@@ -453,6 +626,18 @@ el('compareChips').addEventListener('click',e=>{const id=e.target.closest('[data
  if(id){state.comparison=state.comparison.filter(s=>s!==id);void compare();}});
 el('compareRange').addEventListener('change',()=>void compare());el('compareRefresh').addEventListener('click',()=>void compare());
 el('watchEditForm').addEventListener('submit',watchSave);el('watchNew').addEventListener('click',newWatch);
+const easternDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+const riskDefaultDate=new Date(easternDay.format(new Date())+'T00:00:00Z');
+riskDefaultDate.setUTCDate(riskDefaultDate.getUTCDate()-1);
+el('riskAsOf').value=el('riskAsOf').max=riskDefaultDate.toISOString().slice(0,10);
+el('portfolioRiskForm').addEventListener('submit',runRisk);
+el('riskHorizon').addEventListener('input',()=>{
+ const block=el('riskBlockLength'),horizon=Number(el('riskHorizon').value);
+ if(horizon>=1){block.max=String(horizon);if(Number(block.value)>horizon)block.value=String(horizon);}
+});
+el('portfolioRiskForm').addEventListener('input',clearRisk);
+el('riskFromWatchlist').addEventListener('click',watchlistToRisk);
+el('riskDownload').addEventListener('click',downloadRisk);
 el('watchReload').addEventListener('click',()=>void watchlists());el('watchDelete').addEventListener('click',()=>void deleteWatch());
 el('savedWatchlists').addEventListener('click',e=>{const id=e.target.closest('[data-watch]')?.dataset.watch;
  const w=state.watchlists.find(x=>x.id===id);if(!w)return;state.activeWatch=w;
@@ -462,9 +647,12 @@ el('screenRun').addEventListener('click',()=>void screen());el('screenResult').a
 el('themeGroup').addEventListener('change',()=>void themes());el('themeRefresh').addEventListener('click',()=>void themes());
 el('macroGroup').addEventListener('change',()=>void macro());el('macroYears').addEventListener('change',()=>void macro());
 el('macroRefresh').addEventListener('click',()=>void macro());
-if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('hashchange',()=>{
- const target=window.location?.hash?.slice(1);
- if(['overview','dashboard','compare','financials','watchlists','screener','themes','macro'].includes(target))changeView(target);
-});
+let lastRoute;
+function onRouteChange(){
+ const route=window.location.search+window.location.hash;
+ if(state.catalog&&route!==lastRoute){lastRoute=route;applyRoute();}
+}
+window.addEventListener('hashchange',onRouteChange);
+window.addEventListener('popstate',onRouteChange);
 void init();
 })();

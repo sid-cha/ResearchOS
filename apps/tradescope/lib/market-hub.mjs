@@ -1,3 +1,4 @@
+import {IAN_ISSUER_SYMBOLS} from './hurricane-ian.mjs';
 /** TradeScope Market Hub v0.20.
  * Market-sector ETF groupings are editorial proxies, NOT economic exposure edges.
  * Price bars are completed, split-adjusted single-venue IEX, never consolidated quotes.
@@ -31,7 +32,7 @@ const EQUITIES=Object.freeze([{symbol:'AAPL',name:'Apple'},{symbol:'MSFT',name:'
  {symbol:'AMZN',name:'Amazon'},{symbol:'AMD',name:'Advanced Micro Devices'},{symbol:'META',name:'Meta Platforms'},
  {symbol:'TSLA',name:'Tesla'},{symbol:'PLTR',name:'Palantir'}]);
 const EQUITY_SET=new Set(EQUITIES.map(x=>x.symbol));
-const BARS_ALLOWED=new Set([...ETF_CATALOG.map(x=>x.symbol),...EQUITIES.map(x=>x.symbol)]);
+const BARS_ALLOWED=new Set([...ETF_CATALOG.map(x=>x.symbol),...EQUITIES.map(x=>x.symbol),...IAN_ISSUER_SYMBOLS,'IPI']);
 const RANGE_DAYS=Object.freeze({'1M':42,'3M':110,'1Y':405,'3Y':1150});
 const FRED=Object.freeze([
  {id:'SP500',label:'S&P 500',unit:'index',group:'Markets'},
@@ -157,24 +158,27 @@ export function createMarketHub({fetchImpl=fetch,env=process.env,now=()=>new Dat
    return await boundedJson(response,max);
   }catch(e){throw errUp(e);}finally{clearTimeout(timer);}
  }
- async function series(symbols,range){
+ async function series(symbols,range,{through,adjustment='split'}={}){
   if(!Array.isArray(symbols)||symbols.length<1||symbols.length>10||new Set(symbols).size!==symbols.length||symbols.some(s=>typeof s!=='string'||!/^[A-Z][A-Z0-9.-]{0,11}$/.test(s))||!Object.hasOwn(RANGE_DAYS,range))
    throw fault('Choose 1–10 supported symbols and range 1M, 3M, 1Y or 3Y');
+  if(!['split','all'].includes(adjustment))throw fault('Choose a supported price adjustment');
   for(const symbol of symbols)if(!BARS_ALLOWED.has(symbol)&&!await validateSymbol(symbol))throw fault('Register the issuer in TradeScope before requesting its market data');
   if(!env.APCA_API_KEY_ID||!env.APCA_API_SECRET_KEY)throw fault('Configure Alpaca market-data credentials to load completed IEX bars',503);
-  const end=todayEt(now()),start=minus(end,RANGE_DAYS[range]);
-  const key='bars:'+range+':'+end+':'+[...symbols].sort().join(',');
+  const today=todayEt(now());
+  if(through!==undefined&&(!validDay(through)||through>=today))throw fault('Choose a cutoff before the current U.S. Eastern date');
+  const end=through===undefined?today:minus(through,-1),start=minus(end,RANGE_DAYS[range]);
+  const key='bars:'+adjustment+':'+range+':'+end+':'+[...symbols].sort().join(',');
   return cacheRead(key,60000,async()=>{
    const url=new URL('https://data.alpaca.markets/v2/stocks/bars');
    for(const [k,v] of Object.entries({symbols:symbols.join(','),timeframe:'1Day',start:start+'T00:00:00Z',end:end+'T00:00:00Z',
-    feed:'iex',adjustment:'split',sort:'asc',limit:'10000'}))url.searchParams.set(k,v);
+    feed:'iex',adjustment,sort:'asc',limit:'10000'}))url.searchParams.set(k,v);
    const raw=await get(url.href,{'APCA-API-KEY-ID':env.APCA_API_KEY_ID,'APCA-API-SECRET-KEY':env.APCA_API_SECRET_KEY},2100000);
    const lines=normalizeBars(raw,symbols,{asOf:end,range});
-   return {source:'ALPACA_IEX',feed:'iex',venue:'SINGLE_EXCHANGE_IEX',adjustment:'SPLIT_ONLY_NOT_DIVIDENDS',
-    asOfLimit:end,range,completeCurrentSessionExcluded:true,hasMore:!!raw.next_page_token,
+   return {source:'ALPACA_IEX',feed:'iex',venue:'SINGLE_EXCHANGE_IEX',adjustment:adjustment==='all'?'ALL_CORPORATE_ACTIONS':'SPLIT_ONLY_NOT_DIVIDENDS',
+    requestedFrom:start,asOfLimit:end,range,completeCurrentSessionExcluded:true,hasMore:!!raw.next_page_token,
     values:lines,requested:symbols,fetchedAt:now().toISOString(),
     limitations:['ETF groupings represent broad investment themes, not verified commodity/company exposure.',
-     'IEX-only daily bars are not consolidated market prices or a total-return index.',
+     'IEX-only daily bars are a single-venue price series.',
      'Returns are price changes between available completed sessions; unavailable lookback baselines remain null.',
      'When hasMore=true, provider truncation can invalidate longer horizon completeness.']};
   });
