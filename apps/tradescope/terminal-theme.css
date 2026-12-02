@@ -158,8 +158,53 @@ button,select,input,textarea{color:var(--text)}
 .feed-health-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 13px;background:var(--surface-2);border-bottom:1px solid var(--border)}
 .feed-health-heading h2{font:700 10px var(--mono);letter-spacing:.055em;color:var(--head-text);margin:0}.feed-health-heading h2 span{color:var(--muted);font-weight:400}.feed-health-heading>strong{font:700 10px var(--mono);color:var(--accent);text-align:right}
 .feed-health-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0}.feed-health-grid>div{padding:10px 13px;min-width:0;border-right:1px solid var(--border-soft)}
-.feed-health-grid dt,.market-provenance dt{font:9px var(--mono);letter-spacing:.035em;color:var(--muted);margin-bottom:5px}.feed-health-grid dd,.market-provenance dd{margin:0;font:11px var(--mono);font-variant-numeric:tabular-nums;color:var(--text);overflow-wrap:anywhere;line-height:1.5}.feed-health>p{margin:0;padding:8px 13px;border-top:1px solid var(--border-soft);color:var(--muted);font-size:10px;line-height:1.55}
+.feed-health-grid dt,.market-provenance dt{font:9px var(--mono);letter-spacing:.035em;color:var(--muted);margin-bottom:5px}.feed-health-grid dd,.market-provenance dd{margin:0;font:11px var(--mono);font-variant-numeric:tabular-nums;color:var(--text);overflow-wrap:anywhere;line-height:1.5}.feed-health #feedHealthDetails > p{margin:0;padding:8px 13px;border-top:1px solid var(--border-soft);color:var(--muted);font-size:10px;line-height:1.55}
 .market-provenance{padding:12px;background:var(--surface-2);border:1px solid var(--border-soft);margin:12px 0}.market-provenance>strong{font:700 10px var(--mono);color:var(--accent)}.market-provenance dl{display:grid;gap:10px;margin:12px 0 0}
 .inspect-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.inspect-field{min-width:0}.inspect-field b{overflow-wrap:anywhere}
 [data-workspace=intel] .feed-health,[data-workspace=cases] .feed-health{display:none!important}
 @media(max-width:1000px){.feed-health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.feed-health-heading{align-items:flex-start;flex-direction:column}.feed-health-heading>strong{text-align:left}.feed-health-grid>div{padding:8px}.feed-health-grid dd{font-size:10px}}
+
+/* Reserve the most width for the chart and blotter. Keep the inspector beside
+   the selected row when there is room for both work areas. */
+.terminal { min-width:0; }
+.terminal-grid { align-items:start; }
+.terminal-grid > .column { min-width:0; }
+main .monitor-views { display:none; }
+#feedHealthToggle { display:none; }
+@media(min-width:1200px){
+ .terminal-grid { grid-template-columns:clamp(175px,16vw,248px) minmax(0,1fr) clamp(260px,21vw,332px); }
+}
+@media(900px <= width < 1200px){
+ .terminal-grid { grid-template-columns:minmax(0,1fr) minmax(246px,31%); }
+ .center-column { grid-area:1 / 1; }
+ .right-column { grid-area:1 / 2; display:flex; }
+ .left-column { grid-column:1/-1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:start; }
+ .chart-title,.blotter-title,.filters { flex-wrap:wrap; }
+}
+@media(width < 900px){
+ [data-workspace=monitor] main .monitor-views { display:flex; margin:8px 0; }
+ main .monitor-views > button { flex:1 1 0; white-space:normal; }
+ .terminal-grid { grid-template-columns:minmax(0,1fr); }
+ .terminal-grid > .column { grid-area:1 / 1; }
+ .terminal-grid:not([data-view=activity]) > .center-column,
+ .terminal-grid:not([data-view=watch]) > .left-column,
+ .terminal-grid:not([data-view=inspect]) > .right-column { display:none; }
+ .terminal-grid > .right-column { display:flex; }
+ .chart-title,.blotter-title,.filters { flex-wrap:wrap; }
+ #monitorInspectHeading { scroll-margin-top:16px; }
+}
+@media(max-width:640px){
+ .global-header,.global-actions,.command-actions,.table-status { flex-wrap:wrap; }
+ .global-header .brand { min-width:0; }
+ .global-header .env-badge { display:none; }
+ .global-header #themeToggle { display:inline-flex; align-items:center; min-height:36px; }
+ .command-header :is(.path,.release) { display:none; }
+ .data-connector .mode-options { flex:1 1 100%; }
+ .data-connector .mode-options > button { flex:1 1 90px; white-space:normal; }
+ .historical-controls :is(select,input) { min-width:0; max-width:100%; }
+ .chart-tabs,.panel-tools { min-width:0; flex-wrap:wrap; }
+ .filters .search-wrap { flex:1 1 100%; }
+ .filters :is(select,button) { min-width:0; }
+ #feedHealthToggle { display:inline-flex; align-items:center; min-height:44px; margin:7px 9px; }
+ #feedHealthToggle[aria-expanded=false] + #feedHealthDetails { display:none; }
+}

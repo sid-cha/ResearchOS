@@ -18,6 +18,10 @@ const TREE=[
    {id:'watchlists',label:'Watchlists',href:'/market-hub.html#watchlists'},
    {id:'etfs',label:'ETF Themes',href:'/market-hub.html#themes'},
    {id:'macro',label:'Macro',href:'/market-hub.html#macro'},
+   {id:'data-coverage',label:'Historical Coverage',href:'/research-data.html#coverage'},
+   {id:'cpi-releases',label:'CPI Releases',href:'/research-data.html#releases'},
+   {id:'futures-statistics',label:'Futures Statistics',href:'/research-data.html#futures'},
+   {id:'option-chain',label:'Options Chain',href:'/research-data.html#options'},
    {id:'quant-stress',label:'Watchlist Stress Test',href:'/quant-lab.html#stress'},
    {id:'quant-factors',label:'Factor Exposure',href:'/quant-lab.html#factors'},
    {id:'quant-allocation',label:'Allocation Comparison',href:'/quant-lab.html#allocation'},
@@ -112,16 +116,16 @@ const byId=new Map(tools.map(tool=>[tool.id,tool]));
 const workspaces=[
  {id:'markets',label:'Markets',default:'overview',tabs:[
   {id:'overview',label:'Overview',related:['etfs']},
-  {id:'market-screener',label:'Screener',related:['screener']},
+  {id:'market-screener',label:'Screener',related:['screener','atlas']},
   {id:'watchlists',label:'Watchlists',related:['signals','monitoring','quant-stress','quant-factors','quant-allocation']},
-  {id:'macro',label:'Macro',related:['vintage','quant-rates']},
-  {id:'monitor',label:'Intraday',related:['blotter','replay','recordings','quant-strategy']}
+  {id:'macro',label:'Macro',related:['vintage','cpi-releases','data-coverage','futures-statistics','quant-rates']},
+  {id:'monitor',label:'Intraday',related:['blotter','feed-health','replay','recordings','quant-strategy']}
  ]},
  {id:'companies',label:'Companies',default:'dashboard',tabs:[
-  {id:'dashboard',label:'Price',related:['compare','quant-options','quant-volatility','quant-pairs']},
+  {id:'dashboard',label:'Price',related:['compare','option-chain','quant-options','quant-volatility','quant-pairs']},
   {id:'financials',label:'Financials',related:['company']},
-  {id:'filings',label:'Filings & News',related:['corporate-precursors','news-first-seen']},
-  {id:'facility-crosswalk',label:'Facilities',related:['facility-candidates','relationship-verification','effective-timeline','entity-graph','proof','source-corroboration','source-challenges']}
+  {id:'filings',label:'Filings & News',related:['discovery','corporate-precursors','news-first-seen']},
+  {id:'facility-crosswalk',label:'Facilities',related:['facility-candidates','relationship-verification','effective-timeline','entity-graph','source-contracts','proof','source-corroboration','source-challenges']}
  ]},
  {id:'events',label:'Events & Climate',default:'global-feed',tabs:[
   {id:'global-feed',label:'Active Events',related:['global-event-universe','terminal-events','precursor-radar','dynamic-exposure-graph','exposure-review-paths','exposure-proof-gates','geo-exposure','hazard-footprints','hazard-revisions','usgs-shakemap-mmi','usgs-mmi-history']},
@@ -132,7 +136,7 @@ const workspaces=[
 const symbolPattern=/^[A-Z][A-Z0-9.-]{0,11}$/;
 const eventPattern=/^(?:USGS|NASA_EONET|FAA_NAS_STATUS):[A-Za-z0-9_.:-]{1,150}$/;
 const utcPattern=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
-const symbolRoutes=new Set(['dashboard','compare','financials','company','filings','corporate-precursors','news-first-seen','quant-factors','quant-options','quant-volatility','quant-pairs','quant-strategy']);
+const symbolRoutes=new Set(['dashboard','compare','financials','company','filings','corporate-precursors','news-first-seen','option-chain','quant-factors','quant-options','quant-volatility','quant-pairs','quant-strategy']);
 const eventRoutes=new Set(['global-feed','dynamic-exposure-graph','exposure-review-paths','exposure-proof-gates','agent-desk','anti-agent','analogues','quant-event-study','quant-stress']);
 function readContext(search=''){
  const query=new URLSearchParams(search),symbol=query.get('symbol'),eventId=query.get('eventId'),asOf=query.get('asOf');
@@ -187,14 +191,16 @@ function navigate(event,anchor){
  event.preventDefault();
  if(window.location.hash!==target.hash)window.history.pushState(null,'',target.pathname+target.search+target.hash);
  onLocationChange();
- shell.querySelector?.('[aria-current="page"]')?.focus();
+ const toggle=shell.querySelector?.('.ts-view-toggle');
+ const focusTarget=toggle?.getClientRects().length?toggle:shell.querySelector?.('.ts-section-nav .is-selected');
+ focusTarget?.focus({preventScroll:true});
 }
 function navLink(id,label,current=false,selection=context()){
  const a=create('a',label??byId.get(id).label);
  a.className='ts-hierarchy-tab';
  a.dataset.navItem=id;
  a.href=destination(id,selection);
- if(current){a.classList.add('is-selected');a.setAttribute('aria-current','page');}
+ if(current){a.classList.add('is-selected');a.setAttribute('aria-current',current===true?'page':current);}
  a.addEventListener('click',event=>navigate(event,a));
  return a;
 }
@@ -264,11 +270,44 @@ function toolDirectory(){
  panel.append(filter,list);details.append(panel);update();
  return details;
 }
-const contextActions={
- 'market-screener':[['market-screener','Fundamentals'],['screener','Advanced Rules']],
- macro:[['macro','Latest'],['vintage','As of date']],
- filings:[['filings','SEC Filings'],['corporate-precursors','Company News']]
+const relatedLabels={
+ screener:'Advanced Rules',vintage:'FRED / ALFRED Vintages',
+ 'corporate-precursors':'Company News'
 };
+function workspaceViews(active,workspace,tab){
+ const group=TREE.find(item=>item.id===active.group);
+ const section=group.sections.find(item=>item.id===active.section);
+ const options=workspace?.tabs??section.tools;
+ const selected=tab??active;
+ const area=create('div');area.className='ts-local-navigation';
+ const sections=navigation((workspace?.label??section.label)+' views','ts-section-nav');
+ sections.id='ts-workspace-views';
+ for(const item of options){
+  const current=item.id===active.id?'page':item.id===selected.id?'location':false;
+  sections.append(navLink(item.id,item.label,current));
+ }
+ const title=active.id===selected.id?selected.label:active.label;
+ const toggle=create('button',title);toggle.type='button';toggle.className='ts-hierarchy-tab ts-view-toggle';
+ toggle.setAttribute('aria-label','Choose view, current '+title);
+ toggle.setAttribute('aria-controls',sections.id);toggle.setAttribute('aria-expanded','false');
+ toggle.addEventListener('click',()=>toggle.setAttribute('aria-expanded',toggle.getAttribute('aria-expanded')==='true'?'false':'true'));
+ area.append(toggle,sections);
+ const ids=tab?.related??group.sections.filter(item=>item!==section).flatMap(item=>item.tools.map(tool=>tool.id));
+ if(ids.length){
+  const related=create('details');related.className='ts-related-tools';
+  const summary=create('summary');
+  const label=create('span','Related tools');label.className='ts-related-label';summary.append(label);
+  if(active.id!==selected.id){
+   const current=create('span',active.label);current.className='ts-related-current';summary.append(current);
+   related.classList.add('has-current');
+   summary.setAttribute('aria-label','Related tools, current '+active.label);
+  }
+  const list=navigation(selected.label+' related tools','ts-related-list');
+  for(const id of ids)list.append(navLink(id,relatedLabels[id],active.id===id));
+  related.append(summary,list);area.append(related);
+ }
+ return area;
+}
 function render(){
  const active=resolve(window.location.pathname,window.location.hash);
  const {workspace,tab}=workspaceSelection(active.id);
@@ -280,19 +319,8 @@ function render(){
   primary.append(link);
  }
  const row=create('div');row.className='ts-hierarchy-row';
- const shortcut=navLink('watchlists','Watchlists');
- shortcut.setAttribute('aria-label','Open watchlists');
- row.append(primary,tickerSearch(),shortcut,toolDirectory());
- const sections=workspace?navigation(workspace.label+' views','ts-section-nav'):null;
- if(sections){
-  for(const item of workspace.tabs)sections.append(navLink(item.id,item.label,tab.id===item.id));
- }
- const related=active.id==='replay'?[['replay','Event Replay'],['quant-strategy','Strategy Replay']]:contextActions[tab?.id];
- const subnav=related?navigation(tab.label+' views','ts-context-nav'):null;
- if(subnav){
-  for(const [id,label] of related)subnav.append(navLink(id,label,active.id===id));
- }
- shell.replaceChildren(...[row,sections,subnav].filter(Boolean));
+ row.append(primary,tickerSearch(),toolDirectory());
+ shell.replaceChildren(row,workspaceViews(active,workspace,tab));
 }
 function applyLocalRoute(){
  if(!isRoot())return;
@@ -300,7 +328,11 @@ function applyLocalRoute(){
  let nav='monitor',tab=null,focus=null;
  if(['blotter','replay','intel','cases'].includes(value))nav=value;
  else if(value==='assist'){nav='cases';focus='#assistPanel';}
- else if(value==='feed-health'){nav='monitor';focus='.feed-health';}
+ else if(value==='feed-health'){
+  nav='monitor';focus='.feed-health';
+  const button=$('#feedHealthToggle');
+  if(button?.getAttribute('aria-expanded')==='false')button.click();
+ }
  else if(value.startsWith('research/')){
   const part=value.slice('research/'.length);
   if(!/^(company|signals|screener|atlas|monitoring|filings|discovery|crisis|analogues)$/.test(part))return;
@@ -319,6 +351,19 @@ function onLocationChange(){applyLocalRoute();render();}
 window.addEventListener('popstate',onLocationChange);
 window.addEventListener('hashchange',onLocationChange);
 document.addEventListener('tradescope:navigation-context',render);
+document.addEventListener('click',event=>{
+ const keptOpen=event.target.closest('.ts-tool-directory,.ts-related-tools');
+ for(const disclosure of shell.querySelectorAll('details[open]'))if(disclosure!==keptOpen)disclosure.open=false;
+ const toggle=shell.querySelector('.ts-view-toggle');
+ if(!event.target.closest('.ts-local-navigation'))toggle?.setAttribute('aria-expanded','false');
+});
+shell.addEventListener('keydown',event=>{
+ if(event.key!=='Escape')return;
+ const disclosure=event.target.closest('details[open]');
+ if(disclosure){disclosure.open=false;disclosure.querySelector('summary').focus();return;}
+ const toggle=shell.querySelector('.ts-view-toggle[aria-expanded="true"]');
+ if(toggle){toggle.setAttribute('aria-expanded','false');toggle.focus();}
+});
 document.addEventListener('click',event=>{
  const tab=event.target.closest?.('[data-research-tab]');
  if(!isRoot()||!tab)return;
