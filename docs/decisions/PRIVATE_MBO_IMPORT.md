@@ -42,3 +42,14 @@ The importer reuses event validation; the persisted source retains operator-impo
 - KAN-172/173: actual licensed market data and native reconstruction validation.
 
 This local storage increment is not full DataCore acceptance. All licensed data, redistribution, provider-specific semantics and real-market validation remain gated. The three unit tests are added for CI; no claim of executed tests is made in this document.
+
+## Local Parquet and analytical queries
+
+With the existing private store populated, install the worker dependencies into a Python virtual environment using `apps/ml/requirements-private-mbo.txt`. Set `PRIVATE_MBO_PYTHON` to that environment's Python executable if it differs from `python3`.
+
+```sh
+node scripts/private-mbo.mjs archive /absolute/private/store DATASET_ID
+node scripts/private-mbo.mjs query /absolute/private/store DATASET_ID VENUE INSTRUMENT_ID SEQUENCE
+```
+
+The archive command verifies the JSON store, writes an Arrow table with the full manifest in Parquet metadata, and publishes the checked result under a content-addressed filename in the private directory. Repeating the command verifies the existing archive. Query requires the matching venue and instrument and returns action counts through the inclusive sequence cutoff. The worker verifies schema, manifest, exact ordered events and nanosecond precision before running parameterized DuckDB SQL with external access disabled. Output includes a Parquet byte checksum. Query still requires the original normalized JSON for verification. Keep both files private.

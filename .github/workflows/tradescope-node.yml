@@ -85,3 +85,13 @@ jobs:
         run: python -m pip install -r apps/ml/requirements-market-research.txt
       - name: Run research and risk tests
         run: python -m unittest discover -s apps/ml -p 'test_*.py'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install private archive runtime
+        run: python -m pip install -r apps/ml/requirements-private-mbo.txt
+      - name: Verify private import and Parquet round trip
+        env:
+          REQUIRE_PRIVATE_MBO_ARCHIVE: '1'
+          PRIVATE_MBO_PYTHON: python
+        run: node --test apps/tradescope/tests/private-mbo-store.test.mjs

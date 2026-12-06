@@ -54,3 +54,29 @@ test('atomic import, idempotency, collision rejection, catalog and tamper detect
  await writeFile(stored,JSON.stringify(tampered));
  await assert.rejects(readPrivateMbo(root,f.datasetId),/checksum mismatch/);
 });
+
+test('private Parquet publication and cutoff query preserve the verified dataset', {
+ skip: process.env.REQUIRE_PRIVATE_MBO_ARCHIVE !== '1'
+}, async t => {
+ const {runPrivateMboArchive} = await import('../lib/private-mbo-archive.mjs');
+ const root = await mkdtemp(join(tmpdir(), 'researchos-private-archive-'));
+ t.after(() => rm(root, {recursive:true, force:true}));
+ const f = fixture();
+ const path = join(root, 'source.input');
+ await writeFile(path, JSON.stringify(f));
+ const {manifest} = await importPrivateMbo(root, path);
+ const filter = {instrument:f.instrument.id, venue:f.instrument.venue, cutoff:2};
+ await assert.rejects(runPrivateMboArchive('query', root, f.datasetId, filter), /operation failed/);
+ const first = await runPrivateMboArchive('archive', root, f.datasetId);
+ assert.equal(first.created, true);
+ const second = await runPrivateMboArchive('archive', root, f.datasetId);
+ assert.equal(second.created, false);
+ assert.equal(second.parquetSha256, first.parquetSha256);
+ const query = await runPrivateMboArchive('query', root, f.datasetId, filter);
+ assert.deepEqual(query.manifest, manifest);
+ assert.deepEqual(query.actions, [{action:'reset',eventCount:1,firstSequence:1,lastSequence:1}]);
+ assert.equal((await runPrivateMboArchive('query', root, f.datasetId, {...filter,cutoff:3})).actions.length, 2);
+ await assert.rejects(runPrivateMboArchive('query', root, f.datasetId, {...filter,venue:'OTHER'}), /matching venue/);
+ await writeFile(join(root, f.datasetId + '-' + manifest.datasetSha256 + '.parquet'), 'corrupt');
+ await assert.rejects(runPrivateMboArchive('query', root, f.datasetId, filter), /operation failed/);
+});
