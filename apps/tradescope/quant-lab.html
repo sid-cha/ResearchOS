@@ -70,6 +70,23 @@
    <p id="mboStatus" class="lab-muted" role="status">Loading the synthetic dataset…</p>
    <div id="mboBook"></div>
    <div id="mboSimulation"></div>
+   <details>
+    <summary>Run a stateful synthetic scenario</summary>
+    <p class="lab-muted">Queue orders from the controls at their submission events, then choose the final event and run the scenario.</p>
+    <label for="mboScenarioCash">Starting cash (tick × shares)</label>
+    <input id="mboScenarioCash" type="text" inputmode="numeric" value="10000000" maxlength="19">
+    <label for="mboScenarioLatency">Order latency (nanoseconds)</label>
+    <input id="mboScenarioLatency" type="text" inputmode="numeric" value="0" maxlength="19">
+    <div class="mbo-step">
+     <button id="mboQueue" class="lab-button" type="button">Queue current order</button>
+     <button id="mboClearQueue" class="lab-button" type="button">Clear queue</button>
+     <button id="mboRunScenario" class="lab-button" type="button">Run through selected event</button>
+     <button id="mboDownloadScenario" class="lab-button" type="button" hidden>Download scenario</button>
+    </div>
+    <ol id="mboQueuedOrders"></ol>
+    <p id="mboScenarioStatus" role="status" class="lab-muted"></p>
+    <div id="mboScenarioResults"></div>
+   </details>
    <details id="mboProvenance" hidden>
     <summary>Dataset provenance</summary>
     <dl id="mboManifest" class="mbo-manifest"></dl>

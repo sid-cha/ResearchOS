@@ -62,6 +62,8 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
  const books = await reconstructMbo(cli, encodeMboEvents(events), indices.map(i => events[i]));
  let cash = BigInt(initialCashTicks);
  let position = 0;
+ let realized = 0n;
+ const lots = [];
  let scanned = 0;
  const consumed = new Map();
  const journal = [];
@@ -86,13 +88,28 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
    cash += change;
    position += quantity;
    reserve(levels, result.fills, consumed);
+   if (quantity > 0) lots.push({quantity, cost:-change});
+   if (quantity < 0) {
+    let remaining = -quantity;
+    realized += change;
+    while (remaining > 0) {
+     const lot = lots[0];
+     const sold = Math.min(remaining, lot.quantity);
+     const basis = lot.cost * BigInt(sold) / BigInt(lot.quantity);
+     realized -= basis;
+     lot.cost -= basis;
+     lot.quantity -= sold;
+     remaining -= sold;
+     if (lot.quantity === 0) lots.shift();
+    }
+   }
   }
   journal.push({
    id:row.id, submissionSequence:row.sequence, arrivalTimeNs:String(row.arrival),
    executionSequence:book.sequence, order:row.order, decision:row.decision, status:accepted ? result.status : 'rejected',
    reason:accepted ? result.unfilledReason : 'insufficient-cash-or-position',
    fills:accepted ? result.fills : [], feeTicks:accepted ? result.feeTicks : 0,
-   cashTicks:String(cash), position
+   cashTicks:String(cash), position, realizedPnlTicks:String(realized)
   });
  }
  for (const row of decided.filter(item => !item.decision.triggered || item.execution < 0)) {
@@ -102,14 +119,17 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
  }
  const end = snapshots.get(finalIndex);
  const mark = end.status === 'ready' ? end.bids[0]?.priceTicks ?? null : null;
- const equity = position === 0 || mark !== null ? cash + BigInt(position) * BigInt(mark ?? 0) : null;
+ const basis = lots.reduce((total, lot) => total + lot.cost, 0n);
+ const unrealized = position === 0 || mark !== null ? BigInt(position) * BigInt(mark ?? 0) - basis : null;
  return {
   schemaVersion:1, kind:'hypothetical-mbo-scenario', manifest, throughSequence, initialCashTicks,
   orders:submitted.map(({id, sequence, latencyNs, maxSpreadTicks, order}) => ({id, sequence, latencyNs, maxSpreadTicks, ...order})),
   journal, cashTicks:String(cash), position, markPriceTicks:mark,
-  pnlTicks:equity === null ? null : String(equity - BigInt(initialCashTicks)),
+  realizedPnlTicks:String(realized), unrealizedPnlTicks:unrealized === null ? null : String(unrealized),
+  pnlTicks:unrealized === null ? null : String(realized + unrealized),
   assumptions:['Long-only IOC orders; no borrowing.', 'Execution uses the first observed frame at or after arrival.',
    'Previously consumed order quantity stays reserved until reset. Historical events remain unchanged.',
-   'Open positions use the final displayed best bid as a mark, without a liquidation assumption.']
+   'Open positions use the final displayed best bid as a mark, without a liquidation assumption.',
+   'FIFO lot cost includes buy fees. Partial lot allocations round down; residual basis stays with the lot.']
  };
 }

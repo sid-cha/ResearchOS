@@ -1,5 +1,6 @@
 import {reconstructMbo, defaultMarketCoreBinary} from './market-core.mjs';
 import {encodeMboEvents, loadMboDataset} from './mbo-dataset.mjs';
+import {runMboScenario} from './mbo-scenario.mjs';
 import {simulateMboSweep} from './mbo-simulation.mjs';
 import {fault} from './research-provider.mjs';
 
@@ -46,8 +47,24 @@ function strategyDecision(metrics, maxSpreadTicks) {
  return {method: 'max-spread-ioc', maxSpreadTicks, triggered, reason};
 }
 
+async function scenarioConfiguration(req) {
+ if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) {
+  throw fault('Scenario configuration must be JSON', 415);
+ }
+ const chunks = [];
+ let size = 0;
+ for await (const chunk of req.iterator({destroyOnReturn:false})) {
+  size += chunk.length;
+  if (size > 16384) throw fault('Scenario configuration exceeds 16 KiB', 413);
+  chunks.push(chunk);
+ }
+ try { return JSON.parse(Buffer.concat(chunks)); }
+ catch { throw fault('Invalid scenario JSON'); }
+}
+
 export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
  let fixture;
+ let scenarioRunning = false;
  const snapshots = new Map();
  const reply = (res, status, payload) => {
   if (res.destroyed) return;
@@ -64,6 +81,19 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
   const route = url.pathname.slice(prefix.length);
   const params = url.searchParams;
   try {
+   if (route === 'scenario') {
+    if (req.method !== 'POST') throw fault('Submit a synthetic scenario via POST', 405);
+    if (params.size) throw fault('Unsupported scenario query');
+    const configuration = await scenarioConfiguration(req);
+    if (scenarioRunning) throw fault('A scenario is already running. Retry shortly.', 429);
+    scenarioRunning = true;
+    try {
+     const dataset = await loadMboDataset();
+     try { reply(res, 200, await runMboScenario(dataset, configuration, cliPath)); }
+     catch (error) { throw error.status ? error : fault(error.message); }
+    } finally { scenarioRunning = false; }
+    return true;
+   }
    if (req.method !== 'GET') throw fault('MarketCore endpoints are read only', 405);
    if (route !== 'dataset' && route !== 'replay') throw fault('Unknown MarketCore endpoint', 404);
    const allowed = route === 'dataset' ? [] : replayParams;

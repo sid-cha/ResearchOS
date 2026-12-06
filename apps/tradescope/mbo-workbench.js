@@ -213,14 +213,71 @@ order.addEventListener('submit',event=>{
  void replay(parameters);
 });
 retry.addEventListener('click',()=>{if(manifest)void replay(lastOrder);else void loadDataset();});
-download.addEventListener('click',()=>{
- if(!result)return;
- const url=URL.createObjectURL(new Blob([JSON.stringify({manifest,...result},null,2)],{type:'application/json'}));
+function downloadReport(report, filename){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
  const link=element('a');
  link.href=url;
- link.download='tradescope-mbo-'+result.book.sequence+'.json';
+ link.download=filename;
  link.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+download.addEventListener('click',()=>{
+ if(result)downloadReport({manifest,...result},'tradescope-mbo-'+result.book.sequence+'.json');
+});
+
+const queued=[];
+const queuedList=byId('mboQueuedOrders');
+const scenarioStatus=byId('mboScenarioStatus'), scenarioOutput=byId('mboScenarioResults');
+const runScenario=byId('mboRunScenario'), exportScenario=byId('mboDownloadScenario');
+let scenarioReport;
+const displayQueue=()=>queuedList.replaceChildren(...queued.map(row=>
+ element('li','Event '+row.sequence+' · '+row.side+' '+row.quantity+' shares · '+row.latencyNs+' ns')));
+byId('mboQueue').addEventListener('click',()=>{
+ if(!manifest||fields.disabled||!order.reportValidity())return;
+ if(queued.length>=63){scenarioStatus.textContent='A scenario accepts up to 63 orders.';return;}
+ const data=new FormData(order);
+ const latencyNs=byId('mboScenarioLatency').value;
+ if(!/^(0|[1-9][0-9]{0,18})$/.test(latencyNs)){scenarioStatus.textContent='Enter latency in whole nanoseconds.';return;}
+ const row={sequence:Number(sequence.value),side:data.get('side'),quantity:Number(data.get('quantity')),latencyNs};
+ for(const name of ['feeBps','limitPriceTicks','maxSpreadTicks']){
+  const value=data.get(name);
+  if(value!==null&&value!=='')row[name]=Number(value);
+ }
+ queued.push(row);
+ displayQueue();
+ scenarioStatus.textContent='Order queued.';
+});
+byId('mboClearQueue').addEventListener('click',()=>{
+ queued.length=0;
+ displayQueue();
+ scenarioStatus.textContent='Queue cleared.';
+});
+runScenario.addEventListener('click',async()=>{
+ if(!queued.length){scenarioStatus.textContent='Queue at least one order.';return;}
+ runScenario.disabled=true;
+ exportScenario.hidden=true;
+ scenarioOutput.replaceChildren();
+ scenarioStatus.textContent='Running synthetic scenario…';
+ try{
+  const response=await fetch(endpoint+'scenario',{method:'POST',headers:{'Content-Type':'application/json'},
+   signal:AbortSignal.timeout(15000),body:JSON.stringify({
+    initialCashTicks:byId('mboScenarioCash').value, throughSequence:Number(sequence.value), orders:queued
+   })});
+  const report=await response.json();
+  if(!response.ok)throw Error(report.error||'Scenario unavailable');
+  scenarioReport=report;
+  scenarioStatus.textContent='Synthetic scenario through event '+report.throughSequence;
+  scenarioOutput.append(metrics([['Cash (tick × shares)',report.cashTicks],['Position (shares)',report.position],
+   ['P&L (tick × shares)',report.pnlTicks??'Unavailable']]));
+  scenarioOutput.append(table(['Order','Submission','Execution','Status','Shares filled'],report.journal.map(row=>[
+   row.id,row.submissionSequence,row.executionSequence??'—',row.status,row.fills.reduce((n,fill)=>n+fill.quantity,0)
+  ])));
+  exportScenario.hidden=false;
+ }catch(error){scenarioStatus.textContent=error.message;}
+ finally{runScenario.disabled=false;}
+});
+exportScenario.addEventListener('click',()=>{
+ if(scenarioReport)downloadReport(scenarioReport,'tradescope-scenario-'+scenarioReport.throughSequence+'.json');
 });
 void loadDataset();
 })();

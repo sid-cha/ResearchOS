@@ -12,8 +12,8 @@ async function withApi(t, options) {
  await once(server, 'listening');
  t.after(() => new Promise(resolve => server.close(resolve)));
  const base = 'http://127.0.0.1:' + server.address().port + '/api/research/mbo/';
- return async path => {
-  const response = await fetch(base + path);
+ return async (path, options) => {
+  const response = await fetch(base + path, options);
   return {status: response.status, body: await response.json()};
  };
 }
@@ -87,6 +87,7 @@ test('stateful native replay accounts for latency, reserved depth, gaps and cost
  assert.equal(report.position, 125);
  assert.equal(report.cashTicks, '8748174');
  assert.equal(report.pnlTicks, '-1451');
+ assert.equal(BigInt(report.realizedPnlTicks) + BigInt(report.unrealizedPnlTicks), -1451n);
 });
 
 test('offline experiments persist idempotently and compare cutoff-matched strategies', {
@@ -110,4 +111,21 @@ test('offline experiments persist idempotently and compare cutoff-matched strate
  const candidate = await saveMboExperiment(root, dataset, config);
  assert.equal(candidate.report.journal[0].status, 'filled');
  assert.equal((await compareMboExperiments(root, base.id, candidate.id)).pnlDifferenceTicks, '-20');
+});
+
+test('workbench scenarios accept bounded JSON and use only the bundled dataset', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async t => {
+ const call = await withApi(t);
+ const body = {initialCashTicks:'1000000', throughSequence:11,
+  orders:[{sequence:11,side:'buy',quantity:10}]};
+ const post = input => call('scenario', {method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(input)});
+ assert.equal((await call('scenario')).status, 405);
+ assert.equal((await post({...body,datasetId:'private'})).status, 400);
+ assert.equal((await post({...body,padding:'x'.repeat(16385)})).status, 413);
+ const reply = await post(body);
+ assert.equal(reply.status, 200);
+ assert.equal(reply.body.manifest.source.kind, 'synthetic');
+ assert.equal(reply.body.position, 10);
 });
