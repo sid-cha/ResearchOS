@@ -35,3 +35,32 @@ The fixture and API represent one synthetic instrument and venue. Nanoseconds an
 | Research agents | Existing TradeScope evidence tools | Dataset-scoped experiment execution, reproducibility report and adversarial checks. |
 
 The next integrated increment is to import one authorized venue dataset and run the same replay against it with a reproducible manifest. Then extend simulation across events with cash and position accounting. Comprehensive provider, load, browser, scientific and release validation remain separate from build and critical invariants.
+
+## Stateful offline experiments
+
+With MarketCore built, run the scenario CLI from `apps/tradescope`. It accepts an
+explicit submission schedule and uses the first observed event at or after each
+hypothetical arrival. The optional spread rule only sees the book at submission.
+
+```sh
+node scripts/mbo-scenario.mjs <<'JSON'
+{"initialCashTicks":"10000000","orders":[{"sequence":11,"side":"buy","quantity":10,"maxSpreadTicks":2,"feeBps":5},{"sequence":16,"side":"sell","quantity":10,"latencyNs":"1"}]}
+JSON
+```
+
+Cash and P&L use decimal strings in tick × quantity units. The journal records
+execution, skipped and expired orders, fees, cash and positions. Each order
+sweeps displayed liquidity once. Simulated consumption is reserved until reset
+without modifying historical depth. The model uses long-only positions and the
+final best bid as a mark. It provides no passive matching or liquidation model.
+
+Pass `PRIVATE_ROOT DATASET_ID` to replay a verified local operator import. Use
+`--save EXPERIMENT_ROOT` before those arguments to save an immutable report in
+an operator-only directory outside the checkout. For synthetic data, omit the
+dataset arguments. Use `--compare EXPERIMENT_ROOT BASE_ID CANDIDATE_ID` to
+compare runs sharing dataset, cutoff, starting cash and assumptions. Private
+reports can contain rights metadata and event-derived results. Keep them in the
+same private trust boundary as the dataset.
+
+See the [implementation register](RESEARCHOS_IMPLEMENTATION_REGISTER.md) for
+canonical tickets, evidence and acceptance gaps.
