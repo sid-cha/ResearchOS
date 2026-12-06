@@ -1,0 +1,97 @@
+import {encodeMboEvents} from './mbo-dataset.mjs';
+import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
+import {simulateMboSweep} from './mbo-simulation.mjs';
+
+function liquidity(levels, consumed) {
+ return levels.map(level => {
+  const orders = level.orders.map(order => ({
+   ...order, quantity: Math.max(0, order.quantity - (consumed.get(order.orderId) ?? 0))
+  }));
+  return {...level, orders, quantity: orders.reduce((total, order) => total + order.quantity, 0)};
+ }).filter(level => level.quantity > 0);
+}
+
+function reserve(levels, fills, consumed) {
+ let index = 0;
+ for (const fill of fills) {
+  while (levels[index].priceTicks !== fill.priceTicks) index++;
+  let remaining = fill.quantity;
+  for (const order of levels[index].orders) {
+   const amount = Math.min(order.quantity, remaining);
+   if (amount) consumed.set(order.orderId, (consumed.get(order.orderId) ?? 0) + amount);
+   remaining -= amount;
+   if (!remaining) break;
+  }
+ }
+}
+
+export async function runMboScenario({manifest, events}, configuration, cli = defaultMarketCoreBinary()) {
+ const {initialCashTicks, orders, throughSequence = manifest.lastSequence} = configuration ?? {};
+ if (typeof initialCashTicks !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(initialCashTicks) ||
+     !Array.isArray(orders) || !orders.length || orders.length > 64) {
+  throw new Error('Supply decimal initialCashTicks and 1 to 64 orders');
+ }
+ const finalIndex = events.findIndex(event => event.sequence === throughSequence);
+ if (finalIndex < 0) throw new Error('Scenario cutoff must select an observed event');
+ const submitted = orders.map((item, id) => {
+  const {sequence, latencyNs = '0', ...order} = item ?? {};
+  const index = events.findIndex(event => event.sequence === sequence);
+  if (index < 0 || index > finalIndex || typeof latencyNs !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(latencyNs)) {
+   throw new Error('Order submission requires a sequence within the scenario and decimal latencyNs');
+  }
+  const normalized = simulateMboSweep({status:'awaiting_reset'}, order).order;
+  const arrival = BigInt(events[index].eventTimeNs) + BigInt(latencyNs);
+  const execution = events.findIndex((event, i) => i >= index && i <= finalIndex && BigInt(event.eventTimeNs) >= arrival);
+  return {id:id + 1, sequence, latencyNs, arrival, execution, order:normalized};
+ });
+ const indices = [...new Set([...submitted.map(row => row.execution).filter(i => i >= 0), finalIndex])].sort((a,b) => a-b);
+ const books = await reconstructMbo(cli, encodeMboEvents(events), indices.map(i => events[i]));
+ let cash = BigInt(initialCashTicks);
+ let position = 0;
+ let scanned = 0;
+ const consumed = new Map();
+ const journal = [];
+ const scheduled = submitted.filter(row => row.execution >= 0).sort((a,b) =>
+  a.execution - b.execution || (a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : a.id - b.id));
+ const snapshots = new Map(indices.map((i, index) => [i, books[index]]));
+ for (const row of scheduled) {
+  for (; scanned <= row.execution; scanned++) {
+   if (events[scanned].action === 'reset') consumed.clear();
+  }
+  const book = snapshots.get(row.execution);
+  const side = row.order.side === 'buy' ? 'asks' : 'bids';
+  const levels = liquidity(book[side], consumed);
+  const result = simulateMboSweep({...book, [side]:levels}, row.order);
+  const quantity = result.filledQuantity * (side === 'asks' ? 1 : -1);
+  const change = BigInt(result.totalNotionalTicks) * (side === 'asks' ? -1n : 1n) - BigInt(result.feeTicks);
+  const accepted = cash + change >= 0n && position + quantity >= 0;
+  if (accepted) {
+   cash += change;
+   position += quantity;
+   reserve(levels, result.fills, consumed);
+  }
+  journal.push({
+   id:row.id, submissionSequence:row.sequence, arrivalTimeNs:String(row.arrival),
+   executionSequence:book.sequence, order:row.order, status:accepted ? result.status : 'rejected',
+   reason:accepted ? result.unfilledReason : 'insufficient-cash-or-position',
+   fills:accepted ? result.fills : [], feeTicks:accepted ? result.feeTicks : 0,
+   cashTicks:String(cash), position
+  });
+ }
+ for (const row of submitted.filter(item => item.execution < 0)) {
+  journal.push({id:row.id, submissionSequence:row.sequence, arrivalTimeNs:String(row.arrival),
+   executionSequence:null, order:row.order, status:'expired-at-cutoff', fills:[], feeTicks:0});
+ }
+ const end = snapshots.get(finalIndex);
+ const mark = end.status === 'ready' ? end.bids[0]?.priceTicks ?? null : null;
+ const equity = position === 0 || mark !== null ? cash + BigInt(position) * BigInt(mark ?? 0) : null;
+ return {
+  schemaVersion:1, kind:'hypothetical-mbo-scenario', manifest, throughSequence, initialCashTicks,
+  orders:submitted.map(({id, sequence, latencyNs, order}) => ({id, sequence, latencyNs, ...order})),
+  journal, cashTicks:String(cash), position, markPriceTicks:mark,
+  pnlTicks:equity === null ? null : String(equity - BigInt(initialCashTicks)),
+  assumptions:['Long-only IOC orders; no borrowing.', 'Execution uses the first observed frame at or after arrival.',
+   'Previously consumed order quantity stays reserved until reset. Historical events remain unchanged.',
+   'Open positions use the final displayed best bid as a mark, without a liquidation assumption.']
+ };
+}

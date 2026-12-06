@@ -107,14 +107,20 @@ void print_snapshot(const Snapshot& snapshot) {
 
 int main(int argc, char** argv) {
     try {
-        if (argc != 2) {
-            throw std::invalid_argument("Usage: market_core_cli CUTOFF_SEQUENCE");
+        const bool batch = argc >= 2 && std::string_view(argv[1]) == "--frames";
+        const int first = batch ? 2 : 1;
+        if (argc <= first || (!batch && argc != 2) || argc - first > 128) {
+            throw std::invalid_argument("Usage: market_core_cli CUTOFF or --frames CUTOFF...");
         }
-        auto cutoff = integer(argv[1]);
-        if (cutoff > max_sequence) {
-            throw std::invalid_argument("Cutoff sequence exceeds supported range");
+        std::vector<std::int64_t> cutoffs;
+        for (int i = first; i < argc; ++i) {
+            auto cutoff = integer(argv[i]);
+            if (cutoff > max_sequence || (!cutoffs.empty() && cutoff <= cutoffs.back())) {
+                throw std::invalid_argument("Cutoffs must be increasing and within range");
+            }
+            cutoffs.push_back(cutoff);
         }
-
+        std::size_t frame = 0;
         OrderBook book;
         std::array<char, max_event_bytes + 2> buffer;
         std::size_t event_count = 0;
@@ -127,11 +133,11 @@ int main(int argc, char** argv) {
             }
             auto row = fields(line);
             auto sequence = integer(row[0]);
-            if (sequence > cutoff) break;
+            if (sequence > cutoffs[frame]) break;
             book.apply(parse_event(row, sequence));
-            if (sequence == cutoff) {
+            if (sequence == cutoffs[frame]) {
                 print_snapshot(book.snapshot());
-                return 0;
+                if (++frame == cutoffs.size()) return 0;
             }
         }
         if (std::cin.bad() || (std::cin.fail() && !std::cin.eof())) {

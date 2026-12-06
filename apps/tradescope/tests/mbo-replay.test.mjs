@@ -64,3 +64,27 @@ test('native replay keeps sequence gaps and hypothetical executions distinct', {
  assert.equal(recovered.book.status, 'ready');
  assert(recovered.book.bids.length > 0 && recovered.book.asks.length > 0);
 });
+
+test('stateful native replay accounts for latency, reserved depth, gaps and costs', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async () => {
+ const {runMboScenario} = await import('../lib/mbo-scenario.mjs');
+ const dataset = await loadMboDataset();
+ const config = {initialCashTicks:'10000000', orders:[
+  {sequence:11,side:'buy',quantity:200,feeBps:5,limitPriceTicks:10005},
+  {sequence:11,side:'buy',quantity:100,limitPriceTicks:10005},
+  {sequence:11,side:'sell',quantity:50,latencyNs:'1'},
+  {sequence:15,side:'sell',quantity:100,latencyNs:'1000000001'},
+  {sequence:21,side:'sell',quantity:1,latencyNs:'1'}
+ ]};
+ const report = await runMboScenario(dataset, config);
+ assert.deepEqual(report, await runMboScenario(dataset, config));
+ assert.deepEqual(report.journal.map(x => x.status),
+  ['filled','partially-filled','book-unavailable','filled','expired-at-cutoff']);
+ assert.equal(report.journal[1].fills[0].quantity, 25);
+ assert.equal(report.journal[2].executionSequence, 13);
+ assert.equal(report.journal[3].executionSequence, 16);
+ assert.equal(report.position, 125);
+ assert.equal(report.cashTicks, '8748174');
+ assert.equal(report.pnlTicks, '-1451');
+});

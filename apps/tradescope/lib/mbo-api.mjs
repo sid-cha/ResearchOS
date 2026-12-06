@@ -1,11 +1,8 @@
-import {execFile} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {reconstructMbo, defaultMarketCoreBinary} from './market-core.mjs';
 import {encodeMboEvents, loadMboDataset} from './mbo-dataset.mjs';
 import {simulateMboSweep} from './mbo-simulation.mjs';
 import {fault} from './research-provider.mjs';
 
-const binaryName = process.platform === 'win32' ? 'market_core_cli.exe' : 'market_core_cli';
-const defaultBinary = fileURLToPath(new URL('../../../engines/market-core/build/' + binaryName, import.meta.url));
 const replayParams = ['sequence', 'side', 'quantity', 'limitPriceTicks', 'feeBps', 'maxSpreadTicks'];
 
 function integer(value, label, min, max) {
@@ -25,31 +22,6 @@ function replayOrder(params) {
   limitPriceTicks: params.has('limitPriceTicks') ? integer(params.get('limitPriceTicks'), 'Limit price', 1, 1000000000) : null,
   feeBps: params.has('feeBps') ? integer(params.get('feeBps'), 'Fee', 0, 10000) : 0
  };
-}
-
-function reconstruct(cliPath, input, event) {
- return new Promise((resolve, reject) => {
-  const child = execFile(cliPath, [String(event.sequence)], {timeout: 3000, maxBuffer: 1024 * 1024}, (error, stdout) => {
-   if (error?.code === 'ENOENT' || error?.code === 'EACCES') {
-    reject(fault('Build the MarketCore CLI to use order book replay on this server.', 503));
-    return;
-   }
-   try {
-    if (error) throw error;
-    const book = JSON.parse(stdout);
-    if (book.sequence !== event.sequence || book.eventTimeNs !== event.eventTimeNs ||
-        !['ready', 'awaiting_reset'].includes(book.status) || !Array.isArray(book.bids) || !Array.isArray(book.asks)) {
-     throw new Error('Unexpected MarketCore output');
-    }
-    resolve(book);
-   } catch {
-    reject(fault('MarketCore could not reconstruct the selected snapshot.', 502));
-   }
-  });
-  // A rejected input or an early cutoff can close the pipe before the full batch is written.
-  child.stdin.on('error', () => {});
-  child.stdin.end(input);
- });
 }
 
 function topOfBookMetrics(book) {
@@ -74,7 +46,7 @@ function strategyDecision(metrics, maxSpreadTicks) {
  return {method: 'max-spread-ioc', maxSpreadTicks, triggered, reason};
 }
 
-export function createMboApi({cliPath = process.env.MARKET_CORE_CLI_PATH || defaultBinary} = {}) {
+export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
  let fixture;
  const snapshots = new Map();
  const reply = (res, status, payload) => {
@@ -113,7 +85,7 @@ export function createMboApi({cliPath = process.env.MARKET_CORE_CLI_PATH || defa
    const order = replayOrder(params);
    const maxSpreadTicks = params.has('maxSpreadTicks') ? integer(params.get('maxSpreadTicks'), 'Maximum spread', 0, 1000000000) : null;
    if (!snapshots.has(sequence)) {
-    snapshots.set(sequence, reconstruct(cliPath, input, event).catch(error => {
+    snapshots.set(sequence, reconstructMbo(cliPath, input, [event]).then(([book]) => book).catch(error => {
      snapshots.delete(sequence);
      throw error;
     }));
