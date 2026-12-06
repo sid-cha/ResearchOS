@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {normalizePrivateMbo,importPrivateMbo,catalogPrivateMbo,readPrivateMbo} from '../lib/private-mbo-store.mjs';
+
+function fixture() {
+ return {schemaVersion:2,datasetId:'offline-test',source:{kind:'operator-import',provider:'Test provider',dataset:'Test fixture',sourceSha256:'a'.repeat(64),capturedAt:'2025-01-06T15:00:00.000Z',rightsReference:'TEST-ONLY',permittedUse:'private-offline-research',redistribution:false},
+ instrument:{id:'TEST:DEMO',symbol:'DEMO',venue:'TEST',currency:'USD',tickSize:'0.01'},
+ session:{startsAt:'2025-01-06T14:30:00Z',endsAt:'2025-01-06T14:31:00Z'},
+ events:[{sequence:1,eventTimeNs:'1736173800000000000',action:'reset'},
+ {sequence:3,eventTimeNs:'1736173801000001000',action:'add',orderId:'101',side:'bid',priceTicks:10004,quantity:180}]};
+}
+test('private metadata, stable hashes, gap disclosure and rights guard',()=>{
+ const f=fixture(), a=normalizePrivateMbo(f);
+ assert.equal(a.manifest.entitlementStatus,'operator-declared-unverified');
+ assert.equal(a.manifest.source.kind,'operator-import');
+ assert.deepEqual(a.manifest.sequenceGaps,[{after:1,before:3}]);
+ assert.deepEqual(normalizePrivateMbo(structuredClone(f)),a);
+ assert.match(a.manifest.datasetSha256,/^[a-f0-9]{64}$/);
+ f.source.rightsReference='OTHER';
+ assert.notEqual(normalizePrivateMbo(f).manifest.datasetSha256,a.manifest.datasetSha256);
+ assert.equal(normalizePrivateMbo(f).manifest.eventSha256,a.manifest.eventSha256);
+ f.source.redistribution=true;
+ assert.throws(()=>normalizePrivateMbo(f),/redistribution/);
+});
+test('invalid ids, timing, missing reset and malformed events fail closed',()=>{
+ const f=fixture(); f.datasetId='../escape';
+ assert.throws(()=>normalizePrivateMbo(f));
+ const g=fixture();g.source.capturedAt='2025-01-06T14:30:00.000Z';
+ assert.throws(()=>normalizePrivateMbo(g),/session close/);
+ const h=fixture();h.events.shift();
+ assert.throws(()=>normalizePrivateMbo(h),/reset/);
+ const i=fixture();i.events[1].quantity=-1;
+ assert.throws(()=>normalizePrivateMbo(i));
+});
+test('atomic import, idempotency, collision rejection, catalog and tamper detection',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'researchos-private-mbo-'));
+ const input=await mkdtemp(join(tmpdir(),'researchos-private-input-'));
+ t.after(()=>Promise.all([rm(root,{recursive:true,force:true}),rm(input,{recursive:true,force:true})]));
+ const path=join(input,'source.json'),f=fixture();
+ await writeFile(path,JSON.stringify(f));
+ const first=await importPrivateMbo(root,path);
+ assert.equal(first.created,true);
+ assert.equal((await importPrivateMbo(root,path)).created,false);
+ assert.deepEqual(await catalogPrivateMbo(root),[first.manifest]);
+ assert.deepEqual((await readPrivateMbo(root,f.datasetId)).manifest,first.manifest);
+ f.events[1].quantity=190; await writeFile(path,JSON.stringify(f));
+ await assert.rejects(importPrivateMbo(root,path),/different content/);
+ assert.equal((await readPrivateMbo(root,f.datasetId)).manifest.datasetSha256,first.manifest.datasetSha256);
+ const stored=join(root,f.datasetId+'.json');
+ const tampered=JSON.parse(await readFile(stored,'utf8'));tampered.normalized.events[1].quantity=200;
+ await writeFile(stored,JSON.stringify(tampered));
+ await assert.rejects(readPrivateMbo(root,f.datasetId),/checksum mismatch/);
+});
