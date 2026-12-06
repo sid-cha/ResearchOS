@@ -12,7 +12,7 @@ vm.runInNewContext(js,ctx,{timeout:1000});
 const model=ctx.window.TradeScopeNavigationModel;
 const pages=['index.html','market-hub.html','commodity.html','source-control.html',
  'transmission-lab.html','fred-research.html','evidence-ledger.html',
- 'geo-exposure.html','exposure-review.html','event-portal.html','market-capture.html','agent-desk.html','agent-validation.html','facility-exposure.html','relationship-verification.html','entity-graph.html','corroboration-case.html','hazard-footprints.html','usgs-shakemap.html','corporate-precursor.html','mechanism-radar.html','climate-numeric.html','source-monitor.html','dynamic-exposure.html','quant-lab.html'];
+ 'geo-exposure.html','exposure-review.html','event-portal.html','market-capture.html','agent-desk.html','agent-validation.html','facility-exposure.html','relationship-verification.html','entity-graph.html','corroboration-case.html','hazard-footprints.html','usgs-shakemap.html','corporate-precursor.html','mechanism-radar.html','climate-numeric.html','source-monitor.html','dynamic-exposure.html','quant-lab.html','research-data.html'];
 const rootTools=new Set(['monitor','blotter','replay','intel','cases','assist','feed-health']);
 const researchTabs=new Set(['company','signals','screener','atlas','monitoring','filings','discovery','crisis','analogues']);
 const marketTabs=new Set(['overview','dashboard','compare','financials','watchlists','screener','themes','macro']);
@@ -53,9 +53,11 @@ test('URL matching, market hash tabs and legacy home aliases are deterministic',
  assert.equal(model.resolve('/market-hub.html','#financials').id,'financials');
  assert.equal(model.resolve('/event-portal.html','#case-study').id,'aviation');
  assert.equal(model.resolve('/event-portal.html','#event-library').id,'global-event-universe');
+ assert.equal(model.resolve('/research-data.html','#futures').id,'futures-statistics');
+ assert.equal(model.resolve('/research-data.html','').id,'data-coverage');
  assert.equal(model.resolve('/','#bogus').id,'monitor');
 });
-test('all ten user-facing pages share the same source-controlled global navigation',async()=>{
+test('all user-facing TradeScope pages share the same source-controlled global navigation',async()=>{
  for(const name of pages){
   const html=await read(name);
   assert.match(html,/<link rel="stylesheet" href="\/hierarchy-navigation\.css">/,name);
@@ -109,6 +111,7 @@ test('shared shell uses native links, an accessible ticker search and a collapse
   append(...items){this.children.push(...items);}
   replaceChildren(...items){this.children=items;}
   setAttribute(k,v){this.attributes[k]=v;}
+  getAttribute(k){return this.attributes[k];}
   addEventListener(event,fn){this.listeners[event]=fn;}
  }
  const header=new Element('header'),oldNav=new Element('nav');
@@ -120,16 +123,22 @@ test('shared shell uses native links, an accessible ticker search and a collapse
   addEventListener:()=>{},requestAnimationFrame:fn=>fn(),history:{pushState(){},replaceState(){}}};
  vm.runInNewContext(js,{window,document,URL,URLSearchParams},{timeout:1000});
  const shell=header.inserted;
- const [row,sections]=shell.children;
- const [primary,search,shortcut,directory]=row.children;
+ const [row,local]=shell.children;
+ const [toggle,sections,related]=local.children;
+ const [primary,search,directory]=row.children;
  assert.equal(primary.attributes['aria-label'],'Workspaces');
  assert.deepEqual(Array.from(primary.children,link=>link.textContent),['Markets','Companies','Events & Climate']);
  assert(primary.children.every(x=>x.tag==='a'));
  assert.equal(primary.children[2].attributes['aria-current'],'location');
  assert.deepEqual(Array.from(sections.children,link=>link.textContent),['Active Events','Case Library','Climate Signals']);
  assert.equal(sections.children[0].attributes['aria-current'],'page');
+ assert.equal(toggle.attributes['aria-controls'],sections.id);
+ assert.equal(toggle.attributes['aria-expanded'],'false');
+ toggle.listeners.click();
+ assert.equal(toggle.attributes['aria-expanded'],'true');
+ assert.equal(related.tag,'details');
+ assert(related.children[1].children.some(link=>link.dataset.navItem==='global-event-universe'));
  assert.equal(search.attributes.role,'search');
- assert.equal(shortcut.href,'/market-hub.html#watchlists');
  assert.equal(directory.tag,'details');
  assert.equal(oldNav.hidden,true);
 });

@@ -8,13 +8,13 @@ body { margin:0; background:var(--ts-canvas); color:var(--ts-ink); font:14px/1.5
 }
 .lab-header .brand { color:var(--ts-ink); font-size:16px; font-weight:850; letter-spacing:.035em; text-decoration:none; }
 .lab-header .brand span, .quant-lab a { color:var(--ts-accent); }
-.quant-lab { max-width:1380px; margin:auto; padding:24px clamp(12px,3vw,32px) 40px; }
+.quant-lab { max-width:1600px; margin:auto; padding:24px clamp(12px,3vw,32px) 40px; }
 .lab-back { font-size:13px; text-underline-offset:3px; }
 .quant-lab h1 { font-size:clamp(23px,4vw,32px); margin:8px 0 2px; }
 .quant-lab h2 { font-size:16px; margin:0 0 9px; }
 .quant-lab h3 { font-size:14px; margin:20px 0 8px; }
 .lab-muted { color:var(--ts-muted); margin:3px 0 15px; }
-.lab-layout { display:grid; grid-template-columns:minmax(240px,330px) minmax(0,1fr); gap:16px; align-items:start; }
+.lab-layout { display:grid; grid-template-columns:clamp(235px,25vw,330px) minmax(0,1fr); gap:16px; align-items:start; }
 .lab-form, .lab-report { min-width:0; padding:16px; border:1px solid var(--ts-border); border-radius:var(--ts-radius); }
 .lab-form fieldset { border:0; padding:0; margin:0 0 12px; min-width:0; }
 .lab-form label { display:grid; gap:3px; color:var(--ts-muted); margin-bottom:9px; font-size:13px; }
@@ -34,7 +34,7 @@ body { margin:0; background:var(--ts-canvas); color:var(--ts-ink); font:14px/1.5
  cursor:pointer;
 }
 .lab-button:disabled { opacity:.55; cursor:default; }
-.lab-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(138px,1fr)); gap:8px; margin:12px 0; }
+.lab-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,138px),1fr)); gap:8px; margin:12px 0; }
 .lab-metric { padding:8px 10px; margin:0; border:1px solid var(--ts-border); border-radius:6px; }
 .lab-metric dt { color:var(--ts-muted); font-size:12px; }
 .lab-metric dd { margin:3px 0 0; font-size:19px; }
@@ -49,4 +49,7 @@ body { margin:0; background:var(--ts-canvas); color:var(--ts-ink); font:14px/1.5
 @media(max-width:760px) {
  .lab-layout { grid-template-columns:1fr; }
  .lab-form, .lab-report { padding:12px; }
+}
+@media(min-width:1000px) and (min-height:650px) {
+ .lab-form { position:sticky; top:12px; max-height:calc(100dvh - 24px); overflow:auto; }
 }
