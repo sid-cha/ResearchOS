@@ -5,6 +5,7 @@ const query=new URLSearchParams(location.search);
 const context=window.TradeScopeNavigationModel.readContext(location.search);
 const symbol=context.symbol||'SPY';
 const mode=location.hash.slice(1);
+if(mode==='mbo-replay')return;
 const prior=new Date();
 const eastern=new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'America/New_York'});
 const yesterday=new Date(Date.parse(eastern.format(prior))-86400000).toISOString().slice(0,10);

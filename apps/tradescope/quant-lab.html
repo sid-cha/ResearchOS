@@ -15,7 +15,7 @@
  <a id="labBack" class="lab-back" href="/market-hub.html#overview">Markets</a>
  <h1 id="labTitle">Quant research</h1>
  <p id="labPurpose" class="lab-muted"></p>
- <div class="lab-layout">
+ <div id="labStudy" class="lab-layout">
   <form id="labForm" class="surface lab-form" aria-labelledby="labInputs">
    <h2 id="labInputs">Inputs</h2>
    <fieldset id="labFields"></fieldset>
@@ -30,9 +30,56 @@
    <div id="labOutput"></div>
   </section>
  </div>
+ <div id="mboWorkbench" class="lab-layout" hidden>
+  <div class="surface lab-form">
+   <h2>Replay controls</h2>
+   <label for="mboSequence">Through event</label>
+   <select id="mboSequence" disabled></select>
+   <div class="mbo-step">
+    <button id="mboPrevious" class="lab-button" type="button" disabled>Previous event</button>
+    <button id="mboNext" class="lab-button" type="button" disabled>Next event</button>
+   </div>
+   <form id="mboOrder">
+    <h3>Hypothetical order</h3>
+    <fieldset id="mboOrderFields" disabled>
+     <label>Side
+      <select name="side"><option value="buy">Buy</option><option value="sell">Sell</option></select>
+     </label>
+     <label>Quantity (shares)
+      <input name="quantity" type="number" min="1" max="1000000" step="1" value="200" required>
+     </label>
+     <label>Limit price (ticks, optional)
+      <input name="limitPriceTicks" type="number" min="1" max="1000000000" step="1" placeholder="Market order">
+     </label>
+     <label>Fee (basis points)
+      <input name="feeBps" type="number" min="0" max="10000" step="1" value="0" required>
+     </label>
+     <label>Maximum spread (ticks, optional)
+      <input name="maxSpreadTicks" type="number" min="0" max="1000000000" step="1" placeholder="No spread filter">
+     </label>
+     <button class="lab-button primary" type="submit">Simulate execution</button>
+    </fieldset>
+   </form>
+  </div>
+  <section class="surface lab-report" aria-labelledby="mboResults">
+   <div class="lab-report-header">
+    <h2 id="mboResults">Order book</h2>
+    <button id="mboRetry" class="lab-button" type="button" hidden>Retry</button>
+    <button id="mboDownload" class="lab-button" type="button" hidden>Download report</button>
+   </div>
+   <p id="mboStatus" class="lab-muted" role="status">Loading the synthetic dataset…</p>
+   <div id="mboBook"></div>
+   <div id="mboSimulation"></div>
+   <details id="mboProvenance" hidden>
+    <summary>Dataset provenance</summary>
+    <dl id="mboManifest" class="mbo-manifest"></dl>
+   </details>
+  </section>
+ </div>
 </main>
 <script src="/theme-controls.js"></script>
 <script src="/hierarchy-navigation.js"></script>
 <script src="/quant-lab.js" defer></script>
+<script src="/mbo-workbench.js" defer></script>
 </body>
 </html>

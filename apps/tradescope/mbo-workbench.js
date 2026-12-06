@@ -1,0 +1,226 @@
+(()=>{
+'use strict';
+
+if(location.hash!=='#mbo-replay')return;
+
+const byId=id=>document.getElementById(id);
+const sequence=byId('mboSequence');
+const previous=byId('mboPrevious'),next=byId('mboNext');
+const order=byId('mboOrder'),fields=byId('mboOrderFields');
+const status=byId('mboStatus'),book=byId('mboBook'),simulation=byId('mboSimulation');
+const download=byId('mboDownload'),retry=byId('mboRetry');
+const endpoint='/api/research/mbo/';
+let manifest,result,activeRequest,lastOrder;
+
+const element=(tag,text,className)=>{
+ const node=document.createElement(tag);
+ if(text!=null)node.textContent=text;
+ if(className)node.className=className;
+ return node;
+};
+const format=value=>Number.isFinite(value)?value.toLocaleString('en-US',{maximumFractionDigits:3}):'—';
+const percent=value=>Number.isFinite(value)?format(value*100)+'%':'—';
+function utc(value){
+ const nanoseconds=BigInt(value);
+ const milliseconds=new Date(Number(nanoseconds/1000000n)).toISOString();
+ return milliseconds.slice(0,-1)+(nanoseconds%1000000n).toString().padStart(6,'0')+'Z';
+}
+async function read(path,signal){
+ const timeout=AbortSignal.timeout(15000);
+ const response=await fetch(endpoint+path,{cache:'no-store',signal:signal?AbortSignal.any([signal,timeout]):timeout});
+ const payload=await response.json().catch(()=>null);
+ if(!response.ok||!payload)throw Error(payload?.error||'Replay requires the local TradeScope server and a MarketCore build.');
+ return payload;
+}
+function table(headers,rows){
+ const wrapper=element('div',null,'lab-table');
+ const table=element('table'),head=element('thead'),heading=element('tr'),body=element('tbody');
+ for(const title of headers){
+  const cell=element('th',title);
+  cell.scope='col';
+  heading.append(cell);
+ }
+ for(const values of rows){
+  const row=element('tr');
+  for(const value of values)row.append(element('td',value));
+  body.append(row);
+ }
+ head.append(heading);
+ table.append(head,body);
+ wrapper.append(table);
+ return wrapper;
+}
+function metrics(values){
+ const items=element('div',null,'lab-metrics');
+ for(const [label,value] of values){
+  const metric=element('dl',null,'lab-metric');
+  metric.append(element('dt',label),element('dd',value));
+  items.append(metric);
+ }
+ return items;
+}
+function renderBook(snapshot,values){
+ if(snapshot.status==='awaiting_reset'){
+  book.append(element('p','A sequence gap interrupted reconstruction. Depth becomes available after the next reset.'));
+  return;
+ }
+ book.append(metrics([
+  ['Spread (ticks)',format(values.spreadTicks)],
+  ['Midpoint (ticks)',format(values.midTicks)],
+  ['Top-of-book imbalance',percent(values.imbalance)]
+ ]));
+ const depth=element('div',null,'mbo-depth'),levelThree=[];
+ for(const [label,levels] of [['Bid',snapshot.bids],['Ask',snapshot.asks]]){
+  const side=element('section');
+  side.append(element('h3',label+' depth'));
+  side.append(levels.length?table(['Price (ticks)','Shares','Orders'],levels.map(level=>[
+   format(level.priceTicks),format(level.quantity),format(level.orders.length)
+  ])):element('p','No resting orders.'));
+  for(const level of levels){
+   for(const resting of level.orders)levelThree.push([label,format(level.priceTicks),resting.orderId,format(resting.quantity)]);
+  }
+  depth.append(side);
+ }
+ book.append(depth);
+ if(levelThree.length){
+  const details=element('details');
+  details.append(element('summary','Individual orders'),table(['Side','Price (ticks)','Order ID','Shares'],levelThree));
+  book.append(details);
+ }
+}
+function renderSimulation(outcome,decision){
+ if(!outcome&&!decision)return;
+ simulation.append(element('h3','Hypothetical execution'));
+ if(decision)simulation.append(element('p',decision.reason));
+ if(!outcome)return;
+ const {side,quantity,limitPriceTicks,feeBps}=outcome.order;
+ const execution=side==='buy'?'Buy':'Sell';
+ const limit=limitPriceTicks==null?'market price':'limit '+format(limitPriceTicks)+' ticks';
+ simulation.append(element('p',execution+' '+format(quantity)+' shares · '+limit+' · '+format(feeBps)+' bps fee','lab-source'));
+ simulation.append(metrics([
+  ['Filled shares',format(outcome.filledQuantity)],
+  ['Unfilled shares',format(outcome.unfilledQuantity)],
+  ['Notional (tick × shares)',format(outcome.totalNotionalTicks)],
+  ['Fee (tick × shares)',format(outcome.feeTicks)]
+ ]));
+ if(outcome.fills.length){
+  simulation.append(table(['Fill price (ticks)','Shares'],outcome.fills.map(fill=>[format(fill.priceTicks),format(fill.quantity)])));
+ }
+ const limits=element('ul');
+ for(const limit of outcome.limitations)limits.append(element('li',limit));
+ simulation.append(limits);
+}
+function renderManifest(data){
+ const {instrument,session}=data;
+ const values=[
+  ['Dataset',data.datasetId],
+  ['Source',data.source.description],
+  ['Instrument',instrument.symbol+' · '+instrument.venue+' · '+instrument.currency],
+  ['Tick size',instrument.tickSize+' '+instrument.currency],
+  ['Session (UTC)',session.startsAt+' to '+session.endsAt],
+  ['Events',format(data.eventCount)+' · sequences '+data.firstSequence+'–'+data.lastSequence],
+  ['Event SHA-256',data.sha256]
+ ];
+ const children=values.flatMap(([key,value])=>[element('dt',key),element('dd',String(value))]);
+ byId('mboManifest').replaceChildren(...children);
+ byId('mboProvenance').hidden=false;
+}
+function updateSteps(){
+ previous.disabled=sequence.selectedIndex<=0;
+ next.disabled=sequence.selectedIndex<0||sequence.selectedIndex>=sequence.options.length-1;
+}
+function failed(error){
+ status.textContent=error.name==='TimeoutError'?'Replay request timed out.':error.message;
+ retry.hidden=false;
+}
+async function replay(parameters=null){
+ lastOrder=parameters;
+ activeRequest?.abort();
+ const request=new AbortController();
+ activeRequest=request;
+ result=null;
+ retry.hidden=true;
+ download.hidden=true;
+ fields.disabled=true;
+ book.replaceChildren();
+ simulation.replaceChildren();
+ status.textContent=parameters?'Simulating execution…':'Reconstructing the order book…';
+ const query=new URLSearchParams(parameters??undefined);
+ query.set('sequence',sequence.value);
+ try{
+  const report=await read('replay?'+query,request.signal);
+  if(activeRequest!==request)return;
+  renderBook(report.book,report.metrics);
+  renderSimulation(report.simulation,report.decision);
+  status.textContent='Synthetic dataset · Sequence '+report.book.sequence+' · '+utc(report.book.eventTimeNs);
+  result=report;
+  download.hidden=false;
+ }catch(error){
+  if(activeRequest!==request)return;
+  book.replaceChildren();
+  simulation.replaceChildren();
+  failed(error);
+ }finally{
+  if(activeRequest===request){
+   activeRequest=null;
+   fields.disabled=result?.book.status!=='ready';
+  }
+ }
+}
+function selectEvent(){
+ const url=new URL(location.href);
+ url.searchParams.set('sequence',sequence.value);
+ history.replaceState(null,'',url);
+ updateSteps();
+ void replay();
+}
+async function loadDataset(){
+ retry.hidden=true;
+ status.textContent='Loading the synthetic dataset…';
+ try{
+  const data=await read('dataset');
+  renderManifest(data.manifest);
+  for(const event of data.events){
+   const label='#'+event.sequence+' · '+event.action+(event.side?' '+event.side:'');
+   const option=element('option',label);
+   option.value=String(event.sequence);
+   sequence.append(option);
+  }
+  const cutoff=new URLSearchParams(location.search).get('sequence');
+  const index=data.events.findIndex(event=>String(event.sequence)===cutoff);
+  sequence.selectedIndex=index>=0?index:data.events.length-1;
+  manifest=data.manifest;
+  sequence.disabled=false;
+  updateSteps();
+  void replay();
+ }catch(error){failed(error);}
+}
+
+byId('labTitle').textContent='Order book replay';
+byId('labPurpose').textContent='Reconstruct a synthetic market-by-order feed and simulate immediate execution against displayed depth.';
+byId('labBack').href='/#monitor';
+byId('labBack').textContent='Intraday';
+byId('labStudy').hidden=true;
+byId('mboWorkbench').hidden=false;
+window.addEventListener('hashchange',()=>{if(location.hash!=='#mbo-replay')location.reload();});
+sequence.addEventListener('change',selectEvent);
+previous.addEventListener('click',()=>{sequence.selectedIndex--;selectEvent();});
+next.addEventListener('click',()=>{sequence.selectedIndex++;selectEvent();});
+order.addEventListener('submit',event=>{
+ event.preventDefault();
+ const parameters=new URLSearchParams();
+ for(const [key,value] of new FormData(order))if(value!=='')parameters.set(key,value);
+ void replay(parameters);
+});
+retry.addEventListener('click',()=>{if(manifest)void replay(lastOrder);else void loadDataset();});
+download.addEventListener('click',()=>{
+ if(!result)return;
+ const url=URL.createObjectURL(new Blob([JSON.stringify({manifest,...result},null,2)],{type:'application/json'}));
+ const link=element('a');
+ link.href=url;
+ link.download='tradescope-mbo-'+result.book.sequence+'.json';
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+void loadDataset();
+})();

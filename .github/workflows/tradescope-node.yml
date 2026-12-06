@@ -4,6 +4,8 @@ on:
     paths:
       - 'apps/tradescope/**'
       - 'apps/ml/**'
+      - 'contracts/market-data/**'
+      - 'engines/market-core/**'
       - 'engines/quant-core/**'
       - '.github/workflows/tradescope-node.yml'
   push:
@@ -12,6 +14,8 @@ on:
     paths:
       - 'apps/tradescope/**'
       - 'apps/ml/**'
+      - 'contracts/market-data/**'
+      - 'engines/market-core/**'
       - '.github/workflows/tradescope-node.yml'
 permissions:
   contents: read
@@ -50,6 +54,23 @@ jobs:
         env:
           REQUIRE_QUANT_CORE: '1'
         run: node --test apps/tradescope/tests/quant-core-parity.test.mjs
+  market-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build MarketCore and check reconstruction invariants
+        run: |
+          cmake -S engines/market-core -B engines/market-core/build -DCMAKE_BUILD_TYPE=Debug
+          cmake --build engines/market-core/build --parallel 2
+          ctest --test-dir engines/market-core/build --output-on-failure
+      - name: Check synthetic replay through the TradeScope API
+        env:
+          REQUIRE_MARKET_CORE: '1'
+        run: node --test apps/tradescope/tests/mbo-replay.test.mjs
   python-research:
     runs-on: ubuntu-latest
     timeout-minutes: 10

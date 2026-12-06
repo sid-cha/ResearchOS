@@ -9,6 +9,7 @@ const TREE=[
    {id:'feed-health',label:'Feed Integrity',href:'/#feed-health'},
    {id:'recordings',label:'Capture & Replay',href:'/market-capture.html'},
    {id:'replay',label:'Replay Lab',href:'/#replay'},
+   {id:'mbo-replay',label:'Order Book Replay',href:'/quant-lab.html#mbo-replay'},
    {id:'quant-strategy',label:'Strategy Replay',href:'/quant-lab.html#strategy'}]},
   {id:'market-data',label:'Market Data',tools:[
    {id:'overview',label:'Market Dashboard',href:'/market-hub.html#overview'},
@@ -119,7 +120,7 @@ const workspaces=[
   {id:'market-screener',label:'Screener',related:['screener','atlas']},
   {id:'watchlists',label:'Watchlists',related:['signals','monitoring','quant-stress','quant-factors','quant-allocation']},
   {id:'macro',label:'Macro',related:['vintage','cpi-releases','data-coverage','futures-statistics','quant-rates']},
-  {id:'monitor',label:'Intraday',related:['blotter','feed-health','replay','recordings','quant-strategy']}
+  {id:'monitor',label:'Intraday',related:['blotter','feed-health','replay','recordings','quant-strategy','mbo-replay']}
  ]},
  {id:'companies',label:'Companies',default:'dashboard',tabs:[
   {id:'dashboard',label:'Price',related:['compare','option-chain','quant-options','quant-volatility','quant-pairs']},

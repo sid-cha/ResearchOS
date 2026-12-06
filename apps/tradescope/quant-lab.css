@@ -46,10 +46,18 @@ body { margin:0; background:var(--ts-canvas); color:var(--ts-ink); font:14px/1.5
 .lab-source, .lab-report details { color:var(--ts-muted); font-size:13px; }
 .lab-report details ul { padding-left:18px; }
 .lab-form [hidden], .lab-report [hidden] { display:none; }
+.lab-layout[hidden] { display:none; }
+.mbo-step { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 16px; }
+.mbo-depth { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.mbo-depth h3 { margin-top:0; }
+.mbo-manifest { display:grid; gap:3px; }
+.mbo-manifest dt { color:var(--ts-ink); }
+.mbo-manifest dd { margin:0 0 8px; overflow-wrap:anywhere; }
 @media(max-width:760px) {
  .lab-layout { grid-template-columns:1fr; }
  .lab-form, .lab-report { padding:12px; }
 }
+@media(max-width:470px) { .mbo-depth { grid-template-columns:1fr; } }
 @media(min-width:1000px) and (min-height:650px) {
  .lab-form { position:sticky; top:12px; max-height:calc(100dvh - 24px); overflow:auto; }
 }

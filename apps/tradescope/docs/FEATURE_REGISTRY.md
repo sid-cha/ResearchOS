@@ -2,11 +2,13 @@
 
 Source inventory for ResearchOS blueprint Sprint 9 at main commit
 `238ee1dd3441798199adfccb40d9141ae6d3fd1a`, which includes the responsive
-workspaces in [PR #23](https://github.com/sid-cha/ResearchOS/pull/23).
+workspaces in PR #23, with the Order Book Replay addition from PR #25.
+[Responsive workspaces](https://github.com/sid-cha/ResearchOS/pull/23) ·
+[Quantitative infrastructure](https://github.com/sid-cha/ResearchOS/pull/25)
 
 The top-level workspaces are **Markets**, **Companies**, and **Events & Climate**.
 Use **Settings & tools** to find the full tool directory, including research agents
-and operations. Paths below are same-origin bookmarks. The registry covers all 80
+and operations. Paths below are same-origin bookmarks. The registry covers all 81
 tool entries in the [navigation model](../hierarchy-navigation.js).
 
 Current owners are the relevant server modules under `apps/tradescope/lib/`
@@ -28,6 +30,7 @@ predictive counts through a CLI with a JavaScript fallback. See the
 | Watchlists, local monitoring and portfolio risk | `/market-hub.html#watchlists`, `/#research/monitoring` | `research-universe.mjs`, `research-monitor.mjs`, `research-java.mjs`, `portfolio-risk-api.mjs` | WorkflowCore and RiskCore. Check copied screen revisions, local scheduling and dated common-price coverage for VaR and ES. |
 | Monitor, Blotter, Feed Integrity and Replay Lab | `/#monitor`, `/#blotter`, `/#feed-health`, `/#replay` | `server.mjs` in the app root, `alpaca-stream.mjs`, `market-sse.mjs`, `alpaca-snapshots.mjs`, `monitor-chart-api.mjs`, `intraday-chart.mjs`, `predictive-baseline.mjs`, `quant-core-adapter.mjs` | DataCore, QuantCore and ReplayCore. Test synthetic mode offline, authenticated IEX/SIP separately, and candle-based historical frequencies with sample abstention. Historical trade samples are capped at the newest 1,000 records. |
 | Capture & Replay | `/market-capture.html` | `market-capture.mjs`, `intraday-replay.mjs` | DataCore and ReplayCore. Capture requires local opt-in and retention-rights acknowledgement. Check checksums and interruption markers. |
+| Order Book Replay | `/quant-lab.html#mbo-replay` | `mbo-dataset.mjs`, `mbo-api.mjs`, `mbo-simulation.mjs`, [MarketCore](../../../engines/market-core) | Replay a synthetic market-by-order dataset at an event cutoff. Inspect depth, simulate a displayed-liquidity sweep, and export an experiment report. [Build and workflow](../../../docs/RESEARCHOS_SPRINT_9_QUANT_INFRASTRUCTURE.md) |
 | Strategy replay, volatility and pairs | `/quant-lab.html#strategy`, `/quant-lab.html#volatility`, `/quant-lab.html#pairs` | `quant-lab.mjs`, `quant-runs.mjs` | QuantCore, ReplayCore and WorkflowCore. Check chronological splits, costs, baselines and local saved-run provenance. |
 | Stress, factor exposure and allocation | `/quant-lab.html#stress`, `/quant-lab.html#factors`, `/quant-lab.html#allocation` | `quant-lab.mjs`, `quant-runs.mjs`, `market-hub.mjs` | RiskCore and QuantCore. Check eligible dates, weighting, common data coverage and report inputs. |
 | Rates and manual derivatives pricing | `/market-hub.html#macro`, `/quant-lab.html#rates`, `/quant-lab.html#options` | `market-hub.mjs`, `quant-lab.mjs`, `research-provider.mjs` | DataCore and PricingCore. Check observed curve date, assumptions and BSM/CRR, IV and bond conventions. |
@@ -66,8 +69,8 @@ predictive counts through a CLI with a JavaScript fallback. See the
   provider. [Case Library client](../crisis-workspace.js) ·
   [PR #21 acceptance plan](PR21_FEATURES_AND_TEST_PLAN.md)
 - Deployment acceptance still requires browser coverage, provider authorization
-  and data rights. Market-by-order reconstruction, a queue-based simulation
-  engine and broker execution have no current route in this registry. The
-  offline archive and model CLI is a separate entry point.
+  and data rights. Order Book Replay uses the bundled synthetic dataset.
+  Queue-based execution simulation and broker connectivity remain future work.
+  The offline archive and model CLI is a separate entry point.
   [TradeScope setup and research commands](../README.md) ·
   [Python CLI](../../../apps/ml/market_research.py)

@@ -6,6 +6,7 @@ Audit date **December 6, 2026**. The fresh-clone baseline is [ResearchOS main at
 | --- | --- | --- |
 | ResearchOS master blueprint | Verified baseline, feature registry and architecture decisions | In progress. The checks below, [route and feature inventory](FEATURE_REGISTRY.md) and [proposed architecture decisions](../../../docs/decisions/WORKBENCH_FOUNDATION.md) establish the first pass. Complete provider and workflow acceptance before closing it. |
 | TradeScope P0 execution register | Two independently evidenced event–commodity–issuer studies | Open. Hurricane Ian and Belarus potash are functional pilots. Independent issuer materiality, mechanism validation and sourced market outcomes remain open. [P0 register](P0_EXECUTION_REGISTER.md) |
+| Quantitative infrastructure development | Integrated DataCore, MarketCore, simulation, strategy and TradeScope workflows | In development in PR #25, beginning with a synthetic replay experiment. [Development scope](../../../docs/RESEARCHOS_SPRINT_9_QUANT_INFRASTRUCTURE.md) |
 
 ## Executed checks
 

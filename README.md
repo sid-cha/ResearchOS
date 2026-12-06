@@ -100,4 +100,6 @@ Run `npm.cmd test` and `npm.cmd run build:static` from `apps/tradescope` on Wind
 
 See the [TradeScope Sprint 9 baseline](apps/tradescope/docs/SPRINT_9_BASELINE.md) for executed checks, the feature registry and remaining acceptance work.
 
+See [Sprint 9 quantitative infrastructure](docs/RESEARCHOS_SPRINT_9_QUANT_INFRASTRUCTURE.md) to build MarketCore and run the TradeScope Order Book Replay experiment.
+
 Release evidence and provider limits are recorded in the [feature inventory](apps/tradescope/docs/FEATURE_STATUS.md), [requirements mapping](apps/tradescope/docs/NEXT_RESEARCH_INTELLIGENCE.md) and [v0.9 verification](apps/tradescope/docs/V09_VERIFICATION.md). Keep real keys, service tokens and private local stores out of Git, screenshots and shared archives. The local setup is not a public authenticated deployment or a validated forecasting product.

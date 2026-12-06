@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {test} from 'node:test';
+import {createMboApi} from '../lib/mbo-api.mjs';
+import {loadMboDataset} from '../lib/mbo-dataset.mjs';
+
+async function withApi(t, options) {
+ const api = createMboApi(options);
+ const server = createServer((req, res) => api(req, res, new URL(req.url, 'http://localhost')));
+ server.listen(0, '127.0.0.1');
+ await once(server, 'listening');
+ t.after(() => new Promise(resolve => server.close(resolve)));
+ const base = 'http://127.0.0.1:' + server.address().port + '/api/research/mbo/';
+ return async path => {
+  const response = await fetch(base + path);
+  return {status: response.status, body: await response.json()};
+ };
+}
+
+test('synthetic replay advertises its versioned data and reports a missing native engine', async t => {
+ const dataset = await loadMboDataset();
+ const call = await withApi(t, {cliPath: '/marketcore-cli-not-installed'});
+ const {status, body} = await call('dataset');
+ assert.equal(status, 200);
+ assert.deepEqual(body, dataset);
+ assert.equal(body.manifest.source.kind, 'synthetic');
+ assert.match(body.manifest.sha256, /^[a-f0-9]{64}$/);
+ const unavailable = await call('replay?sequence=' + body.manifest.firstSequence);
+ assert.equal(unavailable.status, 503);
+ assert.match(unavailable.body.error, /Build the MarketCore CLI/);
+ assert.equal((await call('replay?sequence=1&sequence=2')).status, 400);
+});
+
+test('native replay keeps sequence gaps and hypothetical executions distinct', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async t => {
+ const call = await withApi(t);
+ const {body: dataset} = await call('dataset');
+ const scenario = 'replay?sequence=11&side=buy&quantity=200&feeBps=5';
+ const {status, body: replay} = await call(scenario);
+ assert.equal(status, 200);
+ assert.equal(replay.engine, 'market-core-cpp');
+ assert.equal(replay.sha256, dataset.manifest.sha256);
+ assert.equal(replay.book.sequence, 11);
+ assert.equal(replay.book.status, 'ready');
+ assert(replay.metrics.spreadTicks > 0);
+ assert(replay.simulation.filledQuantity > 0);
+ assert.deepEqual((await call(scenario)).body, replay);
+
+ const skipped = (await call(scenario + '&maxSpreadTicks=0')).body;
+ assert.equal(skipped.decision.triggered, false);
+ assert.equal(skipped.simulation, null);
+
+ assert.equal((await call('replay?sequence=12')).status, 404);
+ const gap = (await call('replay?sequence=13&side=buy&quantity=200')).body;
+ assert.equal(gap.book.status, 'awaiting_reset');
+ assert.deepEqual([gap.book.bids, gap.book.asks], [[], []]);
+ assert.equal(gap.metrics.spreadTicks, null);
+ assert.equal(gap.simulation.status, 'book-unavailable');
+ assert.equal(gap.simulation.filledQuantity, 0);
+
+ const recovered = (await call('replay?sequence=' + dataset.manifest.lastSequence)).body;
+ assert.equal(recovered.book.status, 'ready');
+ assert(recovered.book.bids.length > 0 && recovered.book.asks.length > 0);
+});
