@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'apps/tradescope/**'
+      - 'apps/ml/**'
       - 'engines/quant-core/**'
       - '.github/workflows/tradescope-node.yml'
   push:
@@ -10,6 +11,7 @@ on:
       - 'feature/tradescope-v010-discovery-case-workflow'
     paths:
       - 'apps/tradescope/**'
+      - 'apps/ml/**'
       - '.github/workflows/tradescope-node.yml'
 permissions:
   contents: read
@@ -22,6 +24,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install locked TradeScope dependencies
+        working-directory: apps/tradescope
+        run: npm ci
       - name: Check syntax and regression suite
         working-directory: apps/tradescope
         run: npm test
@@ -45,3 +50,17 @@ jobs:
         env:
           REQUIRE_QUANT_CORE: '1'
         run: node --test apps/tradescope/tests/quant-core-parity.test.mjs
+  python-research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: apps/ml/requirements-market-research.txt
+      - name: Install market-research dependencies
+        run: python -m pip install -r apps/ml/requirements-market-research.txt
+      - name: Run research and risk tests
+        run: python -m unittest discover -s apps/ml -p 'test_*.py'
