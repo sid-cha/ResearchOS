@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(quant_core
   src/quant_core.cpp
+  src/series.cpp
 )
 target_include_directories(quant_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/include

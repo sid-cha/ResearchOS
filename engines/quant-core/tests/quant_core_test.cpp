@@ -1,4 +1,7 @@
 #include "quant_core/ohlcv.hpp"
+#include "quant_core/series.hpp"
+
+#include <limits>
 
 #include <cassert>
 #include <cmath>
@@ -12,6 +15,26 @@ const int64_t BASE_TS = 1794321000000LL;
 
 quant_core::OhlcvBar make_bar(int idx, double o, double h, double l, double c, double v = 1000.0) {
   return quant_core::OhlcvBar{BASE_TS + static_cast<int64_t>(idx) * STEP_5M, o, h, l, c, v};
+}
+
+void test_series() {
+  const std::vector<double> x{1, 2, 3, 4};
+  const std::vector<double> y{4, 3, 2, 1};
+  const std::vector<double> constant{2, 2, 2, 2};
+  const auto stats = quant_core::summarize_window(x, y).value();
+  assert(std::abs(*stats.sample_variance - 5.0 / 3.0) < 1e-12);
+  assert(std::abs(*stats.sample_covariance + 5.0 / 3.0) < 1e-12);
+  assert(std::abs(*stats.correlation + 1.0) < 1e-12);
+  assert(!quant_core::summarize_window(x, constant)->correlation);
+  assert(!quant_core::last_sample_zscore(constant));
+  assert(quant_core::linear_quantile(x, 0.25) == 1.75);
+  assert(quant_core::simple_returns(x)[1] == 1.0);
+  const std::vector<double> missing{1, std::numeric_limits<double>::quiet_NaN(), 3, 5};
+  const auto rolling = quant_core::rolling_statistics(missing, 2);
+  assert(!rolling[0] && !rolling[1] && !rolling[2]);
+  assert(rolling[3]->mean == 4 && rolling[3]->sample_variance == 2);
+  const auto smoothed = quant_core::ewma(missing, 0.5);
+  assert(!smoothed[1] && smoothed[2] == 3 && smoothed[3] == 4);
 }
 
 void test_pattern_precedence() {
@@ -73,6 +96,7 @@ void test_predictive_horizon_and_abstention() {
 }  // namespace
 
 int main() {
+  test_series();
   test_pattern_precedence();
   test_sma_and_missing_data();
   test_predictive_horizon_and_abstention();
