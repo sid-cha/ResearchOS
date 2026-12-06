@@ -129,3 +129,27 @@ test('workbench scenarios accept bounded JSON and use only the bundled dataset',
  assert.equal(reply.body.manifest.source.kind, 'synthetic');
  assert.equal(reply.body.position, 10);
 });
+
+test('Agent Desk runs bounded synthetic challenges behind its local-write guard', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async t => {
+ const {createResearchAgentDeskApi} = await import('../lib/research-agent-desk.mjs');
+ const api = createResearchAgentDeskApi({host:'127.0.0.1'});
+ const server = createServer((req,res) => api(req,res,new URL(req.url,'http://localhost')));
+ server.listen(0,'127.0.0.1');
+ await once(server,'listening');
+ t.after(() => new Promise(resolve => server.close(resolve)));
+ const url = 'http://127.0.0.1:' + server.address().port + '/api/agent-desk/quant-review';
+ const body = JSON.stringify({initialCashTicks:'1000000', throughSequence:11,
+  orders:[{sequence:11,side:'buy',quantity:10}]});
+ const headers = {'Content-Type':'application/json'};
+ assert.equal((await fetch(url,{method:'POST',headers,body})).status,403);
+ headers['X-ResearchOS-Agent-Run']='1';
+ const result = await fetch(url,{method:'POST',headers,body});
+ assert.equal(result.status,200);
+ const report = await result.json();
+ assert.equal(report.disposition,'human-review-required');
+ assert.equal(report.manifest.source.kind,'synthetic');
+ assert.equal(report.baseline.fills,10);
+ assert.equal(report.challenges[1].fills,0);
+});

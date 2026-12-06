@@ -113,6 +113,19 @@ async function run(){
  }catch(e){text('deskStatus','Research run could not complete: '+e.message);}
  finally{active=false;el('deskRun').disabled=!ready||!el('deskEvent').value;}
 }
+el('deskQuantRun').addEventListener('click',async()=>{
+ const button=el('deskQuantRun'), report=el('deskQuantReport');
+ button.disabled=true;
+ report.hidden=true;
+ text('deskQuantStatus','Replaying the baseline and two cost and latency challenges…');
+ try{
+  const result=await api('quant-review',{method:'POST',body:JSON.parse(el('deskQuantConfig').value)});
+  report.textContent=JSON.stringify(result,null,2);
+  report.hidden=false;
+  text('deskQuantStatus','Synthetic evidence and challenge results ready for human review.');
+ }catch(error){text('deskQuantStatus',error.message);}
+ finally{button.disabled=false;}
+});
 el('deskEvent').addEventListener('change',()=>{el('deskRun').disabled=!ready||!el('deskEvent').value||active;});
 el('deskRun').addEventListener('click',()=>void run());
 el('deskReloadEvents').addEventListener('click',()=>void loadEvents().catch(e=>text('deskStatus',e.message)));

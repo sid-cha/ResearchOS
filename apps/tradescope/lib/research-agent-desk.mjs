@@ -1,3 +1,4 @@
+import {reviewSyntheticExperiment} from './quant-experiment-review.mjs';
 /**
  * v0.34 Research Agent Desk: six deterministic, permission-free research stages;
  * optional independent local-only analyst/challenger proposals; tamper-evident local run book.
@@ -221,6 +222,7 @@ export function createResearchAgentDesk({collector,model=createLocalModelAdapter
 }
 const send=(res,status,payload)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(payload));};
 export function createResearchAgentDeskApi({desk,host='127.0.0.1'}={}){
+ let reviewingExperiment=false;
  return async(req,res,u)=>{
   if(!u.pathname.startsWith('/api/agent-desk/'))return false;
   try{
@@ -229,7 +231,7 @@ export function createResearchAgentDeskApi({desk,host='127.0.0.1'}={}){
    else if(op==='runs'&&req.method==='GET'&&!u.searchParams.size)send(res,200,await desk.runs());
    else if(op==='run'&&req.method==='GET'&&u.searchParams.size===1&&u.searchParams.getAll('id').length===1)
     send(res,200,await desk.get(u.searchParams.get('id')));
-   else if(op==='run'&&req.method==='POST'){
+   else if((op==='run'||op==='quant-review')&&req.method==='POST'){
     if(u.searchParams.size)throw fail('Agent run query arguments not supported');
     if(!['127.0.0.1','localhost','::1'].includes(host)||
       req.headers['x-researchos-agent-run']!=='1'||
@@ -238,14 +240,25 @@ export function createResearchAgentDeskApi({desk,host='127.0.0.1'}={}){
       throw fail('Same-origin explicit local research request required',403);
     if(req.headers['content-type']?.split(';')[0].trim()!=='application/json')
       throw fail('JSON request required',415);
+    const maxBytes=op==='quant-review'?16384:800;
     let raw='',total=0;
-    for await(const part of req){total+=part.length;if(total>800)throw fail('Research request too large',413);raw+=part;}
+    for await(const part of req.iterator({destroyOnReturn:false})){
+     total+=part.length;if(total>maxBytes)throw fail('Research request too large',413);raw+=part;
+    }
     let args;try{args=JSON.parse(raw);}catch{throw fail('Invalid JSON');}
+    if(op==='quant-review'){
+     if(reviewingExperiment)throw fail('An experiment review is already running',409);
+     reviewingExperiment=true;
+     try{send(res,200,await reviewSyntheticExperiment(args));}
+     catch(error){throw error.status?error:fail(error.message);}
+     finally{reviewingExperiment=false;}
+     return true;
+    }
     if(!args||typeof args!=='object'||Array.isArray(args)||
      Object.keys(args).some(k=>!['eventId','asOf','mode'].includes(k)))throw fail('Invalid research run parameters');
     send(res,200,await desk.run(args));
    }else throw fail('Unsupported Research Agent Desk operation',404);
-  }catch(e){send(res,[400,403,404,409,413,415,500,503].includes(e?.status)?e.status:503,
+  }catch(e){send(res,[400,403,404,409,413,415,500,502,503].includes(e?.status)?e.status:503,
     {error:e?.status?e.message:'Research Agent Desk unavailable'});}
   return true;
  };
