@@ -1,6 +1,12 @@
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
+import {maxSpreadDecision} from './mbo-strategy.mjs';
 import {simulateMboSweep} from './mbo-simulation.mjs';
+
+function requireFields(value, fields) {
+ if (!value || typeof value !== 'object' || Array.isArray(value) ||
+     Object.keys(value).some(key => !fields.includes(key))) throw new Error('Unsupported scenario configuration');
+}
 
 function liquidity(levels, consumed) {
  return levels.map(level => {
@@ -26,34 +32,45 @@ function reserve(levels, fills, consumed) {
 }
 
 export async function runMboScenario({manifest, events}, configuration, cli = defaultMarketCoreBinary()) {
+ requireFields(configuration, ['initialCashTicks','orders','throughSequence']);
  const {initialCashTicks, orders, throughSequence = manifest.lastSequence} = configuration ?? {};
  if (typeof initialCashTicks !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(initialCashTicks) ||
-     !Array.isArray(orders) || !orders.length || orders.length > 64) {
-  throw new Error('Supply decimal initialCashTicks and 1 to 64 orders');
+     !Array.isArray(orders) || !orders.length || orders.length > 63) {
+  throw new Error('Supply decimal initialCashTicks and 1 to 63 orders');
  }
  const finalIndex = events.findIndex(event => event.sequence === throughSequence);
  if (finalIndex < 0) throw new Error('Scenario cutoff must select an observed event');
  const submitted = orders.map((item, id) => {
-  const {sequence, latencyNs = '0', ...order} = item ?? {};
+  requireFields(item, ['sequence','side','quantity','limitPriceTicks','feeBps','latencyNs','maxSpreadTicks']);
+  const {sequence, latencyNs = '0', maxSpreadTicks = null, ...order} = item ?? {};
   const index = events.findIndex(event => event.sequence === sequence);
   if (index < 0 || index > finalIndex || typeof latencyNs !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(latencyNs)) {
    throw new Error('Order submission requires a sequence within the scenario and decimal latencyNs');
   }
+  if (maxSpreadTicks !== null && (!Number.isSafeInteger(maxSpreadTicks) ||
+      maxSpreadTicks < 0 || maxSpreadTicks > 1000000000)) throw new Error('Invalid maximum spread');
   const normalized = simulateMboSweep({status:'awaiting_reset'}, order).order;
   const arrival = BigInt(events[index].eventTimeNs) + BigInt(latencyNs);
   const execution = events.findIndex((event, i) => i >= index && i <= finalIndex && BigInt(event.eventTimeNs) >= arrival);
-  return {id:id + 1, sequence, latencyNs, arrival, execution, order:normalized};
+  return {id:id + 1, sequence, index, latencyNs, maxSpreadTicks, arrival, execution, order:normalized};
  });
- const indices = [...new Set([...submitted.map(row => row.execution).filter(i => i >= 0), finalIndex])].sort((a,b) => a-b);
+ const cutoffs = submitted.flatMap(row => [
+  ...(row.maxSpreadTicks === null ? [] : [row.index]),
+  ...(row.execution < 0 ? [] : [row.execution])
+ ]);
+ const indices = [...new Set([...cutoffs, finalIndex])].sort((a,b) => a-b);
  const books = await reconstructMbo(cli, encodeMboEvents(events), indices.map(i => events[i]));
  let cash = BigInt(initialCashTicks);
  let position = 0;
  let scanned = 0;
  const consumed = new Map();
  const journal = [];
- const scheduled = submitted.filter(row => row.execution >= 0).sort((a,b) =>
-  a.execution - b.execution || (a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : a.id - b.id));
  const snapshots = new Map(indices.map((i, index) => [i, books[index]]));
+ const decided = submitted.map(row => ({
+  ...row, decision:maxSpreadDecision(snapshots.get(row.index), row.maxSpreadTicks)
+ }));
+ const scheduled = decided.filter(row => row.decision.triggered && row.execution >= 0).sort((a,b) =>
+  a.execution - b.execution || (a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : a.id - b.id));
  for (const row of scheduled) {
   for (; scanned <= row.execution; scanned++) {
    if (events[scanned].action === 'reset') consumed.clear();
@@ -72,22 +89,23 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   }
   journal.push({
    id:row.id, submissionSequence:row.sequence, arrivalTimeNs:String(row.arrival),
-   executionSequence:book.sequence, order:row.order, status:accepted ? result.status : 'rejected',
+   executionSequence:book.sequence, order:row.order, decision:row.decision, status:accepted ? result.status : 'rejected',
    reason:accepted ? result.unfilledReason : 'insufficient-cash-or-position',
    fills:accepted ? result.fills : [], feeTicks:accepted ? result.feeTicks : 0,
    cashTicks:String(cash), position
   });
  }
- for (const row of submitted.filter(item => item.execution < 0)) {
+ for (const row of decided.filter(item => !item.decision.triggered || item.execution < 0)) {
   journal.push({id:row.id, submissionSequence:row.sequence, arrivalTimeNs:String(row.arrival),
-   executionSequence:null, order:row.order, status:'expired-at-cutoff', fills:[], feeTicks:0});
+   executionSequence:null, order:row.order, decision:row.decision,
+   status:row.decision.triggered ? 'expired-at-cutoff' : 'strategy-skipped', fills:[], feeTicks:0});
  }
  const end = snapshots.get(finalIndex);
  const mark = end.status === 'ready' ? end.bids[0]?.priceTicks ?? null : null;
  const equity = position === 0 || mark !== null ? cash + BigInt(position) * BigInt(mark ?? 0) : null;
  return {
   schemaVersion:1, kind:'hypothetical-mbo-scenario', manifest, throughSequence, initialCashTicks,
-  orders:submitted.map(({id, sequence, latencyNs, order}) => ({id, sequence, latencyNs, ...order})),
+  orders:submitted.map(({id, sequence, latencyNs, maxSpreadTicks, order}) => ({id, sequence, latencyNs, maxSpreadTicks, ...order})),
   journal, cashTicks:String(cash), position, markPriceTicks:mark,
   pnlTicks:equity === null ? null : String(equity - BigInt(initialCashTicks)),
   assumptions:['Long-only IOC orders; no borrowing.', 'Execution uses the first observed frame at or after arrival.',

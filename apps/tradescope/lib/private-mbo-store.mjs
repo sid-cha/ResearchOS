@@ -62,7 +62,7 @@ export function normalizePrivateMbo(input) {
   datasetSha256:sha(JSON.stringify(normalized)),sequenceGaps:gaps,entitlementStatus:'operator-declared-unverified'};
  return {manifest,normalized};
 }
-async function privateRoot(root) {
+export async function privateRoot(root) {
  if (typeof root !== 'string' || !isAbsolute(root)) throw new Error('An absolute private dataset directory is required');
  const actual = await realpath(root);
  const checkout = await realpath(repoRoot);
@@ -75,7 +75,7 @@ async function privateRoot(root) {
  if (process.platform !== 'win32' && (info.mode & 0o077) !== 0) throw new Error('Private dataset directory must not grant group or other permissions');
  return actual;
 }
-async function boundedRead(path) {
+export async function boundedRead(path) {
  const f = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
  try {
   const info = await f.stat();

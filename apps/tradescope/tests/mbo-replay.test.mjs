@@ -88,3 +88,26 @@ test('stateful native replay accounts for latency, reserved depth, gaps and cost
  assert.equal(report.cashTicks, '8748174');
  assert.equal(report.pnlTicks, '-1451');
 });
+
+test('offline experiments persist idempotently and compare cutoff-matched strategies', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async t => {
+ const {mkdtemp,rm} = await import('node:fs/promises');
+ const {tmpdir} = await import('node:os');
+ const {join} = await import('node:path');
+ const {saveMboExperiment, compareMboExperiments} = await import('../lib/mbo-experiments.mjs');
+ const root = await mkdtemp(join(tmpdir(), 'mbo-experiments-'));
+ t.after(() => rm(root, {recursive:true, force:true}));
+ const dataset = await loadMboDataset();
+ const config = {initialCashTicks:'10000000', orders:[
+  {sequence:11,side:'buy',quantity:10,latencyNs:'1',maxSpreadTicks:0}
+ ]};
+ const base = await saveMboExperiment(root, dataset, config);
+ assert.equal(base.report.journal[0].status, 'strategy-skipped');
+ assert.equal((await saveMboExperiment(root, dataset, config)).created, false);
+ config.orders[0].latencyNs = '0';
+ config.orders[0].maxSpreadTicks = 1;
+ const candidate = await saveMboExperiment(root, dataset, config);
+ assert.equal(candidate.report.journal[0].status, 'filled');
+ assert.equal((await compareMboExperiments(root, base.id, candidate.id)).pnlDifferenceTicks, '-20');
+});

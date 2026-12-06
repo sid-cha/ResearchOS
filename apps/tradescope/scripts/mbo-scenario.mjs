@@ -1,18 +1,29 @@
 import {loadMboDataset} from '../lib/mbo-dataset.mjs';
 import {runMboScenario} from '../lib/mbo-scenario.mjs';
+import {saveMboExperiment, compareMboExperiments} from '../lib/mbo-experiments.mjs';
 import {readPrivateMbo} from '../lib/private-mbo-store.mjs';
 
 try {
  const args = process.argv.slice(2);
- if (args.length !== 0 && args.length !== 2) throw new Error('Use no arguments for synthetic data or pass PRIVATE_ROOT DATASET_ID');
- let input = '';
- for await (const chunk of process.stdin) {
-  input += chunk;
-  if (input.length > 65536) throw new Error('Scenario configuration exceeds 64 KiB');
+ if (args[0] === '--compare') {
+  if (args.length !== 4) throw new Error('Use --compare EXPERIMENT_ROOT BASE_ID CANDIDATE_ID');
+  process.stdout.write(JSON.stringify(await compareMboExperiments(...args.slice(1)), null, 2) + '\n');
+ } else {
+  const save = args[0] === '--save' ? args.splice(0, 2)[1] : undefined;
+  if (process.argv[2] === '--save' && !save) throw new Error('Use --save EXPERIMENT_ROOT');
+
+  if (args.length !== 0 && args.length !== 2) throw new Error('Use no arguments for synthetic data or pass PRIVATE_ROOT DATASET_ID');
+  let input = '';
+  for await (const chunk of process.stdin) {
+   input += chunk;
+   if (Buffer.byteLength(input) > 65536) throw new Error('Scenario configuration exceeds 64 KiB');
+  }
+  const dataset = args.length ? await readPrivateMbo(...args) : await loadMboDataset();
+  const source = {manifest:dataset.manifest, events:dataset.events ?? dataset.normalized.events};
+  const configuration = JSON.parse(input);
+  const report = save ? await saveMboExperiment(save, source, configuration) : await runMboScenario(source, configuration);
+  process.stdout.write(JSON.stringify(report, null, 2) + '\n');
  }
- const dataset = args.length ? await readPrivateMbo(...args) : await loadMboDataset();
- const report = await runMboScenario({manifest:dataset.manifest, events:dataset.events ?? dataset.normalized.events}, JSON.parse(input));
- process.stdout.write(JSON.stringify(report, null, 2) + '\n');
 } catch (error) {
  process.stderr.write('Scenario failed: ' + (error instanceof SyntaxError ? 'Invalid JSON' : error.message) + '\n');
  process.exitCode = 1;
