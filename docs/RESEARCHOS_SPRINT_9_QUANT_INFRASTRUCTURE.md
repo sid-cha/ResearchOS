@@ -64,3 +64,15 @@ same private trust boundary as the dataset.
 
 See the [implementation register](RESEARCHOS_IMPLEMENTATION_REGISTER.md) for
 canonical tickets, evidence and acceptance gaps.
+
+The Order Book Replay page also accepts queued synthetic orders through the
+selected event and exports the stateful report. Agent Desk adds a local
+synthetic review that repeats a reference experiment with higher fees and
+added latency. Private data and reports use the CLI.
+
+The native QuantCore series API uses complete trailing windows, sample
+variance and covariance with denominator n − 1, linear quantiles, and
+price-to-price simple returns. Non-finite observations invalidate their
+windows and reset EWMA. Constant series have no correlation or z-score.
+Rolling statistics rescan each window, so performance work needs measured
+workloads. The existing OHLCV API stays compatible.
