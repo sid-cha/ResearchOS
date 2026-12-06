@@ -76,7 +76,7 @@ async function privateRoot(root) {
  return actual;
 }
 async function boundedRead(path) {
- const f = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+ const f = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
  try {
   const info = await f.stat();
   if (!info.isFile() || info.size > maxBytes) throw new Error('Expected a regular JSON file at most 4 MiB');
@@ -113,9 +113,9 @@ export async function importPrivateMbo(root,inputPath) {
  const serialized=JSON.stringify(data);
  if(Buffer.byteLength(serialized)>maxBytes) throw new Error('Stored dataset exceeds 4 MiB');
  const file=await open(tmp,'wx',0o600);
- try {await file.writeFile(serialized,'utf8');await file.sync();}
- finally {await file.close();}
  try {
+  try {await file.writeFile(serialized,'utf8');await file.sync();}
+  finally {await file.close();}
   try {await link(tmp,target);}
   catch(err) {
    if(err.code!=='EEXIST') throw err;
