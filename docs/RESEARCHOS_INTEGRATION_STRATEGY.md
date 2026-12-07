@@ -94,6 +94,16 @@ These are dependency gates, not promised calendar dates or already delivered ver
 
 ### Safe import and cutover
 
+Saved Quant Lab strategy and stress studies have a versioned, checksum-bound local transfer. Use the TradeScope CLI with operator-only directories outside the repository. Preserve the bundle privately. Stop any other writer on the destination journal before importing because the local JSON repository serializes writes within one process.
+
+```sh
+umask 077
+node apps/tradescope/scripts/quant-study-transfer.mjs export /private/quant-runs.json > /private/study-transfer.json
+node apps/tradescope/scripts/quant-study-transfer.mjs import /staging/quant-runs.json /private/study-transfer.json
+```
+
+Repeated import preserves IDs, timestamps, report fingerprints and results. Conflicting records abort the transfer before publication. This establishes the local migration and parity contract for a future shared repository.
+
 1. Export the selected local domain with schema version, record IDs, revisions, evidence hashes, source provenance and a capture boundary. Preserve an untouched backup of `.local-data` and the local-only `.env` separately.
 2. Import through a versioned, idempotent server importer into a staging namespace/transaction. Validate counts and hashes, references and owner assignment. A second import must not duplicate records or move timestamps.
 3. Compare local and central reads against the same fixtures and imported cases. Preserve normalized input evidence; do not recompute old cases using today's facts.
