@@ -500,6 +500,18 @@ test('experiment input fingerprint binds evidence, assumptions and the engine ve
  assert.equal(run.experiment.inputSha256,same.experiment.inputSha256);
  const fee = await runMboScenario(dataset,{...config,orders:[{...config.orders[0],feeBps:5}]});
  assert.notEqual(run.experiment.inputSha256,fee.experiment.inputSha256);
+ const comparison=compareMboReports(run,fee);
+ assert.equal(comparison.netFeeDifferenceTicks,'11');
+ assert.equal(comparison.filledShareDifference,0);
+ assert.equal(comparison.candidateInputSha256,fee.experiment.inputSha256);
+ assert.equal(comparison.scheduleShortfallDifferenceHalfTicks,null);
+ const schedule={startSequence:5,side:'buy',quantity:100,slices:4,intervalNs:'1000000000',maxParticipationBps:1000};
+ const plan={initialCashTicks:'10000000',throughSequence:8,schedule};
+ const first=await runMboScenario(dataset,plan);
+ const costlier=await runMboScenario(dataset,{...plan,schedule:{...schedule,feeBps:5}});
+ assert.equal(compareMboReports(first,costlier).scheduleShortfallDifferenceHalfTicks,'52');
+ const incomplete=await runMboScenario(dataset,{...plan,schedule:{...schedule,maxParticipationBps:1}});
+ assert.equal(compareMboReports(first,incomplete).scheduleShortfallDifferenceHalfTicks,null);
  assert.throws(()=>compareMboReports(run,{...fee,experiment:{...fee.experiment,engine:{version:'9.0.0'}}}),/versions/);
 });
 

@@ -77,7 +77,9 @@ report separately identifies quantity still unscheduled at the cutoff. The
 synthetic workspace offers the same schedule through the order controls.
 
 Save up to eight reports in the current browser tab. Reload the tab to reopen
-them, or select a baseline and candidate to compare cash, positions and P&L.
+them, or select a baseline and candidate to compare cash, position, P&L,
+net fees, filled shares and checkpoint drawdown. The shortfall difference
+requires the same submission benchmark, side, planned shares and filled shares.
 The equity view marks observed execution checkpoints and the final event. It withholds
 drawdown if an open position has an unavailable mark.
 A comparison requires the same dataset, cutoff, starting cash and execution

@@ -481,7 +481,13 @@ byId('mboCompareRuns').addEventListener('click',async()=>{
   const delta=compareMboReports(base.report,candidate.report);
   runStatus.textContent=candidate.name+' minus '+base.name;
   comparison.append(metrics([['Cash difference',delta.cashDifferenceTicks],
-   ['Position difference',delta.positionDifference],['P&L difference',delta.pnlDifferenceTicks??'Unavailable']]));
+   ['Position difference',delta.positionDifference],['P&L difference',delta.pnlDifferenceTicks??'Unavailable'],
+   ['Filled shares difference',delta.filledShareDifference??'Unavailable'],
+   ['Net fee difference (tick × shares)',delta.netFeeDifferenceTicks??'Unavailable'],
+   ['Checkpoint drawdown difference (bps)',delta.maxCheckpointDrawdownDifferenceBps??'Unavailable'],
+   ...(base.report.schedule&&candidate.report.schedule?[
+    ['Schedule shortfall difference (half-tick × shares)',delta.scheduleShortfallDifferenceHalfTicks??'Unavailable']
+   ]:[])]));
  }catch(error){runStatus.textContent=error.message;}
 });
 runScenario.addEventListener('click',async()=>{
