@@ -87,6 +87,8 @@ test('stateful native replay accounts for latency, reserved depth, gaps and cost
  assert.equal(report.position, 125);
  assert.equal(report.cashTicks, '8748174');
  assert.equal(report.pnlTicks, '-1451');
+ assert.equal(report.maxCheckpointDrawdownBps, null);
+ assert.equal(report.equityCheckpoints.find(row=>row.sequence===13).equityTicks, null);
  assert.equal(BigInt(report.realizedPnlTicks) + BigInt(report.unrealizedPnlTicks), -1451n);
 });
 
@@ -128,6 +130,7 @@ test('workbench scenarios accept bounded JSON and use only the bundled dataset',
  assert.equal(reply.status, 200);
  assert.equal(reply.body.manifest.source.kind, 'synthetic');
  assert.equal(reply.body.position, 10);
+ assert.equal(reply.body.maxCheckpointDrawdownBps, 0);
 });
 
 test('Agent Desk runs bounded synthetic challenges behind its local-write guard', {

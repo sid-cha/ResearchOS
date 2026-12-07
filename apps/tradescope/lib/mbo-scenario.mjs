@@ -31,6 +31,26 @@ function reserve(levels, fills, consumed) {
  }
 }
 
+function markCheckpoint(book, cash, position) {
+ const markPriceTicks = book.status === 'ready' ? book.bids[0]?.priceTicks ?? null : null;
+ const equity = position === 0 || markPriceTicks !== null ? cash + BigInt(position) * BigInt(markPriceTicks ?? 0) : null;
+ return {sequence:book.sequence, markPriceTicks, equityTicks:equity === null ? null : String(equity)};
+}
+
+function checkpointDrawdown(initialCash, checkpoints) {
+ let peak = BigInt(initialCash);
+ let largest = 0n;
+ for (const {equityTicks} of checkpoints) {
+  if (equityTicks === null) return null;
+  const equity = BigInt(equityTicks);
+  if (equity > peak) peak = equity;
+  if (peak === 0n) continue;
+  const drawdown = (peak - equity) * 10000n / peak;
+  if (drawdown > largest) largest = drawdown;
+ }
+ return peak > 0n ? Number(largest) : null;
+}
+
 export async function runMboScenario({manifest, events}, configuration, cli = defaultMarketCoreBinary()) {
  requireFields(configuration, ['initialCashTicks','orders','throughSequence','schedule']);
  const {initialCashTicks, throughSequence = manifest.lastSequence} = configuration;
@@ -73,6 +93,7 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
  let scanned = 0;
  const consumed = new Map();
  const journal = [];
+ const checkpoints = new Map();
  const snapshots = new Map(indices.map((i, index) => [i, books[index]]));
  const decided = submitted.map(row => ({
   ...row, decision:maxSpreadDecision(snapshots.get(row.index), row.maxSpreadTicks)
@@ -110,6 +131,7 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
     }
    }
   }
+  checkpoints.set(book.sequence, markCheckpoint(book, cash, position));
   journal.push({
    id:row.id, submissionSequence:row.sequence, arrivalTimeNs:String(row.arrival),
    executionSequence:book.sequence, order:row.order, decision:row.decision, status:accepted ? result.status : 'rejected',
@@ -124,7 +146,10 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
    status:row.decision.triggered ? 'expired-at-cutoff' : 'strategy-skipped', fills:[], feeTicks:0});
  }
  const end = snapshots.get(finalIndex);
- const mark = end.status === 'ready' ? end.bids[0]?.priceTicks ?? null : null;
+ const finalCheckpoint = markCheckpoint(end, cash, position);
+ checkpoints.set(end.sequence, finalCheckpoint);
+ const equityCheckpoints = [...checkpoints.values()];
+ const mark = finalCheckpoint.markPriceTicks;
  const basis = lots.reduce((total, lot) => total + lot.cost, 0n);
  const unrealized = position === 0 || mark !== null ? BigInt(position) * BigInt(mark ?? 0) - basis : null;
  return {
@@ -134,6 +159,8 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   journal, cashTicks:String(cash), position, markPriceTicks:mark,
   realizedPnlTicks:String(realized), unrealizedPnlTicks:unrealized === null ? null : String(unrealized),
   pnlTicks:unrealized === null ? null : String(realized + unrealized),
+  equityCheckpoints, maxCheckpointDrawdownBps:checkpointDrawdown(initialCashTicks, equityCheckpoints),
+  checkpointDrawdownMethod:'Observed execution and final checkpoints, rounded down to whole basis points.',
   assumptions:['Long-only IOC orders; no borrowing.', 'Execution uses the first observed frame at or after arrival.',
    'Previously consumed order quantity stays reserved until reset. Historical events remain unchanged.',
    'Open positions use the final displayed best bid as a mark, without a liquidation assumption.',

@@ -305,6 +305,15 @@ function renderScenario(report){
  scenarioOutput.append(table(['Order','Submission','Execution','Status','Shares filled'],report.journal.map(row=>[
   row.id,row.submissionSequence,row.executionSequence??'—',row.status,row.fills.reduce((n,fill)=>n+fill.quantity,0)
  ])));
+ if(Array.isArray(report.equityCheckpoints)){
+  const equity=element('details');
+  equity.append(element('summary','Checkpoint equity and drawdown'),metrics([
+   ['Maximum checkpoint drawdown (bps)',report.maxCheckpointDrawdownBps??'Unavailable']
+  ]),table(['Event','Best bid (ticks)','Equity (tick × shares)'],report.equityCheckpoints.map(row=>[
+   row.sequence,row.markPriceTicks??'Unavailable',row.equityTicks??'Unavailable'
+  ])));
+  scenarioOutput.append(equity);
+ }
  exportScenario.hidden=false;
  saveRun.disabled=false;
 }
