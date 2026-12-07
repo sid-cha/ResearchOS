@@ -85,7 +85,7 @@ test('provider control HTTP API requires explicit POST, rejects cross-origin wri
  const svc=createProviderControl({env,now:date,probes:{alpaca:async()=>({count:5,observationDate:'2026-11-12'})}});
  const missing='/not-a-researchos-binary';
  const engineCatalog=createResearchEngineCatalog({env:{
-  MARKET_CORE_CLI_PATH:missing,QUANT_CORE_CLI_PATH:missing,QUANT_SERIES_CLI_PATH:missing,
+  MARKET_CORE_CLI_PATH:missing,QUANT_CORE_CLI_PATH:missing,QUANT_SERIES_CLI_PATH:missing,PRIVATE_MBO_PYTHON:missing,
   ...env
  }});
  const handler=createProviderControlApi({service:svc,engineCatalog});
@@ -97,7 +97,7 @@ test('provider control HTTP API requires explicit POST, rejects cross-origin wri
  assert(!JSON.stringify(await c.json()).includes('demo-secret'));
  const engines=await (await fetch(root+'engines')).json();
  assert.equal(engines.schemaVersion,1);
- assert.equal(engines.engines.length,3);
+ assert.equal(engines.engines.length,4);
  assert(engines.engines.every(engine=>engine.status==='unavailable'));
  assert.equal(engines.engines.find(engine=>engine.id==='ohlcv-predictive-baseline').fallbackAvailable,true);
  assert(!JSON.stringify(engines).includes(missing));

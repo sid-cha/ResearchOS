@@ -2,8 +2,15 @@ import {execFile} from 'node:child_process';
 import {realpath} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {catalogPrivateMbo, privateReceiveTimestamp, privateRoot, readPrivateMbo} from './private-mbo-store.mjs';
+import {createNativeCapabilityProbe} from './native-capability.mjs';
 
 const worker = fileURLToPath(new URL('../../../apps/ml/private_mbo_archive.py', import.meta.url));
+
+export function createPrivateArchiveCapabilityProbe(python=process.env.PRIVATE_MBO_PYTHON || 'python3') {
+ return createNativeCapabilityProbe({cli:python,args:[worker,'--capabilities'],engine:'private-mbo-archive',
+  decode:result=>Array.isArray(result.archiveVersions)&&result.archiveVersions.includes(1)&&result.archiveVersions.includes(2)
+   ? {archiveVersions:[1,2]} : null});
+}
 
 export async function runPrivateMboArchive(command, root, id, filter = {}) {
  if (!['archive','query','received'].includes(command)) throw new Error('Invalid archive operation');

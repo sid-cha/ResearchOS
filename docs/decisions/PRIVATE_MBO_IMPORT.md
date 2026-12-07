@@ -76,6 +76,10 @@ node scripts/private-mbo.mjs research /absolute/private/store /path/to/normalize
 
 Use **Open a private research report** in Quant Lab’s Order Book Replay to open the resulting JSON. The tab checks both the report digest and its saved scenario ID before showing costs, coverage and provenance. The checks detect changes to the export. Entitlement remains operator-declared. The browser reads the selected file locally and can clear the report from the page.
 
+### Reference checkpoints
+
+Supply independently sourced checkpoints in the [reference format](../../contracts/market-data/mbo-reference-checkpoints.schema.json) and run `node scripts/private-mbo.mjs reconcile ROOT DATASET_ID REFERENCE_JSON`. Use increasing observed sequences, best-first sides and the comparison depth declared in the file. The result binds the dataset and exact reference bytes and lists mismatched sides or statuses per checkpoint. A mismatch exits with code 1. This checks the supplied aggregated snapshots. Venue sequencing, order priority and reference authenticity still require validation against the authorized feed.
+
 ## Local Parquet and analytical queries
 
 With the existing private store populated, install the worker dependencies into a Python virtual environment using `apps/ml/requirements-private-mbo.txt`. Set `PRIVATE_MBO_PYTHON` to that environment's Python executable if it differs from `python3`.

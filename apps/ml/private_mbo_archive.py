@@ -127,6 +127,18 @@ def query_sessions(request):
 def main():
     pa.set_cpu_count(1)
     pa.set_io_thread_count(1)
+    if sys.argv[1:] == ["--capabilities"]:
+        table = pa.table({"value": [1]})
+        buffer = pa.BufferOutputStream()
+        pq.write_table(table, buffer)
+        recovered = pq.ParquetFile(pa.BufferReader(buffer.getvalue())).read(use_threads=False)
+        with duckdb.connect(config={"enable_external_access": "false", "threads": 1}) as db:
+            db.register("fixture", recovered)
+            if db.execute("SELECT sum(value) FROM fixture").fetchone() != (1,):
+                raise ValueError("Archive capability check failed")
+        print(json.dumps({"schemaVersion": 1, "engine": "private-mbo-archive", "engineVersion": "1.0.0",
+                          "archiveVersions": [1, 2]}))
+        return
     request = json.load(sys.stdin)
     if request["command"] == "query-sessions":
         print(json.dumps(query_sessions(request)))

@@ -62,6 +62,35 @@ test('private research command links a reproducible run to archive and coverage 
  assert.equal(catalog.datasets[0].entitlementStatus,'operator-declared-unverified');
  assert.equal(catalog.datasets[0].sequenceCoverage,'no-gaps-observed');
  assert(!JSON.stringify(catalog).includes('TEST-ONLY'));
+ const referencePath=join(directory,'checkpoints.json');
+ const reference={schemaVersion:1,depthLevels:1,datasetSha256:first.datasetSha256,snapshots:[
+  {sequence:1,status:'empty',bids:[],asks:[]},
+  {sequence:3,status:'two-sided',bids:[{priceTicks:10004,quantity:180}],asks:[{priceTicks:10006,quantity:180}]}
+ ]};
+ await writeFile(referencePath,JSON.stringify(reference));
+ const reconciliation=await cli('reconcile',data,first.datasetId,referencePath);
+ assert.equal(reconciliation.matched,true);
+ assert(reconciliation.checkpoints.every(row=>row.matched));
+ reference.snapshots[1].asks[0].quantity++;
+ await writeFile(referencePath,JSON.stringify(reference));
+ await assert.rejects(cli('reconcile',data,first.datasetId,referencePath),error=>{
+  const result=JSON.parse(error.stdout);
+  assert.equal(error.code,1);
+  assert.deepEqual(result.checkpoints[1],{sequence:3,matched:false,differences:['asks']});
+  return true;
+ });
+ reference.datasetSha256='f'.repeat(64);
+ await writeFile(referencePath,JSON.stringify(reference));
+ await assert.rejects(cli('reconcile',data,first.datasetId,referencePath),/verified private dataset fingerprint/);
+});
+
+test('private archive readiness checks the installed runtime without opening a dataset', {
+ skip: process.env.REQUIRE_PRIVATE_MBO_ARCHIVE !== '1'
+},async()=>{
+ const {createPrivateArchiveCapabilityProbe}=await import('../lib/private-mbo-archive.mjs');
+ assert.deepEqual(await createPrivateArchiveCapabilityProbe()(),{
+  engine:'private-mbo-archive',status:'available',engineVersion:'1.0.0',archiveVersions:[1,2]
+ });
 });
 
 test('private receive timestamps are precision-safe, immutable and disclose unknown clock relationships',()=>{

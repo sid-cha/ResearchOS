@@ -5,15 +5,16 @@ import {inspectMboQuality,inspectMboQualityBatch} from '../lib/mbo-quality.mjs';
 import {observeMboDataset} from '../lib/mbo-observations.mjs';
 import {runPrivateMboArchive, queryPrivateMboSessions} from '../lib/private-mbo-archive.mjs';
 import {catalogPrivateMboResearch, runPrivateMboResearch} from '../lib/private-mbo-research.mjs';
+import {reconcileMboReference} from '../lib/mbo-reconciliation.mjs';
 
 const [command, root, ...args] = process.argv.slice(2);
 try {
- const arity = {import: 1, research: 3, source: 2, quality: 1, observe: 3, catalog: 0, 'catalog-status': 0, archive: 1, query: 4, received: 4, identity: 3, sessions: 4};
+ const arity = {import: 1, research: 3, reconcile: 2, source: 2, quality: 1, observe: 3, catalog: 0, 'catalog-status': 0, archive: 1, query: 4, received: 4, identity: 3, sessions: 4};
  const validArity = command==='quality-batch' ? args.length>=1&&args.length<=8 :
   Object.hasOwn(arity,command) && (args.length===arity[command] || command==='import'&&args.length===2 ||
    command==='research'&&args.length===4);
  if (!root || !validArity) {
-  throw new Error('Usage: private-mbo.mjs import ROOT INPUT [RAW_SOURCE] | research ROOT INPUT SCENARIO_JSON RUN_ROOT [RAW_SOURCE] | source ROOT ID RAW_SOURCE | quality ROOT ID | quality-batch ROOT ID [ID ...] | observe ROOT ID SEQUENCE DEPTH | catalog ROOT | catalog-status ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | received ROOT ID VENUE INSTRUMENT RECEIVE_NS | identity ROOT ID REGISTRY PROVIDER_SYMBOL | sessions ROOT VENUE INSTRUMENT FROM_DAY THROUGH_DAY');
+  throw new Error('Usage: private-mbo.mjs import ROOT INPUT [RAW_SOURCE] | research ROOT INPUT SCENARIO_JSON RUN_ROOT [RAW_SOURCE] | reconcile ROOT ID REFERENCE_JSON | source ROOT ID RAW_SOURCE | quality ROOT ID | quality-batch ROOT ID [ID ...] | observe ROOT ID SEQUENCE DEPTH | catalog ROOT | catalog-status ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | received ROOT ID VENUE INSTRUMENT RECEIVE_NS | identity ROOT ID REGISTRY PROVIDER_SYMBOL | sessions ROOT VENUE INSTRUMENT FROM_DAY THROUGH_DAY');
  }
  const [input, venue, instrument, sequence] = args;
  let result;
@@ -21,6 +22,10 @@ try {
  else if (command === 'research') {
   const [inputPath,configurationPath,runRoot,sourcePath] = args;
   result = await runPrivateMboResearch(root,{inputPath,configurationPath,runRoot,sourcePath});
+ } else if (command === 'reconcile') {
+  const [{manifest,normalized},reference] = await Promise.all([readPrivateMbo(root,input),boundedRead(venue)]);
+  result = await reconcileMboReference({manifest,events:normalized.events},reference);
+  if (!result.matched) process.exitCode=1;
  }
  else if (command === 'catalog') result = await catalogPrivateMbo(root);
  else if (command === 'catalog-status') result = await catalogPrivateMboResearch(root);
