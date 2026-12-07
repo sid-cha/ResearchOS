@@ -4,7 +4,7 @@ import {boundedRead,privateRoot} from './private-mbo-store.mjs';
 
 const identifier=/^[a-z0-9][a-z0-9-]{0,63}$/;
 const sha256=/^[a-f0-9]{64}$/;
-const scopes=['catalog','report-summary'];
+const scopes=['catalog','report-summary','saved-studies'];
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&
  Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const bounded=(value,min,max)=>Array.isArray(value)&&value.length>=min&&value.length<=max;
@@ -23,7 +23,7 @@ export function parsePrivateWorkspacePolicy(data) {
      typeof workspace.id!=='string'||!identifier.test(workspace.id)||workspaces.has(workspace.id)||
      typeof workspace.dataRoot!=='string'||!isAbsolute(workspace.dataRoot)||
      typeof workspace.runRoot!=='string'||!isAbsolute(workspace.runRoot)||
-     !bounded(workspace.grants,1,32)||!bounded(workspace.credentials,1,8))throw invalid();
+     !bounded(workspace.grants,0,32)||!bounded(workspace.credentials,1,8))throw invalid();
   workspaces.add(workspace.id);
   const grants=new Map();
   for(const entry of workspace.grants) {
@@ -33,10 +33,14 @@ export function parsePrivateWorkspacePolicy(data) {
   }
   for(const credential of workspace.credentials) {
    const timed=credential&&Object.hasOwn(credential,'window');
-   if(!exact(credential,['tokenSha256','scopes',...(timed?['window']:[])])||typeof credential.tokenSha256!=='string'||
+   const owned=credential&&Object.hasOwn(credential,'studyOwnerId');
+   if(!exact(credential,['tokenSha256','scopes',...(timed?['window']:[]),...(owned?['studyOwnerId']:[])])||typeof credential.tokenSha256!=='string'||
       !sha256.test(credential.tokenSha256)||principals.has(credential.tokenSha256)||
-      !bounded(credential.scopes,1,2)||credential.scopes.some(scope=>!scopes.includes(scope))||
-      new Set(credential.scopes).size!==credential.scopes.length)throw invalid();
+      !bounded(credential.scopes,1,scopes.length)||credential.scopes.some(scope=>!scopes.includes(scope))||
+      new Set(credential.scopes).size!==credential.scopes.length||
+      credential.scopes.includes('saved-studies')!==Boolean(owned)||
+      (owned&&(typeof credential.studyOwnerId!=='string'||!identifier.test(credential.studyOwnerId)))||
+      (!grants.size&&credential.scopes.some(scope=>scope!=='saved-studies')))throw invalid();
    let window=null;
    if(timed){
     if(!exact(credential.window,['activeFrom','expiresAt']))throw invalid();
@@ -45,7 +49,7 @@ export function parsePrivateWorkspacePolicy(data) {
     window={activeFrom,expiresAt};
    }
    principals.set(credential.tokenSha256,{workspaceId:workspace.id,dataRoot:workspace.dataRoot,runRoot:workspace.runRoot,
-    grants,scopes:new Set(credential.scopes),window});
+    grants,scopes:new Set(credential.scopes),window,studyOwnerId:credential.studyOwnerId});
   }
  }
  return principals;
