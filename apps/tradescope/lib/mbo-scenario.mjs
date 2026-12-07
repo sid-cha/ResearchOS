@@ -1,7 +1,7 @@
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
 import {maxSpreadDecision, scheduleMboSlices} from './mbo-strategy.mjs';
-import {simulateMboSweep} from './mbo-simulation.mjs';
+import {normalizeMboOrder, simulateMboSweep} from './mbo-simulation.mjs';
 
 function requireFields(value, fields) {
  if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -67,7 +67,7 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   throw new Error('Supply decimal initialCashTicks and 1 to 63 orders');
  }
  const submitted = orders.map((item, id) => {
-  requireFields(item, ['sequence','side','quantity','limitPriceTicks','feeBps','latencyNs','maxSpreadTicks']);
+  requireFields(item, ['sequence','side','quantity','limitPriceTicks','feeBps','latencyNs','maxSpreadTicks','timeInForce']);
   const {sequence, latencyNs = '0', maxSpreadTicks = null, ...order} = item ?? {};
   const index = events.findIndex(event => event.sequence === sequence);
   if (index < 0 || index > finalIndex || typeof latencyNs !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(latencyNs)) {
@@ -75,7 +75,7 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   }
   if (maxSpreadTicks !== null && (!Number.isSafeInteger(maxSpreadTicks) ||
       maxSpreadTicks < 0 || maxSpreadTicks > 1000000000)) throw new Error('Invalid maximum spread');
-  const normalized = simulateMboSweep({status:'awaiting_reset'}, order).order;
+  const normalized = normalizeMboOrder(order);
   const arrival = BigInt(events[index].eventTimeNs) + BigInt(latencyNs);
   const execution = events.findIndex((event, i) => i >= index && i <= finalIndex && BigInt(event.eventTimeNs) >= arrival);
   return {id:id + 1, sequence, index, latencyNs, maxSpreadTicks, arrival, execution, order:normalized};
@@ -161,7 +161,9 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   pnlTicks:unrealized === null ? null : String(realized + unrealized),
   equityCheckpoints, maxCheckpointDrawdownBps:checkpointDrawdown(initialCashTicks, equityCheckpoints),
   checkpointDrawdownMethod:'Observed execution and final checkpoints, rounded down to whole basis points.',
-  assumptions:['Long-only IOC orders; no borrowing.', 'Execution uses the first observed frame at or after arrival.',
+  assumptions:[submitted.some(row => row.order.timeInForce === 'FOK') ?
+   'Long-only snapshot sweeps; no borrowing. IOC fills available depth, while FOK requires a complete fill.' :
+   'Long-only IOC orders; no borrowing.', 'Execution uses the first observed frame at or after arrival.',
    'Previously consumed order quantity stays reserved until reset. Historical events remain unchanged.',
    'Open positions use the final displayed best bid as a mark, without a liquidation assumption.',
    'FIFO lot cost includes buy fees. Partial lot allocations round down; residual basis stays with the lot.']

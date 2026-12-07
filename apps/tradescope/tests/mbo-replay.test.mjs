@@ -208,3 +208,20 @@ test('passive queue consumes observed evidence once and stops at a gap or cancel
  assert.equal(reply.body.status,'cancelled-on-gap');
  assert.equal(reply.body.filledQuantity,0);
 });
+
+test('fill-or-kill does not consume depth or fees on an incomplete sweep', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async t => {
+ const call = await withApi(t);
+ const order = {sequence:11,side:'buy',quantity:300,limitPriceTicks:10005,feeBps:5,timeInForce:'FOK'};
+ const reply = await call('scenario',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({initialCashTicks:'10000000',throughSequence:11,
+   orders:[order,{...order,quantity:225}]})});
+ assert.equal(reply.status,200);
+ assert.deepEqual(reply.body.journal[0].fills,[]);
+ assert.equal(reply.body.journal[0].feeTicks,0);
+ assert.equal(reply.body.journal[0].reason,'fill-or-kill-insufficient-depth');
+ assert.deepEqual(reply.body.journal[1].fills,[{priceTicks:10005,quantity:225}]);
+ assert.equal(reply.body.position,225);
+ assert.equal((await call('replay?sequence=11&side=buy&quantity=1&timeInForce=unknown')).status,400);
+});

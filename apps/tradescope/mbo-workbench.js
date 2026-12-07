@@ -245,6 +245,7 @@ function selectedOrder(){
   const value=data.get(name);
   if(value!==null&&value!=='')row[name]=Number(value);
  }
+ if(data.get('timeInForce'))row.timeInForce=data.get('timeInForce');
  return row;
 }
 byId('mboQueue').addEventListener('click',()=>{

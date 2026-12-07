@@ -14,7 +14,7 @@ export function maxSpreadDecision(book, maxSpreadTicks) {
 // observed event at or after its due time and never reads a later book.
 export function scheduleMboSlices(events, finalIndex, specification) {
  const keys = ['startSequence','side','quantity','slices','intervalNs','latencyNs',
-  'limitPriceTicks','maxSpreadTicks','feeBps'];
+  'limitPriceTicks','maxSpreadTicks','feeBps','timeInForce'];
  if (!specification || typeof specification !== 'object' || Array.isArray(specification) ||
      Object.keys(specification).some(key => !keys.includes(key))) throw new Error('Unsupported execution schedule');
  const {startSequence, side, quantity, slices, intervalNs, ...options} = specification;

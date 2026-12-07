@@ -2,10 +2,10 @@ import {reconstructMbo, defaultMarketCoreBinary} from './market-core.mjs';
 import {encodeMboEvents, loadMboDataset} from './mbo-dataset.mjs';
 import {runMboPassive} from './mbo-passive.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
-import {simulateMboSweep} from './mbo-simulation.mjs';
+import {normalizeMboOrder, simulateMboSweep} from './mbo-simulation.mjs';
 import {fault} from './research-provider.mjs';
 
-const replayParams = ['sequence', 'side', 'quantity', 'limitPriceTicks', 'feeBps', 'maxSpreadTicks'];
+const replayParams = ['sequence', 'side', 'quantity', 'limitPriceTicks', 'feeBps', 'maxSpreadTicks', 'timeInForce'];
 
 function integer(value, label, min, max) {
  if (!/^(0|[1-9]\d{0,9})$/.test(value ?? '') || Number(value) < min || Number(value) > max) {
@@ -18,12 +18,13 @@ function replayOrder(params) {
  if (!replayParams.slice(1).some(key => params.has(key))) return null;
  const side = params.get('side');
  if (side !== 'buy' && side !== 'sell') throw fault('Choose a buy or sell side');
- return {
+ return normalizeMboOrder({
   side,
   quantity: integer(params.get('quantity'), 'Quantity', 1, 1000000),
   limitPriceTicks: params.has('limitPriceTicks') ? integer(params.get('limitPriceTicks'), 'Limit price', 1, 1000000000) : null,
-  feeBps: params.has('feeBps') ? integer(params.get('feeBps'), 'Fee', 0, 10000) : 0
- };
+  feeBps: params.has('feeBps') ? integer(params.get('feeBps'), 'Fee', 0, 10000) : 0,
+  timeInForce: params.get('timeInForce') ?? undefined
+ });
 }
 
 function topOfBookMetrics(book) {

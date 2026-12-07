@@ -3,7 +3,7 @@ const MAX_PRICE_TICKS = 1_000_000_000;
 const BPS_DENOMINATOR = 10_000n;
 
 const LIMITATIONS = Object.freeze([
-  'Immediate-or-cancel sweep against displayed depth at the selected event.',
+  'One snapshot sweep against displayed depth at the selected event.',
   'Fees are rounded up once on total filled notional to a whole tick.',
   'The model excludes hidden liquidity, passive queue position, latency, market impact and routing.'
 ]);
@@ -17,7 +17,7 @@ export function normalizeMboOrder(order) {
     throw invalidOrder('Provide a simulated order.');
   }
 
-  const {side, quantity, limitPriceTicks = null, feeBps = 0} = order;
+  const {side, quantity, limitPriceTicks = null, feeBps = 0, timeInForce} = order;
   if (side !== 'buy' && side !== 'sell') {
     throw invalidOrder('Choose a buy or sell order.');
   }
@@ -32,7 +32,10 @@ export function normalizeMboOrder(order) {
     throw invalidOrder('Choose a whole fee from 0 to 10,000 basis points.');
   }
 
-  return {side, quantity, limitPriceTicks, feeBps};
+  if (timeInForce !== undefined && timeInForce !== 'IOC' && timeInForce !== 'FOK') {
+    throw invalidOrder('Choose IOC or FOK time in force.');
+  }
+  return {side, quantity, limitPriceTicks, feeBps, ...(timeInForce ? {timeInForce} : {})};
 }
 
 export function mboFeeTicks(notional, feeBps) {
@@ -41,7 +44,8 @@ export function mboFeeTicks(notional, feeBps) {
 }
 
 export function simulateMboSweep(book, order) {
-  const {side, quantity, limitPriceTicks, feeBps} = normalizeMboOrder(order);
+  const normalized = normalizeMboOrder(order);
+  const {side, quantity, limitPriceTicks, feeBps, timeInForce} = normalized;
   const ready = book.status === 'ready';
   const buying = side === 'buy';
   const levels = ready ? (buying ? book.asks : book.bids) : [];
@@ -64,6 +68,12 @@ export function simulateMboSweep(book, order) {
     if (unfilledQuantity === 0) break;
   }
 
+  if (ready && timeInForce === 'FOK' && unfilledQuantity > 0) {
+    fills.length = 0;
+    totalNotionalTicks = 0;
+    unfilledQuantity = quantity;
+    unfilledReason = 'fill-or-kill-insufficient-depth';
+  }
   const filledQuantity = quantity - unfilledQuantity;
   const feeTicks = mboFeeTicks(totalNotionalTicks, feeBps);
   let status = 'book-unavailable';
@@ -77,7 +87,7 @@ export function simulateMboSweep(book, order) {
     kind: 'hypothetical-mbo-sweep',
     status,
     snapshot: {sequence: book.sequence, eventTimeNs: book.eventTimeNs},
-    order: {side, quantity, limitPriceTicks, feeBps},
+    order: normalized,
     fills,
     filledQuantity,
     unfilledQuantity,
