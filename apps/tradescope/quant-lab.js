@@ -362,7 +362,8 @@ function render(data){
      [r.name,...Object.keys(data.inputs.weights).map(ticker=>pct(r.weights[ticker]))]));
     break;
    case 'strategy':
-    performance(root,[['Strategy, net',data.net],['Strategy, gross',data.gross],['Buy and hold, net',data.buyAndHold]]);
+    performance(root,[['Strategy, net',data.net],['Strategy, gross',data.gross],['Buy and hold, net',data.buyAndHold],
+     ...(data.fixedComparators??[]).map(row=>[row.label+', net',row.net])]);
     summary(root,[['Holdout sessions',data.evaluationSessions],['Traded sides',num(data.tradedSides)],['One-way cost',num(data.oneWayCostBps)+' bps']]);
     table(root,['Decision close','Through','Selected SMA'],data.folds.map(r=>[r.decision,r.through,r.period]));
     break;
