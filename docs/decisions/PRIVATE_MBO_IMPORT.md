@@ -82,6 +82,44 @@ Redirect `catalog-status` to a private JSON file to inspect it in the same panel
 
 Supply independently sourced checkpoints in the [reference format](../../contracts/market-data/mbo-reference-checkpoints.schema.json) and run `node scripts/private-mbo.mjs reconcile ROOT DATASET_ID REFERENCE_JSON`. Use increasing observed sequences, best-first sides and the comparison depth declared in the file. The result binds the dataset and exact reference bytes and lists mismatched sides or statuses per checkpoint. A mismatch exits with code 1. This checks the supplied aggregated snapshots. Venue sequencing, order priority and reference authenticity still require validation against the authorized feed.
 
+Reference version 2 adds `orders` to each level. Supply exact order references and quantities in expected queue order. The validator reconciles each queue to its displayed level and reports priority mismatches even when the aggregated depth matches. Reference version 1 continues to support aggregate-only checkpoints.
+
+For ITCH captures, version 2 can declare `sourceAxis` as `file-frame-ordinal` or `moldudp64-message-sequence` and use a decimal-string `sourceCutoff` instead of `sequence` in each checkpoint. The report keeps the original cutoff and shows the projected book sequence alongside it. Cutoffs after frames that do not change the selected book reuse the last complete state. Replace messages are compared after both internal steps.
+
+### Private Alpaca observations
+
+Historical IEX and SIP trade, top-of-book quote and bar captures use the [Alpaca observation envelope](../../contracts/market-data/private-alpaca-capture.schema.json). Run `node scripts/private-market-observations.mjs CAPTURE_JSON` against a file in a private operator directory. The output binds the capture bytes, preserves reported exchanges and exact clock order, and lists rejected row numbers without including raw messages. It labels SIP as a consolidated feed and leaves continuity unverified. Observations are distinct from MBO order events, and the decoder does not create any new network subscription or redistribution path.
+
+### Nasdaq TotalView-ITCH payload decoding
+
+The local decoder supports a length-framed, uncompressed ITCH 5.0 capture beginning with Nasdaq’s Start of Messages. Each record starts with a two-byte big-endian payload length. The input can end at an observed frame boundary, and is limited to 16 MiB and 4,096 projected book events. Metadata supplies `datasetId`, `instrumentId`, `symbol`, `dayStartUtc` (Eastern midnight in UTC with milliseconds), `capturedAt`, and `rightsReference`.
+
+```sh
+umask 077
+node scripts/private-itch.mjs /private/capture.binary /private/metadata.json > /private/normalized.json
+node scripts/private-mbo.mjs import /private/store /private/normalized.json /private/capture.binary
+```
+
+The decoder resolves the selected symbol through the Stock Directory and keeps book actions A, F, E, C, X, D and U. A replace removes the old reference and adds a new one at the same source frame, preserving the original side. Replay and archive queries only permit cutoffs after both steps. Printed trade prices, crosses and attribution are outside this book projection. Input version 4 preserves the captured byte hash and source file ordinals, and Parquet archive version 3 retains those ordinals. Capture ordinals differ from exchange transport sequence numbers. The manifest leaves transport continuity unverified even when an End of Messages frame is present.
+
+For a larger uncompressed length-framed file, use `private-itch.mjs --prefix SOURCE FRAME_COUNT OUTPUT` to extract exact leading records into a new private file before decoding. It reads only the bounded prefix and publishes a new file without overwriting an existing capture. The resulting source checksum binds the extracted bytes. This fixture-validated adapter still needs an authorized representative capture and independent venue checkpoints. Message layouts and order behavior follow the Nasdaq specification. [Nasdaq TotalView-ITCH 5.0](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification.pdf) · [Historical file access guide](https://www.nasdaqtrader.com/content/technicalSupport/specifications/dataproducts/ITCHFTP.pdf)
+
+For a captured MoldUDP64 stream, use `private-itch.mjs --moldudp64 CAPTURE_BINARY METADATA_JSON`. The ResearchOS file envelope prefixes each complete downstream datagram with its two-byte length. The decoder validates a single session, consecutive 64-bit packet sequence, message counts, heartbeat and end-of-session markers. Archive version 4 stores the exact unsigned source message sequence on each projected row. The normal import records what the operator supplied. Use `private-itch.mjs --verify STORE ID CAPTURE_BINARY METADATA_JSON` to re-decode the bytes against the stored manifest and verify continuity within that input. Upstream capture origin and venue behavior still need independent evidence. [Nasdaq MoldUDP64 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/moldudp64.pdf)
+
+Use `private-mbo.mjs source-cutoff ROOT ID VENUE INSTRUMENT SOURCE_SEQUENCE` to query a verified archive through an inclusive original frame ordinal or MoldUDP64 sequence. The response identifies the source axis and the last projected book sequence included. A replacement shares one source cutoff across its two internal steps.
+
+Once an operator has the authorized capture, independently obtained version 2 queue checkpoints and a published archive, run `private-itch.mjs --validate STORE ID CAPTURE_BINARY METADATA_JSON REFERENCE_JSON`. The command re-decodes the source, checks order-priority checkpoints, and verifies the archive against the stored dataset before emitting a checksum-bound evidence report. Open the report from a local file in Quant Lab to inspect matching and mismatched checkpoints. Its result covers only the supplied files and checkpoints. Source or priority mismatches return a nonzero status.
+
+### Optional workspace read API
+
+The Node service enables private reads only when `RESEARCHOS_PRIVATE_WORKSPACE_POLICY` names an absolute policy file in an operator-only directory outside Git. Keep the backend on loopback behind an HTTPS proxy when clients connect remotely. Use a distinct, cryptographically random 32-byte base64url bearer token per credential. Store its lowercase SHA-256 digest in the policy and send the token only in the Authorization header.
+
+The [version 1 JSON policy](../../contracts/market-data/private-workspace-policy.schema.json) has a `workspaces` array. Each entry contains `id`, private absolute `dataRoot` and `runRoot` directories, `grants` with exact `datasetId` and `datasetSha256` pairs, and `credentials` with `tokenSha256` and `scopes`. The allowed scopes are `catalog` and `report-summary`. To time-limit a credential, set a `window` with UTC millisecond timestamps `activeFrom` and `expiresAt`. A credential stops working at the expiry instant. Duplicate workspace IDs, dataset grants and token digests are rejected. Publish policy changes atomically so the next request sees the entire new policy.
+
+Authorized clients can request `GET /api/private-research/catalog` and `GET /api/private-research/run-summary?id=RUN_SHA256`. Catalog rows contain verified dataset identity and coverage metadata. Run summaries return selected scenario metrics and fingerprints. Raw events, quotes, full reports and rights references stay on the operator system. Grant access only where the provider agreement permits it. This is an operator-managed service credential boundary. Hosted interactive identity remains separate.
+
+Set `RESEARCHOS_PRIVATE_WORKSPACE_AUDIT` to an absolute private JSONL path to record successful reads before data is returned. The journal stores the workspace, operation, timestamp and optional run ID. Credentials and payloads stay out of it. Use `node scripts/private-workspace-audit.mjs AUDIT_JSONL [EXPECTED_HEAD_SHA256]` to verify the chain and compare with an independently retained head. Keep one writer process per journal and rotate before its 4,096-record limit. When configured, an unavailable or damaged journal blocks private reads.
+
 ## Local Parquet and analytical queries
 
 With the existing private store populated, install the worker dependencies into a Python virtual environment using `apps/ml/requirements-private-mbo.txt`. Set `PRIVATE_MBO_PYTHON` to that environment's Python executable if it differs from `python3`.

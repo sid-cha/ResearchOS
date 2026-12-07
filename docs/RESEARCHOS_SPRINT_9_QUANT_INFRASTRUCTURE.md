@@ -107,7 +107,11 @@ and no trade. Fixed rules start flat and use the same holdout dates and assumed
 one-way costs. Signals at one close execute at the next close. The analysis
 uses the price-return basis identified in the report.
 
+Choose **Replay with cost and bootstrap checks** to reprice the realized strategy path at several cost assumptions and compute a paired moving-block interval for annualized arithmetic excess return versus buy and hold. Both return paths use the same holdout dates. The same sampled blocks preserve overlap between the strategy and benchmark. The report records the seed, block length, sample count, generator and 95% interval. Thin samples withhold the interval. The interval describes the observed holdout and is conditional on its fitted strategy path.
+
 ### Passive orders and fill-or-kill
+
+The stateful workbench can queue up to eight synthetic passive orders in one scenario, with optional sweeps. Each active order reserves its share of cash or inventory. The first eligible order at a side and price has exclusive use of that level until it finishes or cancels. This avoids allocating the same displayed execution evidence to multiple hypothetical orders. Results preserve each order’s lifecycle and a shared closing portfolio.
 
 In **Order Book Replay**, open **Study a synthetic passive order**. Choose an
 observed submission event, use the replay selector as the cutoff, and enter a

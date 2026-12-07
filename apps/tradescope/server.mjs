@@ -39,6 +39,7 @@ import {addDays as researchDayOffset,createFredResearchObservations} from './lib
 import {createQuantLabApi} from './lib/quant-lab.mjs';
 import {createResearchEngineCatalog} from './lib/research-engine-catalog.mjs';
 import {createMboApi} from './lib/mbo-api.mjs';
+import {createPrivateWorkspaceApi} from './lib/private-workspace-api.mjs';
 import {createMarketHub,createMarketHubApi} from './lib/market-hub.mjs';
 import {createPortfolioRiskApi} from './lib/portfolio-risk-api.mjs';
 import {createProviderControl,createProviderControlApi} from './lib/provider-control.mjs';
@@ -69,6 +70,7 @@ import {createExposureCasebook,createExposureProofService,createExposureProofApi
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const mboApi = createMboApi();
+const privateWorkspaceApi = createPrivateWorkspaceApi();
 const PORT = Number(process.env.PORT || '8000');
 const HOST = process.env.HOST || '127.0.0.1';
 const KEY = process.env.APCA_API_KEY_ID;
@@ -314,6 +316,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
     if(await climateApi(req,res,u))return;
     if(await globalEventApi(req,res,u))return;
     if(await handlePrecursors(req,res,u))return;
+    if(await privateWorkspaceApi(req,res,u))return;
     if(await handleAgentDesk(req,res,u))return;
     if(await handleAgentValidation(req,res,u))return;
     if(await handleOutcomeEvidence(req,res,u))return;

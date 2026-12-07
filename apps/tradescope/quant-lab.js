@@ -188,8 +188,18 @@ function buildForm(){
    holdings();number('maxWeight','Maximum position weight (%)',80,5,100);
    number('turnoverLimit','Maximum one-way turnover (%)',25,0,100);cost();
    break;
-  case 'strategy':primary();cost();number('momentumSessions','Momentum window (sessions)',20,2,100,1);
-   number('reversionZ','Reversion threshold (standard deviations)',1,0.25,4);break;
+  case 'strategy':{
+   primary();cost();number('momentumSessions','Momentum window (sessions)',20,2,100,1);
+   number('reversionZ','Reversion threshold (standard deviations)',1,0.25,4);
+   const analysis=choice('strategyAnalysis','Analysis',[['standard','Strategy replay'],
+    ['robustness','Replay with cost and bootstrap checks']],'standard');
+   analysis.setAttribute('aria-label','Analysis');
+   const settings=node('fieldset');settings.hidden=true;settings.disabled=true;fields.append(settings);
+   number('bootstrapBlockSessions','Bootstrap block (sessions)',5,1,20,1,settings);
+   number('bootstrapSeed','Bootstrap seed',42,0,4294967295,1,settings);
+   analysis.addEventListener('change',()=>{settings.hidden=settings.disabled=analysis.value!=='robustness';});
+   break;
+  }
   case 'volatility':primary();break;
   case 'pairs':
    primary(context.symbol||'QQQ');benchmark();cost();
@@ -245,7 +255,9 @@ async function requestInputs(){
   case 'allocation':return {mode,asOf,weights:weightsFrom('weights'),maxWeight:value('maxWeight')/100,
    turnoverLimit:value('turnoverLimit')/100,costBps:value('costBps')};
   case 'strategy':return {mode,asOf,symbol:sym('symbol'),costBps:value('costBps'),
-   momentumSessions:value('momentumSessions'),reversionZ:value('reversionZ')};
+   momentumSessions:value('momentumSessions'),reversionZ:value('reversionZ'),
+   ...(val('strategyAnalysis')==='robustness'?{includeRobustness:true,
+    bootstrapBlockSessions:value('bootstrapBlockSessions'),bootstrapSeed:value('bootstrapSeed')}:{})};
   case 'volatility':return {mode,asOf,symbol:sym('symbol')};
   case 'pairs':return {mode,asOf,symbol:sym('symbol'),benchmark:sym('benchmark'),costBps:value('costBps'),borrowBps:value('borrowBps')};
   case 'options':return {mode,style:val('style'),right:val('right'),spot:value('spot'),strike:value('strike'),days:value('days'),
@@ -368,6 +380,16 @@ function render(data){
      ...(data.fixedComparators??[]).map(row=>[row.label+', net',row.net])]);
     summary(root,[['Holdout sessions',data.evaluationSessions],['Traded sides',num(data.tradedSides)],['One-way cost',num(data.oneWayCostBps)+' bps']]);
     table(root,['Decision close','Through','Selected SMA'],data.folds.map(r=>[r.decision,r.through,r.period]));
+    if(data.robustness){
+     const study=data.robustness;
+     root.append(node('h3','Historical robustness'));
+     summary(root,[['Net annualized mean excess vs buy and hold',pct(study.annualizedMeanExcess)],
+      ['95% paired bootstrap interval',study.interval?.map(value=>pct(value)).join(' to ')??'Insufficient aligned sessions'],
+      ['Bootstrap settings',study.blockSessions+' sessions per block · seed '+study.seed]]);
+     table(root,['One-way cost (bps)','After-cost total return','Max drawdown'],
+      study.costSensitivity.map(row=>[num(row.oneWayCostBps),pct(row.net.totalReturn),pct(row.net.maxDrawdown)]));
+     root.append(node('p',study.scope));
+    }
     break;
    case 'volatility':
     table(root,['Model','Holdout mean QLIKE','Next-session volatility'],data.models.map(r=>[r.model,num(r.meanQLIKE),pct(r.nextSessionVolatility)]));

@@ -2,8 +2,9 @@ const decimalDifference=(base,candidate)=>base==null||candidate==null?null:Strin
 
 function executionTotals(report) {
  if(!Array.isArray(report.journal))return null;
- let filled=report.passive?.filledQuantity??0;
- let fees=BigInt(report.passive?.feeTicks??0);
+ const passive=report.passiveOrders??(report.passive?[report.passive]:[]);
+ let filled=passive.reduce((total,row)=>total+row.filledQuantity,0);
+ let fees=passive.reduce((total,row)=>total+BigInt(row.feeTicks),0n);
  for(const row of report.journal){
   if(!Array.isArray(row.fills)||!Number.isSafeInteger(row.feeTicks))return null;
   filled+=row.fills.reduce((total,fill)=>total+fill.quantity,0);

@@ -103,6 +103,23 @@ class QuantLabTests(TestCase):
         self.assertEqual([x["method"] for x in strategy["fixedComparators"]],
                          ["fixed-sma-20", "fixed-mean-reversion-20", "fixed-momentum", "no-trade"])
         self.assertEqual(strategy["fixedComparators"][-1]["net"]["totalReturn"], 0)
+        settings = {"symbols": ["SPY"], "costBps": 8, "includeRobustness": True, "bootstrapSeed": 19}
+        robust = strategy_study(settings, dates, main)
+        check = robust["robustness"]
+        self.assertEqual(check, strategy_study(settings, dates, main)["robustness"])
+        self.assertEqual(check["sampleSessions"], robust["evaluationSessions"])
+        self.assertEqual(check["status"], "available")
+        self.assertLess(check["interval"][0], check["interval"][1])
+        base_cost = next(row for row in check["costSensitivity"] if row["oneWayCostBps"] == 8)
+        self.assertEqual(base_cost["net"], robust["net"])
+        self.assertGreaterEqual(check["costSensitivity"][0]["net"]["totalReturn"],
+                                check["costSensitivity"][-1]["net"]["totalReturn"])
+        future = main.copy()
+        future[300:] *= 1.1
+        self.assertEqual(robust["folds"][0], strategy_study(settings, dates, future)["folds"][0])
+        thin = strategy_study(settings, dates[:290], main[:290])["robustness"]
+        self.assertEqual(thin["status"], "insufficient-aligned-sessions")
+        self.assertIsNone(thin["interval"])
         observed = np.array([9., 10., 11., 8., 100.])
         np.testing.assert_equal(mean_reversion_signals(observed, 3)[:4], [0, 0, 0, 1])
         np.testing.assert_equal(mean_reversion_signals(observed[:4], 3), [0, 0, 0, 1])

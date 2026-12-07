@@ -135,3 +135,10 @@ export function encodeMboEvents(events) {
  }
  return encoded;
 }
+
+export function mboCutoffFilter(manifest) {
+ const cutoffs=manifest.sourceFrameCoverage?.atomicSequenceCutoffs;
+ if(!cutoffs)return ()=>true;
+ const valid=new Set(cutoffs);
+ return sequence=>valid.has(sequence);
+}

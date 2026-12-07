@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Operator-managed private research policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "workspaces"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "workspaces": {
+      "type": "array", "minItems": 1, "maxItems": 16,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "dataRoot", "runRoot", "grants", "credentials"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "dataRoot": {"type": "string", "minLength": 1},
+          "runRoot": {"type": "string", "minLength": 1},
+          "grants": {
+            "type": "array", "minItems": 1, "maxItems": 32,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["datasetId", "datasetSha256"],
+              "properties": {"datasetId": {"$ref": "#/$defs/id"}, "datasetSha256": {"$ref": "#/$defs/hash"}}
+            }
+          },
+          "credentials": {
+            "type": "array", "minItems": 1, "maxItems": 8,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["tokenSha256", "scopes"],
+              "properties": {
+                "tokenSha256": {"$ref": "#/$defs/hash"},
+                "scopes": {
+                  "type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true,
+                  "items": {"enum": ["catalog", "report-summary"]}
+                },
+                "window": {
+                  "type": "object", "additionalProperties": false, "required": ["activeFrom", "expiresAt"],
+                  "properties": {"activeFrom": {"$ref": "#/$defs/utc"}, "expiresAt": {"$ref": "#/$defs/utc"}}
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "utc": {"type": "string", "format": "date-time", "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"}
+  }
+}

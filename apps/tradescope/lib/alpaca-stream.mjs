@@ -1,5 +1,5 @@
 import {EventEmitter} from 'node:events';
-import {normalizeAlpacaEvent, marketEventIdentity} from './market-events.mjs';
+import {normalizeAlpacaEvent, marketEventIdentity, marketEventTimeNs} from './market-events.mjs';
 
 const ENDPOINT = 'wss://stream.data.alpaca.markets/v2/iex';
 const DEFAULT_SYMBOLS = ['NVDA','AAPL','MSFT','TSLA','SPY','AMD','QQQ','META','AMZN','PLTR'];
@@ -17,12 +17,6 @@ const TERMINAL_ERRORS = new Map([
   [410, 'Provider feed or subscription is not available for this account.'],
 ]);
 
-// Date.parse retains milliseconds only. Include the remaining fractional digits
-// when ordering RFC3339 observations, without rewriting the source timestamp.
-function eventTimeOrder(value) {
-  const extra = value.match(/\.(\d+)/)?.[1].padEnd(9, '0').slice(3, 9) || '0';
-  return BigInt(Date.parse(value)) * 1000000n + BigInt(extra);
-}
 
 /** One process-owned, read-only IEX connection. All public diagnostics are
  * deliberately selected static messages: provider error text is never exposed.
@@ -238,11 +232,11 @@ export function createMarketStream({
     if (time !== null) {
       const watermarkKey = `${observation.symbol}:${observation.eventType}`;
       const watermark = watermarks.get(watermarkKey);
-      const outOfOrder = watermark !== undefined && eventTimeOrder(time) < eventTimeOrder(watermark);
+      const outOfOrder = watermark !== undefined && marketEventTimeNs(time) < marketEventTimeNs(watermark);
       observation.quality = {...observation.quality, outOfOrder};
       if (outOfOrder) health.outOfOrderObservations += 1;
       else watermarks.set(watermarkKey, time);
-      if (health.lastExchangeEventTime === null || eventTimeOrder(time) > eventTimeOrder(health.lastExchangeEventTime)) {
+      if (health.lastExchangeEventTime === null || marketEventTimeNs(time) > marketEventTimeNs(health.lastExchangeEventTime)) {
         health.lastExchangeEventTime = time;
       }
     }

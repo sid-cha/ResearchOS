@@ -87,6 +87,9 @@ export async function reproduceMboExperiment(directory,id,{datasetRoot}={}) {
   const {timeInForce,...settings}=experiment.inputs.passiveOrder;
   configuration.passiveOrder=settings;
  }
+ if(experiment.inputs.passiveOrders) {
+  configuration.passiveOrders=experiment.inputs.passiveOrders.map(({timeInForce,...settings})=>settings);
+ }
  const rebuilt=await runMboScenario(dataset,configuration);
  const reproducedId=hash(JSON.stringify(rebuilt));
  return outcome(reproducedId===id?'reproduced':'result-mismatch',{reproducedId,engineVersion:expectedVersion});

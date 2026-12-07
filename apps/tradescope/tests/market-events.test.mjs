@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizeAlpacaEvent,marketEventIdentity,validEventTimestamp} from '../lib/market-events.mjs';
+import {normalizePrivateAlpacaCapture} from '../lib/private-alpaca-observations.mjs';
 
 const context = {
   symbols:['AAPL','SPY'],
@@ -10,6 +11,31 @@ const context = {
 const trade = {T:'t',S:'AAPL',i:19,x:'V',p:255.01,s:123,c:['@','I'],z:'C',t:'2026-11-12T15:01:00.123456789Z'};
 const quote = {T:'q',S:'AAPL',bp:255.00,ap:255.02,bs:10,as:20,bx:'V',ax:'V',c:['R'],t:trade.t};
 const bar = {T:'b',S:'SPY',o:600,h:602,l:599,c:601,v:1200,n:72,vw:600.5,t:'2026-11-12T15:00:00Z'};
+
+test('local IEX and SIP capture preserve provider identity, exact clocks, and incomplete coverage',()=>{
+ const input={schemaVersion:1,provider:'alpaca',feed:'sip',symbols:['AAPL','SPY'],
+  source:{rightsReference:'FIXTURE',permittedUse:'private-offline-research',redistribution:false},
+  rows:[
+   {receivedAt:'2026-11-12T15:01:00.100000001Z',ingestedAt:'2026-11-12T15:01:00.100000002Z',message:{...quote,ax:'Q',secret:'do-not-copy'}},
+   {...context,symbols:undefined,message:null},
+   {receivedAt:'2026-11-12T15:01:00.100000000Z',ingestedAt:'2026-11-12T15:01:00.100000003Z',message:quote},
+   {receivedAt:'2026-11-12T15:01:00.100000005Z',ingestedAt:'2026-11-12T15:01:00.100000004Z',message:trade},
+   {receivedAt:context.receivedAt,ingestedAt:context.ingestedAt,message:{...trade,T:'toString'}}
+  ]};
+ const bytes=Buffer.from(JSON.stringify(input));
+ const sip=normalizePrivateAlpacaCapture(bytes);
+ assert.equal(sip.observations[0].event.feed,'sip');
+ assert.equal(sip.observations[0].event.coverage,'consolidated-feed');
+ assert.equal(sip.observations[0].event.quote.askExchange,'Q');
+ assert.equal(sip.observations[0].event.mode,'HISTORICAL');
+ assert.equal(sip.observations[0].event.receivedAt,input.rows[0].receivedAt);
+ assert.deepEqual(sip.coverage,{inputRows:5,acceptedRows:2,rejectedRows:3,
+  duplicateIdentities:0,receiptRegressions:1,continuity:'unverified'});
+ assert(!JSON.stringify(sip).includes('do-not-copy'));
+ assert.match(sip.source.captureSha256,/^[0-9a-f]{64}$/);
+ assert.equal(normalizePrivateAlpacaCapture(Buffer.from(JSON.stringify({...input,feed:'iex'}))).observations[0].event.coverage,'single-venue');
+ assert.throws(()=>normalizePrivateAlpacaCapture(Buffer.from(JSON.stringify({...input,source:{...input.source,redistribution:true}}))),/disable redistribution/);
+});
 
 test('canonical trade preserves nanosecond event time, source fields and independent local clocks',()=>{
   const value = normalizeAlpacaEvent({...trade,key:'not-public',secret:'never-copy-this'},context);

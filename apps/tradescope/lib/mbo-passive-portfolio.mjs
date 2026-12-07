@@ -29,25 +29,31 @@ export async function prepareMboPassivePortfolio(dataset, configuration, through
  let status = study.initialQuantityAhead === null ? study.status : 'awaiting-admission';
  const journal = [];
  const fills = [];
- function requiredCash() {
-  return sign === 1 ? BigInt(remaining*order.limitPriceTicks + fullCosts.feeTicks - paidFees) : 0n;
+ function reservation() {
+  return {
+   cash:active && sign===1 ? BigInt(remaining*order.limitPriceTicks + fullCosts.feeTicks - paidFees) : 0n,
+   shares:active && sign===-1 ? remaining : 0,
+   level:active ? order.side+':'+order.limitPriceTicks : null
+  };
  }
- function allowsSweep(ledger, quantity, change) {
-  if (!active) return true;
-  const balances = ledger.balances();
-  return BigInt(balances.cashTicks)+change >= requiredCash() &&
-   balances.position+quantity >= (sign === -1 ? remaining : 0);
- }
- function apply(stage, ledger, consumed) {
+ function apply(stage, ledger, consumed, reservations) {
   const sequence = stage.executionSequence;
+  const record = extra=>journal.push({sequence,status,...extra,...ledger.balances(),
+   ...(stage.ledgerStep===undefined?{}:{ledgerStep:stage.ledgerStep})});
   if (stage.kind === 'passive-admission') {
-   active = ledger.canFill(sign*order.quantity,-BigInt(sign*fullNotional)-BigInt(fullCosts.feeTicks));
-   status = active ? 'posted' : 'rejected-insufficient-cash-or-position';
-   journal.push({sequence,status,...ledger.balances()});
+   const balances=ledger.balances();
+   const conflict=reservations.levels.has(order.side+':'+order.limitPriceTicks);
+   const cashRequired=sign===1 ? BigInt(fullNotional+fullCosts.feeTicks) : 0n;
+   const sharesRequired=sign===-1 ? order.quantity : 0;
+   active = !conflict && BigInt(balances.cashTicks)-reservations.cash>=cashRequired &&
+    balances.position-reservations.shares>=sharesRequired &&
+    ledger.canFill(sign*order.quantity,-BigInt(sign*fullNotional)-BigInt(fullCosts.feeTicks));
+   status = active ? 'posted' : conflict ? 'rejected-overlapping-passive-level' : 'rejected-insufficient-cash-or-position';
+   record();
   } else if (active && stage.kind === 'passive-cancel') {
    status = stage.reason;
    active = false;
-   journal.push({sequence,status,...ledger.balances()});
+   record();
   } else if (active && stage.kind === 'passive-fill') {
    const {fill} = stage;
    // A previous hypothetical sweep used this recorded resting order.
@@ -55,7 +61,7 @@ export async function prepareMboPassivePortfolio(dataset, configuration, through
    if (consumed.has(fill.observedOrderId)) {
     status = 'cancelled-overlap-with-hypothetical-depth';
     active = false;
-    journal.push({sequence,status,...ledger.balances()});
+    record();
     return;
    }
    const cashDelta = -BigInt(sign*fill.quantity*fill.priceTicks)-BigInt(fill.feeTicks);
@@ -67,7 +73,7 @@ export async function prepareMboPassivePortfolio(dataset, configuration, through
    fills.push(fill);
    active = remaining > 0;
    status = active ? 'partially-filled' : 'filled';
-   journal.push({sequence,status,fill,...ledger.balances()});
+   record({fill});
   }
  }
  function finish(ledger) {
@@ -79,5 +85,17 @@ export async function prepareMboPassivePortfolio(dataset, configuration, through
   return {settings,status,submissionSequence,admissionSequence,initialQuantityAhead:study.initialQuantityAhead,
    filledQuantity:order.quantity-remaining,unfilledQuantity:remaining,feeTicks:paidFees,fills,journal};
  }
- return {settings,stages,allowsSweep,apply,finish};
+ return {settings,stages,reservation,apply,finish};
+}
+
+export function totalPassiveReservations(portfolio) {
+ let cash=0n, shares=0;
+ const levels=new Set();
+ for(const passive of portfolio) {
+  const active=passive.reservation();
+  cash+=active.cash;
+  shares+=active.shares;
+  if(active.level!==null)levels.add(active.level);
+ }
+ return {cash,shares,levels};
 }

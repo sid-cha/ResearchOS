@@ -1,6 +1,6 @@
 # ResearchOS implementation register
 
-Development continues in [PR #25](https://github.com/sid-cha/ResearchOS/pull/25) under [KAN-186](https://g-team-zna5426g.atlassian.net/browse/KAN-186). This register uses the canonical Sprint 9 issues. Commit references identify the implementation and the tests listed here use bounded fixtures.
+The baseline from [PR #25](https://github.com/sid-cha/ResearchOS/pull/25) is merged. Development continues in [PR #26](https://github.com/sid-cha/ResearchOS/pull/26) under [KAN-186](https://g-team-zna5426g.atlassian.net/browse/KAN-186). This register uses the canonical Sprint 9 issues. Commit references identify the implementation and the tests listed here use bounded fixtures.
 
 | Epic and tickets | Implemented and source files | Commit | Build and integrity | Remaining |
 | --- | --- | --- | --- | --- |
@@ -22,5 +22,15 @@ The Jira checkpoint from December 7, 2026 records KAN-186 as In Progress. Review
 
 | Jira status | Canonical Sprint 9 issues |
 | --- | --- |
-| In Progress | KAN-89, KAN-90, KAN-91, KAN-92, KAN-93, KAN-94, KAN-95, KAN-96, KAN-101, KAN-104, KAN-106 |
-| In Review | KAN-97, KAN-98, KAN-99, KAN-100, KAN-102, KAN-103, KAN-105, KAN-107, KAN-108, KAN-109, KAN-110, KAN-111, KAN-112, KAN-113, KAN-114, KAN-115, KAN-116, KAN-117, KAN-118, KAN-119, KAN-120, KAN-121, KAN-122, KAN-123, KAN-124, KAN-125, KAN-126 |
+| In Progress | KAN-89, KAN-90, KAN-91, KAN-92, KAN-93, KAN-94, KAN-95, KAN-96 |
+| In Review | KAN-97, KAN-98, KAN-99, KAN-100, KAN-101, KAN-102, KAN-103, KAN-104, KAN-105, KAN-106, KAN-107, KAN-108, KAN-109, KAN-110, KAN-111, KAN-112, KAN-113, KAN-114, KAN-115, KAN-116, KAN-117, KAN-118, KAN-119, KAN-120, KAN-121, KAN-122, KAN-123, KAN-124, KAN-125, KAN-126 |
+
+
+## Post-merge Sprint 9 development
+
+| Tickets | Increment and source files | Commits | Validation and remaining scope |
+| --- | --- | --- | --- |
+| KAN-100–103, KAN-105–106 | Local Alpaca IEX/SIP observations in `private-alpaca-observations.mjs`. Nasdaq ITCH payload and MoldUDP64 capture decoding in `nasdaq-itch-import.mjs`, `nasdaq-moldudp64.mjs`, and `private-itch-source.mjs`. Frame-atomic replay, exact archive source cutoffs, order-priority references, and the `private-itch.mjs --validate` workflow. | `9c795c0`, `16576ed`, `f5caf31`, `dd1557d`, `604afca`, `e53643b`, `9e85cad` | Binary frame, archive, packet gap and queue mismatch fixtures passed. A representative authorized capture and independent venue references remain needed. |
+| KAN-104, KAN-124 | Read-only private workspace catalog and run summary API with exact dataset grants, credential scopes and optional expiry, plus a verifiable local access journal. Source files include `private-workspace-policy.mjs`, `private-workspace-api.mjs`, and `private-workspace-audit.mjs`. | `97c87ca`, `07fcf6d`, `e75c664` | Cross-workspace isolation, revocation, expiry, audit serialization and tampering checks passed. Hosted interactive identities and a multi-instance deployment remain open. |
+| KAN-111, KAN-113, KAN-124–126 | Bounded multi-order passive portfolios and independent Agent Desk review in `mbo-passive-portfolio.mjs`, `mbo-scenario.mjs`, `mbo-workbench.js`, and `quant-experiment-review.mjs`. | `82608b6`, `a7c2a11` | Shared reserves, exclusive price-level reuse, rejected tampered fills, and zero-fill cutoff controls passed against synthetic fixtures. Venue calibration remains open. |
+| KAN-116, KAN-119, KAN-124 | Optional paired moving-block holdout checks and fixed-signal cost sensitivity in `quant_signals.py`, `performance_contract.py` and Quant Lab. The local file viewer also displays ITCH validation reports. | `547e64a`, `9e85cad` | Deterministic interval, chronological training, thin-sample and mobile smoke passed with fixtures. Representative scientific validation remains open. |

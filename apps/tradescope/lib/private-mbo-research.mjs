@@ -12,9 +12,11 @@ export async function catalogPrivateMboResearch(root, selectedId) {
  const selected=selectedId===undefined?manifests:manifests.filter(row=>row.datasetId===selectedId);
  const evidence={schemaVersion:1,kind:'private-mbo-catalog-status',
   ...(selectedId===undefined?{}:{selectedId,selectionStatus:selected.length?'available':'missing'}),
-  datasets:selected.map(({datasetId,datasetSha256,instrument,session,eventCount,sequenceGaps,receiveCoverage,entitlementStatus,source})=>({
+  datasets:selected.map(({datasetId,datasetSha256,instrument,session,eventCount,sequenceGaps,receiveCoverage,
+    sourceFrameCoverage,entitlementStatus,source})=>({
    datasetId,datasetSha256,instrument,session,eventCount,sourceKind:source.kind,
    sequenceCoverage:sequenceGaps.length?'gaps-observed':'no-gaps-observed',
+   ...(sourceFrameCoverage?{transportContinuity:sourceFrameCoverage.transportContinuity}:{}),
    receiveCoverage:receiveCoverage?{recordedEvents:receiveCoverage.recordedEvents,missingEvents:receiveCoverage.missingEvents}:null,
    entitlementStatus,permittedUse:source.permittedUse,redistribution:source.redistribution
   }))};

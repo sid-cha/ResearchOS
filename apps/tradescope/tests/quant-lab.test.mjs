@@ -49,6 +49,11 @@ test('quant research resolves sourced anchors, filters historical captures, and 
  const strategy=await (await run(configured)).json();
  assert.equal(strategy.momentumSessions,42);
  assert.equal(strategy.reversionZ,1.5);
+ assert.equal((await run({...configured,includeRobustness:true,bootstrapBlockSessions:21})).status,400);
+ assert.equal((await run({...configured,bootstrapSeed:7})).status,400);
+ const robust=await (await run({...configured,includeRobustness:true,bootstrapBlockSessions:7,bootstrapSeed:18})).json();
+ assert.equal(robust.bootstrapBlockSessions,7);
+ assert.equal(robust.bootstrapSeed,18);
  const factorCsv=',Mkt-RF,SMB,HML,RMW,CMA,RF\n20260105,0,0,0,0,0,0';
  await run({mode:'factors',asOf:'2026-11-27',weights:{SPY:1},factorCsv});
  assert.equal(calls.at(-1).options.adjustment,'all');

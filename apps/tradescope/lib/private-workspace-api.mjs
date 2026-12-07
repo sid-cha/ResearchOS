@@ -1,0 +1,92 @@
+import {loadMboExperiment} from './mbo-experiments.mjs';
+import {readPrivateMbo} from './private-mbo-store.mjs';
+import {bearerTokenHash,loadPrivateWorkspacePolicy,workspacePrincipalAt} from './private-workspace-policy.mjs';
+import {createPrivateWorkspaceAudit} from './private-workspace-audit.mjs';
+
+const prefix='/api/private-research/';
+const loopback=new Set(['127.0.0.1','::1','::ffff:127.0.0.1']);
+const summaryId=/^[a-f0-9]{64}$/;
+const reply=(res,status,payload,headers={})=>{
+ res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store',
+  'X-Content-Type-Options':'nosniff','Vary':'Authorization',...headers});
+ res.end(JSON.stringify(payload));
+};
+
+async function catalog(principal) {
+ const datasets=[];
+ for(const [datasetId,datasetSha256] of principal.grants) {
+  try {
+   const {manifest}=await readPrivateMbo(principal.dataRoot,datasetId);
+   if(manifest.datasetSha256!==datasetSha256)continue;
+   datasets.push({datasetId,datasetSha256,instrument:{id:manifest.instrument.id,venue:manifest.instrument.venue},
+    session:manifest.session,eventCount:manifest.eventCount,
+    sequenceCoverage:manifest.sequenceGaps.length?'gaps-observed':'no-gaps-observed',
+    ...(manifest.sourceFrameCoverage?{transportContinuity:manifest.sourceFrameCoverage.transportContinuity}:{}),
+    entitlementStatus:manifest.entitlementStatus});
+  } catch(error) {
+   if(error.code!=='ENOENT')throw error;
+  }
+ }
+ return {schemaVersion:1,kind:'private-workspace-catalog',workspaceId:principal.workspaceId,datasets};
+}
+
+async function runSummary(principal,id) {
+ let report;
+ try {report=await loadMboExperiment(principal.runRoot,id);}
+ catch(error){if(error.code==='ENOENT')return null;throw error;}
+ const {manifest,experiment}=report;
+ if(manifest?.source?.kind!=='operator-import'||!principal.grants.has(manifest.datasetId)||
+    principal.grants.get(manifest.datasetId)!==manifest.datasetSha256)return null;
+ try {
+  const {manifest:current}=await readPrivateMbo(principal.dataRoot,manifest.datasetId);
+  if(current.datasetSha256!==manifest.datasetSha256)return null;
+ } catch(error){if(error.code==='ENOENT')return null;throw error;}
+ return {schemaVersion:1,kind:'private-workspace-run-summary',workspaceId:principal.workspaceId,id,datasetId:manifest.datasetId,
+  datasetSha256:manifest.datasetSha256,inputSha256:experiment?.inputSha256??null,
+  engineVersion:experiment?.engine?.version??null,throughSequence:report.throughSequence,
+  pnlTicks:report.pnlTicks,position:report.position,maxCheckpointDrawdownBps:report.maxCheckpointDrawdownBps};
+}
+
+export function createPrivateWorkspaceApi({
+ policyPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_POLICY,
+ auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now
+}={}) {
+ let activeReads=0;
+ const audit=auditPath?createPrivateWorkspaceAudit(auditPath):null;
+ return async(req,res,url)=>{
+  if(!url.pathname.startsWith(prefix)||!policyPath)return false;
+  if(!req.socket.encrypted&&!loopback.has(req.socket.remoteAddress)) {
+   reply(res,403,{error:'Private workspace requires a secure transport'});return true;
+  }
+  const token=bearerTokenHash(req.headers.authorization);
+  const unauthorized=()=>reply(res,401,{error:'Workspace authorization required'},{'WWW-Authenticate':'Bearer'});
+  if(!token){unauthorized();return true;}
+  if(activeReads>=4){reply(res,429,{error:'Private workspace is busy'});return true;}
+  activeReads++;
+  try {
+   const principal=workspacePrincipalAt(await loadPrivateWorkspacePolicy(policyPath),token,now());
+   if(!principal){unauthorized();return true;}
+   if(req.method!=='GET'){reply(res,405,{error:'Unsupported private workspace method'},{Allow:'GET'});return true;}
+   const route=url.pathname.slice(prefix.length);
+   if(route==='catalog'&&url.searchParams.size===0&&principal.scopes.has('catalog')) {
+    const result=await catalog(principal);
+    if(audit)await audit({workspaceId:principal.workspaceId,operation:route,runId:null});
+    reply(res,200,result);return true;
+   }
+   const id=url.searchParams.get('id');
+   if(route==='run-summary'&&url.searchParams.size===1&&id&&summaryId.test(id)&&principal.scopes.has('report-summary')) {
+    const summary=await runSummary(principal,id);
+    if(summary){
+     if(audit)await audit({workspaceId:principal.workspaceId,operation:route,runId:id});
+     reply(res,200,summary);return true;
+    }
+   }
+   reply(res,404,{error:'Private workspace resource unavailable'});
+  } catch {
+   reply(res,503,{error:'Private workspace unavailable'});
+  } finally {
+   activeReads--;
+  }
+  return true;
+ };
+}

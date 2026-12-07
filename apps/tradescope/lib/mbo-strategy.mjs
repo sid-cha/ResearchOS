@@ -53,14 +53,15 @@ function observedParticipation(events, start, maxParticipationBps) {
 
 // Release fixed child quantities on an event clock. A slice uses the first
 // observed event at or after its due time and never reads a later book.
-export function scheduleMboSlices(events, finalIndex, specification) {
+export function scheduleMboSlices(events, finalIndex, specification,atomic=()=>true) {
  const keys = ['startSequence','side','quantity','slices','intervalNs','latencyNs',
   'limitPriceTicks','maxSpreadTicks','feeBps','timeInForce','rebateBps','slippageTicks','volumeProfile','maxParticipationBps'];
  if (!specification || typeof specification !== 'object' || Array.isArray(specification) ||
      Object.keys(specification).some(key => !keys.includes(key))) throw new Error('Unsupported execution schedule');
  const {startSequence, side, quantity, slices, intervalNs, volumeProfile = null, maxParticipationBps = null, ...options} = specification;
  const start = events.findIndex(event => event.sequence === startSequence);
- if (start < 0 || start > finalIndex || !['buy','sell'].includes(side) ||
+ if (start < 0 || start > finalIndex || !atomic(startSequence) ||
+     (volumeProfile?.knownSequence!==undefined&&!atomic(volumeProfile.knownSequence))||!['buy','sell'].includes(side) ||
      !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000000 ||
      !Number.isSafeInteger(slices) || slices < 1 || slices > Math.min(63, quantity) ||
      typeof intervalNs !== 'string' || !/^[1-9][0-9]{0,18}$/.test(intervalNs)) {
@@ -86,7 +87,7 @@ export function scheduleMboSlices(events, finalIndex, specification) {
  let cursor = start;
  for (let slice = 0; slice < slices; slice++) {
   const due = origin + BigInt(slice) * cadence;
-  while (cursor <= finalIndex && BigInt(events[cursor].eventTimeNs) < due) cursor++;
+  while (cursor <= finalIndex && (!atomic(events[cursor].sequence)||BigInt(events[cursor].eventTimeNs) < due)) cursor++;
   if (cursor > finalIndex) break;
   const target = targets[slice];
   const amount = participation ? participation(cursor,target) : target;

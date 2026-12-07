@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm,truncate,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {test} from 'node:test';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
+import {decodeNasdaqItchDataset} from '../lib/nasdaq-itch-import.mjs';
+import {importPrivateMbo,normalizePrivateMbo} from '../lib/private-mbo-store.mjs';
+import {runPrivateMboArchive} from '../lib/private-mbo-archive.mjs';
+import {observeMboDataset} from '../lib/mbo-observations.mjs';
+import {runMboScenario} from '../lib/mbo-scenario.mjs';
+import {reconcileMboReference} from '../lib/mbo-reconciliation.mjs';
+import {publishPrivateItchPrefix,readPrivateItchCapture} from '../lib/private-itch-source.mjs';
+
+const settings={datasetId:'itch-fixture',instrumentId:'XNAS:EXAMPLE',symbol:'EXAMPLE',
+ dayStartUtc:'2025-01-06T05:00:00.000Z',capturedAt:'2025-01-07T06:00:00.000Z',rightsReference:'FIXTURE'};
+
+function frame(type,length,time,locate,fields) {
+ const record=Buffer.alloc(length+2);
+ record.writeUInt16BE(length);
+ const payload=record.subarray(2);
+ payload.write(type);
+ payload.writeUInt16BE(locate,1);
+ payload.writeUIntBE(time,5,6);
+ fields(payload);
+ return record;
+}
+function system(time,code) {return frame('S',12,time,0,row=>row.write(code,11));}
+function directory(time,locate,symbol) {return frame('R',39,time,locate,row=>row.write(symbol.padEnd(8),11));}
+function add(time,locate,id,side,quantity,symbol,price) {
+ return frame('A',36,time,locate,row=>{
+  row.writeBigUInt64BE(BigInt(id),11);row.write(side,19);row.writeUInt32BE(quantity,20);
+  row.write(symbol.padEnd(8),24);row.writeUInt32BE(price,32);
+ });
+}
+const prefix=[system(1,'O'),directory(2,2,'OTHER'),directory(3,1,'EXAMPLE'),
+ add(4,2,200,'B',25,'OTHER',990000),add(5,1,100,'B',10,'EXAMPLE',1000000),
+ add(6,1,101,'S',20,'EXAMPLE',1010000)];
+const replacement=frame('U',35,7,1,row=>{
+ row.writeBigUInt64BE(100n,11);row.writeBigUInt64BE(102n,19);row.writeUInt32BE(15,27);row.writeUInt32BE(1005000,31);
+});
+const execution=frame('C',36,8,1,row=>{
+ row.writeBigUInt64BE(102n,11);row.writeUInt32BE(3,19);row.writeBigUInt64BE(88n,23);
+ row.write('N',31);row.writeUInt32BE(1004000,32);
+});
+const capture=Buffer.concat([...prefix,replacement,execution,system(9,'C')]);
+const sequences=9223372036854775810n;
+function datagram(sequence, messages, count=messages.length, session='T20250106') {
+ const payload=Buffer.concat(messages);
+ const packet=Buffer.alloc(22+payload.length);
+ packet.writeUInt16BE(packet.length-2);
+ packet.write(session.padEnd(10),2);
+ packet.writeBigUInt64BE(sequence,12);
+ packet.writeUInt16BE(count,20);
+ payload.copy(packet,22);
+ return packet;
+}
+const sequencedCapture=Buffer.concat([
+ datagram(sequences,prefix),
+ datagram(sequences+6n,[]),
+ datagram(sequences+6n,[replacement,execution,system(9,'C')]),
+ datagram(sequences+9n,[],65535)
+]);
+
+test('MoldUDP64 verifies captured packet order and exact 64-bit transport sequence',()=>{
+ const {manifest,normalized}=decodeNasdaqItchDataset(sequencedCapture,settings,{format:'moldudp64'});
+ assert.equal(manifest.sourceFrameCoverage.transportContinuity,'operator-declared-contiguous');
+ assert.deepEqual(normalized.sourceFrames.transport,{
+  session:'T20250106',packetCount:4,messageCount:9,firstSequence:String(sequences),lastSequence:String(sequences+8n),endOfSession:true
+ });
+ assert.deepEqual(normalized.sourceFrames.ordinals,[1,5,6,7,7,8]);
+ assert.throws(()=>decodeNasdaqItchDataset(Buffer.concat([
+  datagram(sequences,prefix),datagram(sequences+7n,[replacement])
+ ]),settings,{format:'moldudp64'}),/sequence discontinuity/);
+ assert.throws(()=>decodeNasdaqItchDataset(datagram(sequences,prefix,5),settings,{format:'moldudp64'}),/message count/);
+ assert.throws(()=>decodeNasdaqItchDataset(Buffer.concat([
+  datagram(sequences,prefix),datagram(sequences+6n,[replacement],1,'OTHER')
+ ]),settings,{format:'moldudp64'}),/crosses sessions/);
+});
+
+test('ITCH projection preserves exact order references and atomic framed replacements',()=>{
+ const {manifest,normalized}=decodeNasdaqItchDataset(capture,settings);
+ assert.equal(manifest.sourceFrameCoverage.transportContinuity,'unverified');
+ assert.equal(manifest.sourceFrameCoverage.completeMessageDay,true);
+ assert.deepEqual(manifest.sourceFrameCoverage.atomicSequenceCutoffs,[1,2,3,5,6]);
+ assert.deepEqual(normalized.sourceFrames.ordinals,[1,5,6,7,7,8]);
+ assert.deepEqual(normalized.events.slice(3).map(({action,orderId,quantity,priceTicks})=>[action,orderId,quantity,priceTicks]),[
+  ['cancel','100',10,undefined],['add','102',15,1005000],['execute','102',3,undefined]
+ ]);
+ assert.equal(normalized.events[3].eventTimeNs,normalized.events[4].eventTimeNs);
+ assert.equal(manifest.instrument.tickSize,'0.0001');
+ const half=decodeNasdaqItchDataset(Buffer.concat(prefix),settings);
+ assert.equal(half.manifest.sourceFrameCoverage.completeMessageDay,false);
+ assert.throws(()=>decodeNasdaqItchDataset(capture.subarray(0,-1),settings),/truncated/);
+ assert.throws(()=>decodeNasdaqItchDataset(Buffer.concat(prefix.slice(1)),settings),/begin at start/);
+ assert.throws(()=>decodeNasdaqItchDataset(Buffer.concat([...prefix,execution]),settings),/unknown selected order/);
+ assert.throws(()=>decodeNasdaqItchDataset(capture,{...settings,dayStartUtc:'2025-01-06T04:00:00.000Z'}),/not Eastern midnight/);
+ const changed=structuredClone(normalized);
+ changed.sourceFrames.ordinals[4]=changed.sourceFrames.ordinals[5];
+ assert.throws(()=>normalizePrivateMbo(changed),/ordinal or replacement/);
+});
+
+test('bounded capture prefix extraction keeps the original bytes and refuses overwrite',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'researchos-itch-prefix-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const input=join(root,'large.binary'),output=join(root,'prefix.binary');
+ await writeFile(input,capture);
+ await truncate(input,18*1024*1024);
+ await assert.rejects(readPrivateItchCapture(input),/Extract a bounded/);
+ const extracted=await publishPrivateItchPrefix(input,output,7);
+ const exact=Buffer.concat([...prefix,replacement]);
+ assert.equal(extracted.bytes,exact.length);
+ assert.deepEqual(await readFile(output),exact);
+ assert.equal(decodeNasdaqItchDataset(exact,settings).normalized.sourceFrames.frameCount,7);
+ await assert.rejects(publishPrivateItchPrefix(input,output,6),{code:'EEXIST'});
+ assert.deepEqual(await readFile(output),exact);
+});
+
+test('ITCH archive and research only use complete source frames', {
+ skip:process.env.REQUIRE_MARKET_CORE!=='1'||process.env.REQUIRE_PRIVATE_MBO_ARCHIVE!=='1'
+}, async t=>{
+ const root=await mkdtemp(join(tmpdir(),'researchos-itch-test-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const {manifest,normalized}=decodeNasdaqItchDataset(capture,settings);
+ const dataset={manifest,events:normalized.events};
+ const input=join(root,'normalized.input'),raw=join(root,'capture.raw');
+ await Promise.all([writeFile(input,JSON.stringify(normalized)),writeFile(raw,capture)]);
+ const imported=await importPrivateMbo(root,input,{sourcePath:raw});
+ assert.equal(imported.sourceAttestation.datasetSha256,manifest.datasetSha256);
+ const archive=await runPrivateMboArchive('archive',root,manifest.datasetId);
+ assert.equal(archive.archiveVersion,3);
+ const filter={venue:'XNAS',instrument:settings.instrumentId};
+ await assert.rejects(runPrivateMboArchive('query',root,manifest.datasetId,{...filter,cutoff:4}),/valid sequence/);
+ const ordinal=await runPrivateMboArchive('source-cutoff',root,manifest.datasetId,{...filter,throughSource:'7'});
+ assert.equal(ordinal.sourceAxis,'file-frame-ordinal');
+ assert.equal(ordinal.projectedThroughSequence,5);
+ await assert.rejects(observeMboDataset(dataset,4,1),/source boundary/);
+ const book=await observeMboDataset(dataset,6,1);
+ assert.deepEqual(book.quote.bid,{priceTicks:1005000,quantity:12});
+ const config={initialCashTicks:'10000000',throughSequence:6,orders:[{sequence:3,latencyNs:'1',side:'sell',quantity:1}]};
+ const run=await runMboScenario(dataset,config);
+ assert.equal(run.journal[0].executionSequence,5);
+ await assert.rejects(runMboScenario(dataset,{...config,throughSequence:4}),/source boundary/);
+ const exact=decodeNasdaqItchDataset(sequencedCapture,{...settings,datasetId:'itch-transport'},{format:'moldudp64'});
+ const metadata=join(root,'capture.input');
+ await Promise.all([writeFile(input,JSON.stringify(exact.normalized)),writeFile(raw,sequencedCapture),
+  writeFile(metadata,JSON.stringify({...settings,datasetId:'itch-transport'}))]);
+ await importPrivateMbo(root,input,{sourcePath:raw});
+ assert.equal((await runPrivateMboArchive('archive',root,'itch-transport')).archiveVersion,4);
+ const throughSource=String(sequences+6n);
+ const sourceQuery=await runPrivateMboArchive('source-cutoff',root,'itch-transport',{...filter,throughSource});
+ assert.equal(sourceQuery.sourceAxis,'moldudp64-message-sequence');
+ assert.equal(sourceQuery.throughSource,throughSource);
+ assert.equal(sourceQuery.projectedThroughSequence,5);
+ assert.deepEqual(sourceQuery.actions,ordinal.actions);
+ await assert.rejects(runPrivateMboArchive('source-cutoff',root,'itch-transport',{...filter,throughSource:'9007199254740999'}),/within the capture/);
+ const cli=fileURLToPath(new URL('../scripts/private-itch.mjs',import.meta.url));
+ const {stdout}=await promisify(execFile)(process.execPath,[cli,'--verify',root,'itch-transport',raw,metadata]);
+ const verification=JSON.parse(stdout);
+ assert.equal(verification.matched,true);
+ assert.equal(verification.transportContinuity,'checked-in-supplied-capture');
+ const sourceReference={schemaVersion:2,depthLevels:1,datasetSha256:exact.manifest.datasetSha256,
+  sourceAxis:'moldudp64-message-sequence',snapshots:[
+   ...[sequences,sequences+1n].map(value=>({sourceCutoff:String(value),status:'empty',bids:[],asks:[]})),
+   {sourceCutoff:String(sequences+6n),status:'two-sided',
+    bids:[{priceTicks:1005000,quantity:15,orders:[{orderId:'102',quantity:15}]}],
+    asks:[{priceTicks:1010000,quantity:20,orders:[{orderId:'101',quantity:20}]}]}
+  ]};
+ const exactDataset={manifest:exact.manifest,events:exact.normalized.events,sourceFrames:exact.normalized.sourceFrames};
+ const reconcile=input=>reconcileMboReference(exactDataset,Buffer.from(JSON.stringify(input)));
+ const sourceMatch=await reconcile(sourceReference);
+ assert.equal(sourceMatch.matched,true);
+ assert.deepEqual(sourceMatch.checkpoints.map(row=>row.sequence),[1,1,5]);
+ assert.equal(sourceMatch.checkpoints[2].sourceCutoff,String(sequences+6n));
+ await assert.rejects(reconcile({...sourceReference,sourceAxis:'file-frame-ordinal'}),/axis does not match/);
+ await assert.rejects(reconcile({...sourceReference,snapshots:[...sourceReference.snapshots].reverse()}),/must increase/);
+ const frameReference={...sourceReference,datasetSha256:manifest.datasetSha256,sourceAxis:'file-frame-ordinal',
+  snapshots:sourceReference.snapshots.map((row,index)=>({...row,sourceCutoff:['1','2','7'][index]}))};
+ const frameMatch=await reconcileMboReference({...dataset,sourceFrames:normalized.sourceFrames},Buffer.from(JSON.stringify(frameReference)));
+ assert.equal(frameMatch.matched,true);
+ assert.deepEqual(frameMatch.checkpoints.map(row=>row.sequence),[1,1,5]);
+ const queueCapture=Buffer.concat([...prefix,add(6,1,105,'B',5,'EXAMPLE',1000000),
+  frame('U',35,7,1,row=>{
+   row.writeBigUInt64BE(100n,11);row.writeBigUInt64BE(102n,19);row.writeUInt32BE(15,27);row.writeUInt32BE(1000000,31);
+  })]);
+ const queue=decodeNasdaqItchDataset(queueCapture,{...settings,datasetId:'queue-fixture'});
+ const queueDataset={manifest:queue.manifest,events:queue.normalized.events};
+ const reference={schemaVersion:2,depthLevels:1,datasetSha256:queue.manifest.datasetSha256,snapshots:[
+  {sequence:6,status:'two-sided',bids:[{priceTicks:1000000,quantity:20,orders:[
+   {orderId:'105',quantity:5},{orderId:'102',quantity:15}
+  ]}],asks:[{priceTicks:1010000,quantity:20,orders:[{orderId:'101',quantity:20}]}]}
+ ]};
+ const match=await reconcileMboReference(queueDataset,Buffer.from(JSON.stringify(reference)));
+ assert.equal(match.matched,true);
+ const referencePath=join(root,'reference.input');
+ await Promise.all([writeFile(input,JSON.stringify(queue.normalized)),writeFile(raw,queueCapture),
+  writeFile(metadata,JSON.stringify({...settings,datasetId:'queue-fixture'})),writeFile(referencePath,JSON.stringify(reference))]);
+ await importPrivateMbo(root,input,{sourcePath:raw});
+ await runPrivateMboArchive('archive',root,'queue-fixture');
+ const validate=['--validate',root,'queue-fixture',raw,metadata,referencePath];
+ const validation=JSON.parse((await promisify(execFile)(process.execPath,[cli,...validate])).stdout);
+ assert.equal(validation.status,'supplied-evidence-matched');
+ assert.equal(validation.archive.version,3);
+ assert.equal(validation.source.transportContinuity,'unverified');
+ assert.match(validation.evidenceSha256,/^[0-9a-f]{64}$/);
+ reference.snapshots[0].bids[0].orders.reverse();
+ const priorityMismatch=await reconcileMboReference(queueDataset,Buffer.from(JSON.stringify(reference)));
+ assert.deepEqual(priorityMismatch.checkpoints[0].differences,['bid-orders']);
+ await writeFile(referencePath,JSON.stringify(reference));
+ await assert.rejects(promisify(execFile)(process.execPath,[cli,...validate]),error=>{
+  const report=JSON.parse(error.stdout);
+  assert.equal(report.status,'checkpoint-mismatch');
+  assert.equal(report.archive,null);
+  return error.code===1;
+ });
+});
