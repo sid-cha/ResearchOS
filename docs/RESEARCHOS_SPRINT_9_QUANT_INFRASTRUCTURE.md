@@ -88,6 +88,8 @@ synthetic workspace offers the same schedule through the order controls.
 
 Save up to eight reports in the current browser tab. Reload the tab to reopen
 them, or select a baseline and candidate to compare cash, positions and P&L.
+The equity view marks observed execution checkpoints and the final event. It withholds
+drawdown if an open position has an unavailable mark.
 A comparison requires the same dataset, cutoff, starting cash and execution
 assumptions. Use JSON download for durable exports. The private experiment
 store remains CLI-only.
