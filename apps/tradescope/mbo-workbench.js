@@ -230,25 +230,49 @@ const queuedList=byId('mboQueuedOrders');
 const scenarioStatus=byId('mboScenarioStatus'), scenarioOutput=byId('mboScenarioResults');
 const runScenario=byId('mboRunScenario'), exportScenario=byId('mboDownloadScenario');
 let scenarioReport;
-const displayQueue=()=>queuedList.replaceChildren(...queued.map(row=>
- element('li','Event '+row.sequence+' · '+row.side+' '+row.quantity+' shares · '+row.latencyNs+' ns')));
-byId('mboQueue').addEventListener('click',()=>{
- if(!manifest||fields.disabled||!order.reportValidity())return;
- if(queued.length>=63){scenarioStatus.textContent='A scenario accepts up to 63 orders.';return;}
+let executionSchedule;
+const displayQueue=()=>queuedList.replaceChildren(...(executionSchedule?[
+ element('li','Event '+executionSchedule.startSequence+' · '+executionSchedule.side+' '+executionSchedule.quantity+
+  ' shares in '+executionSchedule.slices+' slices, every '+executionSchedule.intervalNs+' ns')
+]:queued.map(row=>element('li','Event '+row.sequence+' · '+row.side+' '+row.quantity+' shares · '+row.latencyNs+' ns'))));
+function selectedOrder(){
+ if(!manifest||fields.disabled||!order.reportValidity())return null;
  const data=new FormData(order);
  const latencyNs=byId('mboScenarioLatency').value;
- if(!/^(0|[1-9][0-9]{0,18})$/.test(latencyNs)){scenarioStatus.textContent='Enter latency in whole nanoseconds.';return;}
+ if(!/^(0|[1-9][0-9]{0,18})$/.test(latencyNs)){scenarioStatus.textContent='Enter latency in whole nanoseconds.';return null;}
  const row={sequence:Number(sequence.value),side:data.get('side'),quantity:Number(data.get('quantity')),latencyNs};
  for(const name of ['feeBps','limitPriceTicks','maxSpreadTicks']){
   const value=data.get(name);
   if(value!==null&&value!=='')row[name]=Number(value);
  }
+ return row;
+}
+byId('mboQueue').addEventListener('click',()=>{
+ if(executionSchedule){scenarioStatus.textContent='Clear the schedule before queuing individual orders.';return;}
+ if(queued.length>=63){scenarioStatus.textContent='A scenario accepts up to 63 orders.';return;}
+ const row=selectedOrder();
+ if(!row)return;
  queued.push(row);
  displayQueue();
  scenarioStatus.textContent='Order queued.';
 });
+byId('mboQueueSchedule').addEventListener('click',()=>{
+ if(queued.length){scenarioStatus.textContent='Clear individual orders before setting a schedule.';return;}
+ const row=selectedOrder();
+ if(!row)return;
+ const {sequence:startSequence,...settings}=row;
+ const slices=Number(byId('mboScheduleSlices').value);
+ const intervalNs=byId('mboScheduleInterval').value;
+ if(!Number.isInteger(slices)||slices<1||slices>Math.min(63,row.quantity)||!/^[1-9][0-9]{0,18}$/.test(intervalNs)){
+  scenarioStatus.textContent='Enter a valid slice count and positive interval.';return;
+ }
+ executionSchedule={startSequence,...settings,slices,intervalNs};
+ displayQueue();
+ scenarioStatus.textContent='Schedule set. Select the final event and run.';
+});
 byId('mboClearQueue').addEventListener('click',()=>{
  queued.length=0;
+ executionSchedule=undefined;
  displayQueue();
  scenarioStatus.textContent='Queue cleared.';
 });
@@ -274,7 +298,8 @@ function refreshSavedRuns(){
 }
 function renderScenario(report){
  scenarioReport=report;
- scenarioStatus.textContent='Synthetic scenario through event '+report.throughSequence;
+ scenarioStatus.textContent='Synthetic scenario through event '+report.throughSequence+
+  (report.schedule?' · '+report.schedule.unreleasedQuantity+' shares remained unscheduled at the cutoff':'');
  scenarioOutput.replaceChildren(metrics([['Cash (tick × shares)',report.cashTicks],['Position (shares)',report.position],
   ['P&L (tick × shares)',report.pnlTicks??'Unavailable']]));
  scenarioOutput.append(table(['Order','Submission','Execution','Status','Shares filled'],report.journal.map(row=>[
@@ -319,7 +344,7 @@ byId('mboCompareRuns').addEventListener('click',async()=>{
  }catch(error){runStatus.textContent=error.message;}
 });
 runScenario.addEventListener('click',async()=>{
- if(!queued.length){scenarioStatus.textContent='Queue at least one order.';return;}
+ if(!queued.length&&!executionSchedule){scenarioStatus.textContent='Queue an order or set a schedule.';return;}
  runScenario.disabled=true;
  saveRun.disabled=true;
  exportScenario.hidden=true;
@@ -328,7 +353,8 @@ runScenario.addEventListener('click',async()=>{
  try{
   const response=await fetch(endpoint+'scenario',{method:'POST',headers:{'Content-Type':'application/json'},
    signal:AbortSignal.timeout(15000),body:JSON.stringify({
-    initialCashTicks:byId('mboScenarioCash').value, throughSequence:Number(sequence.value), orders:queued
+    initialCashTicks:byId('mboScenarioCash').value, throughSequence:Number(sequence.value),
+    ...(executionSchedule?{schedule:executionSchedule}:{orders:queued})
    })});
   const report=await response.json();
   if(!response.ok)throw Error(report.error||'Scenario unavailable');

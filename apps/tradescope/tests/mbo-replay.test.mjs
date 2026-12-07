@@ -153,3 +153,15 @@ test('Agent Desk runs bounded synthetic challenges behind its local-write guard'
  assert.equal(report.baseline.fills,10);
  assert.equal(report.challenges[1].fills,0);
 });
+
+test('a fixed-time schedule releases bounded slices and reports quantities beyond the cutoff', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async () => {
+ const {runMboScenario} = await import('../lib/mbo-scenario.mjs');
+ const dataset = await loadMboDataset();
+ const result = await runMboScenario(dataset, {initialCashTicks:'1000000', throughSequence:13,
+  schedule:{startSequence:11, side:'buy', quantity:10, slices:3, intervalNs:'2000000000'}});
+ assert.deepEqual(result.orders.map(order=>[order.sequence,order.quantity]), [[11,4],[13,3]]);
+ assert.equal(result.schedule.unreleasedQuantity,3);
+ assert.deepEqual(result.journal.map(row=>row.status), ['filled','book-unavailable']);
+});

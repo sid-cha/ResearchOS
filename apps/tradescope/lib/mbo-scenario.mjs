@@ -1,6 +1,6 @@
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
-import {maxSpreadDecision} from './mbo-strategy.mjs';
+import {maxSpreadDecision, scheduleMboSlices} from './mbo-strategy.mjs';
 import {simulateMboSweep} from './mbo-simulation.mjs';
 
 function requireFields(value, fields) {
@@ -32,14 +32,20 @@ function reserve(levels, fills, consumed) {
 }
 
 export async function runMboScenario({manifest, events}, configuration, cli = defaultMarketCoreBinary()) {
- requireFields(configuration, ['initialCashTicks','orders','throughSequence']);
- const {initialCashTicks, orders, throughSequence = manifest.lastSequence} = configuration ?? {};
+ requireFields(configuration, ['initialCashTicks','orders','throughSequence','schedule']);
+ const {initialCashTicks, throughSequence = manifest.lastSequence} = configuration;
+ const finalIndex = events.findIndex(event => event.sequence === throughSequence);
+ if (finalIndex < 0) throw new Error('Scenario cutoff must select an observed event');
+ if (Object.hasOwn(configuration,'orders') === Object.hasOwn(configuration,'schedule')) {
+  throw new Error('Supply either explicit orders or one execution schedule');
+ }
+ const scheduledInput = Object.hasOwn(configuration,'schedule') ?
+  scheduleMboSlices(events, finalIndex, configuration.schedule) : null;
+ const orders = scheduledInput?.orders ?? configuration.orders;
  if (typeof initialCashTicks !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(initialCashTicks) ||
      !Array.isArray(orders) || !orders.length || orders.length > 63) {
   throw new Error('Supply decimal initialCashTicks and 1 to 63 orders');
  }
- const finalIndex = events.findIndex(event => event.sequence === throughSequence);
- if (finalIndex < 0) throw new Error('Scenario cutoff must select an observed event');
  const submitted = orders.map((item, id) => {
   requireFields(item, ['sequence','side','quantity','limitPriceTicks','feeBps','latencyNs','maxSpreadTicks']);
   const {sequence, latencyNs = '0', maxSpreadTicks = null, ...order} = item ?? {};
@@ -123,6 +129,7 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
  const unrealized = position === 0 || mark !== null ? BigInt(position) * BigInt(mark ?? 0) - basis : null;
  return {
   schemaVersion:1, kind:'hypothetical-mbo-scenario', manifest, throughSequence, initialCashTicks,
+  ...(scheduledInput ? {schedule:scheduledInput.schedule} : {}),
   orders:submitted.map(({id, sequence, latencyNs, maxSpreadTicks, order}) => ({id, sequence, latencyNs, maxSpreadTicks, ...order})),
   journal, cashTicks:String(cash), position, markPriceTicks:mark,
   realizedPnlTicks:String(realized), unrealizedPnlTicks:unrealized === null ? null : String(unrealized),

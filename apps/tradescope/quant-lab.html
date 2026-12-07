@@ -83,6 +83,14 @@
      <button id="mboRunScenario" class="lab-button" type="button">Run through selected event</button>
      <button id="mboDownloadScenario" class="lab-button" type="button" hidden>Download scenario</button>
     </div>
+    <details>
+     <summary>Fixed-time execution schedule</summary>
+     <label for="mboScheduleSlices">Number of slices</label>
+     <input id="mboScheduleSlices" type="number" min="1" max="63" step="1" value="3">
+     <label for="mboScheduleInterval">Interval (nanoseconds)</label>
+     <input id="mboScheduleInterval" type="text" inputmode="numeric" maxlength="19" value="1000000000">
+     <button id="mboQueueSchedule" class="lab-button" type="button">Use selected event as schedule start</button>
+    </details>
     <ol id="mboQueuedOrders"></ol>
     <p id="mboScenarioStatus" role="status" class="lab-muted"></p>
     <div id="mboScenarioResults"></div>
