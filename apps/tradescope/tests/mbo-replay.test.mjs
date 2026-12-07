@@ -201,6 +201,22 @@ test('passive queue consumes observed evidence once and stops at a gap or cancel
  assert.equal((await runMboPassive(fixture,{...input,limitPriceTicks:110})).status,'rejected-marketable');
  assert.equal((await runMboPassive(fixture,{...input,quantity:4})).status,'filled');
 
+ const funded = await runMboPassive(fixture,{...input,quantity:10,initialCashTicks:'1001',throughSequence:8});
+ assert.equal(funded.portfolio.cashTicks,'500');
+ assert.equal(funded.portfolio.position,5);
+ assert.equal(funded.portfolio.equityTicks,'1000');
+ assert.equal(funded.portfolio.pnlTicks,'-1');
+ assert.deepEqual(funded.fills.map(fill=>fill.feeTicks),[1,0]);
+ const underfunded = await runMboPassive(fixture,{...input,initialCashTicks:'1200'});
+ assert.equal(underfunded.status,'rejected-insufficient-cash-or-position');
+ const mirror = createMboDataset({schemaVersion:1,datasetId,source,instrument,session,
+  events:events.map(event=>event.side ? {...event,side:event.side === 'bid' ? 'ask' : 'bid',
+   priceTicks:event.priceTicks === 110 ? 90 : event.priceTicks} : event)});
+ const sold = await runMboPassive(mirror,{...input,side:'sell',quantity:10,initialCashTicks:'0',
+  initialPosition:10,initialBasisTicks:'1000',throughSequence:8});
+ assert.equal(sold.portfolio.cashTicks,'499');
+ assert.equal(sold.portfolio.realizedPnlTicks,'-1');
+ assert.equal(sold.portfolio.unrealizedPnlTicks,'-50');
  const call = await withApi(t);
  const reply = await call('passive',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({sequence:6,side:'sell',quantity:10,limitPriceTicks:10005})});

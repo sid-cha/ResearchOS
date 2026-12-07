@@ -131,6 +131,16 @@
      <label>Rebate (bps, optional) <input name="rebateBps" type="number" min="0" max="10000" step="1"></label>
      <label>Latency (ns) <input name="latencyNs" inputmode="numeric" pattern="[0-9]{1,19}" value="0" required></label>
      <label>Cancel before sequence (optional) <input name="cancelSequence" type="number" min="1" step="1"></label>
+     <details>
+      <summary>Optional portfolio ledger</summary>
+      <label>Starting cash (tick × shares)
+       <input name="initialCashTicks" inputmode="numeric" pattern="[0-9]{1,19}">
+      </label>
+      <label>Starting shares <input name="initialPosition" type="number" min="0" max="1000000" step="1"></label>
+      <label>Starting total cost basis (tick × shares)
+       <input name="initialBasisTicks" inputmode="numeric" pattern="[0-9]{1,19}">
+      </label>
+     </details>
      <div class="mbo-step">
       <button class="lab-button" id="mboRunPassive">Run passive study</button>
       <button class="lab-button" type="button" id="mboExportPassive" hidden>Download passive report</button>

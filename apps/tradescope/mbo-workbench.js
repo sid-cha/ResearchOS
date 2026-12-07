@@ -385,7 +385,7 @@ passiveForm.addEventListener('submit',async event=>{
  if(!manifest)return;
  const configuration={throughSequence:Number(sequence.value)};
  for(const [key,value] of new FormData(passiveForm)){
-  if(value!=='')configuration[key]=['side','latencyNs'].includes(key)?value:Number(value);
+  if(value!=='')configuration[key]=['side','latencyNs','initialCashTicks','initialBasisTicks'].includes(key)?value:Number(value);
  }
  passiveButton.disabled=true;
  passiveExport.hidden=true;
@@ -405,6 +405,10 @@ passiveForm.addEventListener('submit',async event=>{
    report.journal.map(row=>[row.sequence,row.action,row.quantityAhead])));
   if(report.fills.length)passiveOutput.append(table(['Event','Price (ticks)','Hypothetical shares'],
    report.fills.map(row=>[row.sequence,row.priceTicks,row.quantity])));
+  if(report.portfolio)passiveOutput.append(metrics([
+   ['Closing cash',report.portfolio.cashTicks],['Position (shares)',report.portfolio.position],
+   ['Realized P&L',report.portfolio.realizedPnlTicks],['Unrealized P&L',report.portfolio.unrealizedPnlTicks??'Unavailable']
+  ]));
   const notes=element('ul');
   notes.append(...report.assumptions.map(note=>element('li',note)));
   passiveOutput.append(notes);

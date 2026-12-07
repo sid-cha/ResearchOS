@@ -1,8 +1,9 @@
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
+import {createMboLedger, mboBidMark} from './mbo-ledger.mjs';
 import {mboExecutionCosts, normalizeMboOrder} from './mbo-simulation.mjs';
 
-const configFields = ['sequence','throughSequence','side','quantity','limitPriceTicks','feeBps','rebateBps','latencyNs','cancelSequence'];
+const configFields = ['sequence','throughSequence','side','quantity','limitPriceTicks','feeBps','rebateBps','latencyNs','cancelSequence','initialCashTicks','initialPosition','initialBasisTicks'];
 const reason = {
  gap:'cancelled-on-gap', reset:'cancelled-on-reset', cancel:'cancelled'
 };
@@ -12,6 +13,12 @@ export async function runMboPassive({manifest, events}, input, cli = defaultMark
  if (!input || typeof input !== 'object' || Array.isArray(input) ||
      Object.keys(input).some(key => !configFields.includes(key))) throw new Error('Invalid passive queue configuration');
  const {sequence, throughSequence = manifest.lastSequence, latencyNs = '0', cancelSequence = null} = input;
+ const {initialCashTicks, initialPosition = 0, initialBasisTicks = '0'} = input;
+ if (!Object.hasOwn(input,'initialCashTicks') && (Object.hasOwn(input,'initialPosition') || Object.hasOwn(input,'initialBasisTicks'))) {
+  throw new Error('Starting inventory requires an explicit starting cash balance');
+ }
+ const opening = {initialCashTicks, initialPosition, initialBasisTicks};
+ const ledger = Object.hasOwn(input,'initialCashTicks') ? createMboLedger(opening) : null;
  const order = normalizeMboOrder(input);
  if (order.limitPriceTicks === null) throw new Error('Passive queue requires a limit price');
  const start = events.findIndex(event => event.sequence === sequence);
@@ -24,6 +31,13 @@ export async function runMboPassive({manifest, events}, input, cli = defaultMark
  const arrival = BigInt(events[start].eventTimeNs) + BigInt(latencyNs);
  const admitted = events.findIndex((event,index) => index >= start && index <= end &&
   BigInt(event.eventTimeNs) >= arrival);
+ const expiresBeforeAdmission = cancel >= 0 && (admitted < 0 || cancel <= admitted);
+ const willAttemptAdmission = admitted >= 0 && !expiresBeforeAdmission;
+ const indices = [...new Set([...(willAttemptAdmission ? [admitted] : []),
+  ...((willAttemptAdmission || ledger) ? [end] : [])])];
+ const frames = indices.length ? await reconstructMbo(cli, encodeMboEvents(events), indices.map(index => events[index])) : [];
+ const book = willAttemptAdmission ? frames[0] : null;
+ const closingBook = frames.at(-1);
  const result = {
   schemaVersion:1, kind:'hypothetical-mbo-passive', manifest, throughSequence,
   submissionSequence:sequence, arrivalTimeNs:String(arrival), cancelSequence, order,
@@ -31,22 +45,21 @@ export async function runMboPassive({manifest, events}, input, cli = defaultMark
   assumptions:['One independent synthetic post-only order queues behind displayed orders at its limit.',
    'Only recorded executions against later orders at the same price can fill the hypothesis after visible quantity ahead reaches zero.',
    'Sequence gaps and resets cancel the remainder. Cancellation takes effect before its selected event.',
-   'Commission rounds up and rebates round down on aggregate fill notional. No account ledger, hidden liquidity, venue calibration or market impact.']
+   'Commission rounds up and rebates round down on aggregate fill notional. Hidden liquidity, venue calibration and market impact are outside the model.']
  };
  function finish() {
   const filledQuantity = result.fills.reduce((sum, fill) => sum + fill.quantity, 0);
   const totalNotionalTicks = filledQuantity * order.limitPriceTicks;
   return {...result, filledQuantity, unfilledQuantity:order.quantity-filledQuantity,
-   totalNotionalTicks, ...mboExecutionCosts(totalNotionalTicks, order.feeBps, order.rebateBps)};
+   totalNotionalTicks, ...mboExecutionCosts(totalNotionalTicks, order.feeBps, order.rebateBps),
+   ...(ledger ? {portfolio:{opening, ...ledger.mark(mboBidMark(closingBook))}} : {})};
  }
- if (cancel >= 0 && (admitted < 0 || cancel <= admitted)) {
+ if (expiresBeforeAdmission) {
   result.status = 'cancelled-before-arrival';
   return finish();
  }
  if (admitted < 0) return finish();
 
- const cutoffs = admitted === end ? [events[admitted]] : [events[admitted], events[end]];
- const [book] = await reconstructMbo(cli, encodeMboEvents(events), cutoffs);
  result.admissionSequence = book.sequence;
  if (book.status !== 'ready') {
   result.status = 'book-unavailable';
@@ -64,9 +77,18 @@ export async function runMboPassive({manifest, events}, input, cli = defaultMark
   return finish();
  }
 
+ const signed = buy ? 1 : -1;
+ const maximumNotional = order.quantity * order.limitPriceTicks;
+ const maxCosts = mboExecutionCosts(maximumNotional, order.feeBps, order.rebateBps);
+ if (ledger && !ledger.canFill(signed * order.quantity, -BigInt(signed * maximumNotional) - BigInt(maxCosts.feeTicks))) {
+  result.status = 'rejected-insufficient-cash-or-position';
+  return finish();
+ }
+
  const tracked = new Map(atLimit.orders.map(row => [row.orderId,{quantity:row.quantity,ahead:true}]));
  let ahead = atLimit.quantity;
  let remaining = order.quantity;
+ let accruedFees = 0;
  result.initialQuantityAhead = ahead;
  result.status = 'expired-at-cutoff';
  result.journal.push({sequence:book.sequence, action:'posted', quantityAhead:ahead});
@@ -91,8 +113,14 @@ export async function runMboPassive({manifest, events}, input, cli = defaultMark
    else if (event.action === 'execute' && ahead === 0) {
     const quantity = Math.min(remaining,event.quantity);
     remaining -= quantity;
+    const {feeTicks} = mboExecutionCosts((order.quantity-remaining) * order.limitPriceTicks, order.feeBps, order.rebateBps);
+    const feeDelta = feeTicks - accruedFees;
+    accruedFees = feeTicks;
+    if (ledger && !ledger.tryFill(signed * quantity, -BigInt(signed * quantity * order.limitPriceTicks) - BigInt(feeDelta))) {
+     throw new Error('Passive fill exceeded its initial portfolio reservation');
+    }
     result.fills.push({sequence:event.sequence,eventTimeNs:event.eventTimeNs,
-     priceTicks:order.limitPriceTicks,quantity});
+     priceTicks:order.limitPriceTicks,quantity,feeTicks:feeDelta});
     if (!remaining) result.status = 'filled';
    }
    resting.quantity -= event.quantity;
