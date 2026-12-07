@@ -39,6 +39,7 @@ function coverageReport({manifest,events}, reconstruction) {
   firstSequence:events[0].sequence,lastSequence:last.sequence,
   counts,gaps,readyEvents,awaitingResetEvents:events.length-readyEvents,longestReady,
   ...(manifest.receiveCoverage ? {receiveCoverage:manifest.receiveCoverage} : {}),
+  ...(manifest.sourceFrameCoverage ? {sourceFrameCoverage:manifest.sourceFrameCoverage} : {}),
   reconstruction
  };
 }

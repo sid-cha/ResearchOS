@@ -1,4 +1,4 @@
-import {encodeMboEvents} from './mbo-dataset.mjs';
+import {encodeMboEvents,mboCutoffFilter} from './mbo-dataset.mjs';
 import {quoteState} from './mbo-liquidity.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from './market-core.mjs';
 
@@ -21,7 +21,7 @@ export function projectMboObservations(dataset, book, depthLevels) {
 
 export async function observeMboDataset(dataset,sequence,depthLevels,cli=defaultMarketCoreBinary()) {
  const index=dataset.events.findIndex(event=>event.sequence===sequence);
- if(index<0)throw new Error('Select a sequence present in the dataset');
+ if(index<0||!mboCutoffFilter(dataset.manifest)(sequence))throw new Error('Select an observed source boundary in the dataset');
  const observed=dataset.events.slice(0,index+1);
  const [book]=await reconstructMbo(cli,encodeMboEvents(observed),[observed.at(-1)]);
  return projectMboObservations(dataset,book,depthLevels);

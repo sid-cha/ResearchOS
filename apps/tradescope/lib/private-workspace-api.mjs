@@ -20,6 +20,7 @@ async function catalog(principal) {
    datasets.push({datasetId,datasetSha256,instrument:{id:manifest.instrument.id,venue:manifest.instrument.venue},
     session:manifest.session,eventCount:manifest.eventCount,
     sequenceCoverage:manifest.sequenceGaps.length?'gaps-observed':'no-gaps-observed',
+    ...(manifest.sourceFrameCoverage?{transportContinuity:manifest.sourceFrameCoverage.transportContinuity}:{}),
     entitlementStatus:manifest.entitlementStatus});
   } catch(error) {
    if(error.code!=='ENOENT')throw error;

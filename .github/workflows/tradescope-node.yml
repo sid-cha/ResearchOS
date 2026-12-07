@@ -113,4 +113,4 @@ jobs:
           REQUIRE_PRIVATE_MBO_ARCHIVE: '1'
           PRIVATE_MBO_PYTHON: python
           REQUIRE_MARKET_CORE: '1'
-        run: node --test apps/tradescope/tests/private-mbo-store.test.mjs
+        run: node --test apps/tradescope/tests/{private-mbo-store,nasdaq-itch}.test.mjs

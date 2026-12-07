@@ -8,8 +8,13 @@
   "if": {"properties": {"schemaVersion": {"const": 3}}},
   "then": {"required": ["receiveClock"]},
   "else": {"not": {"required": ["receiveClock"]}},
+  "allOf": [{
+    "if": {"properties": {"schemaVersion": {"const": 4}}},
+    "then": {"required": ["sourceFrames"]},
+    "else": {"not": {"required": ["sourceFrames"]}}
+  }],
   "properties": {
-    "schemaVersion": {"enum": [2, 3]},
+    "schemaVersion": {"enum": [2, 3, 4]},
     "datasetId": {"$ref": "mbo-dataset.schema.json#/properties/datasetId"},
     "instrument": {
       "allOf": [
@@ -19,6 +24,17 @@
     },
     "session": {"$ref": "mbo-dataset.schema.json#/properties/session"},
     "events": {"$ref": "mbo-dataset.schema.json#/properties/events"},
+    "sourceFrames": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "frameCount", "ordinals", "completeMessageDay"],
+      "properties": {
+        "kind": {"const": "itch-file-ordinal-v1"},
+        "frameCount": {"type": "integer", "minimum": 1, "maximum": 400000},
+        "ordinals": {"type": "array", "minItems": 1, "maxItems": 4096,
+          "items": {"type": "integer", "minimum": 1, "maximum": 400000}},
+        "completeMessageDay": {"type": "boolean"}
+      }
+    },
     "receiveClock": {
       "type": "object",
       "required": ["id", "timestampsNs"],

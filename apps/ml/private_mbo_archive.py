@@ -28,6 +28,10 @@ def expected_table(dataset):
         schema, version = SCHEMA.append(pa.field("receivedTimeNs", pa.int64())), b"2"
         for row, timestamp in zip(rows, clock["timestampsNs"], strict=True):
             row["receivedTimeNs"] = None if timestamp is None else int(timestamp)
+    if source := dataset["normalized"].get("sourceFrames"):
+        schema, version = SCHEMA.append(pa.field("sourceFrameOrdinal", pa.int64())), b"3"
+        for row, ordinal in zip(rows, source["ordinals"], strict=True):
+            row["sourceFrameOrdinal"] = ordinal
     metadata = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode()
     return pa.Table.from_pylist(rows, schema=schema.with_metadata({
         b"researchos.archiveVersion": version,
@@ -136,8 +140,8 @@ def main():
             db.register("fixture", recovered)
             if db.execute("SELECT sum(value) FROM fixture").fetchone() != (1,):
                 raise ValueError("Archive capability check failed")
-        print(json.dumps({"schemaVersion": 1, "engine": "private-mbo-archive", "engineVersion": "1.0.0",
-                          "archiveVersions": [1, 2]}))
+        print(json.dumps({"schemaVersion": 1, "engine": "private-mbo-archive", "engineVersion": "1.1.0",
+                          "archiveVersions": [1, 2, 3]}))
         return
     request = json.load(sys.stdin)
     if request["command"] == "query-sessions":

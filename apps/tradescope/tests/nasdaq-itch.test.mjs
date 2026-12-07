@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {test} from 'node:test';
+import {decodeNasdaqItchDataset} from '../lib/nasdaq-itch-import.mjs';
+import {importPrivateMbo,normalizePrivateMbo} from '../lib/private-mbo-store.mjs';
+import {runPrivateMboArchive} from '../lib/private-mbo-archive.mjs';
+import {observeMboDataset} from '../lib/mbo-observations.mjs';
+import {runMboScenario} from '../lib/mbo-scenario.mjs';
+
+const settings={datasetId:'itch-fixture',instrumentId:'XNAS:EXAMPLE',symbol:'EXAMPLE',
+ dayStartUtc:'2025-01-06T05:00:00.000Z',capturedAt:'2025-01-07T06:00:00.000Z',rightsReference:'FIXTURE'};
+
+function frame(type,length,time,locate,fields) {
+ const record=Buffer.alloc(length+2);
+ record.writeUInt16BE(length);
+ const payload=record.subarray(2);
+ payload.write(type);
+ payload.writeUInt16BE(locate,1);
+ payload.writeUIntBE(time,5,6);
+ fields(payload);
+ return record;
+}
+function system(time,code) {return frame('S',12,time,0,row=>row.write(code,11));}
+function directory(time,locate,symbol) {return frame('R',39,time,locate,row=>row.write(symbol.padEnd(8),11));}
+function add(time,locate,id,side,quantity,symbol,price) {
+ return frame('A',36,time,locate,row=>{
+  row.writeBigUInt64BE(BigInt(id),11);row.write(side,19);row.writeUInt32BE(quantity,20);
+  row.write(symbol.padEnd(8),24);row.writeUInt32BE(price,32);
+ });
+}
+const prefix=[system(1,'O'),directory(2,2,'OTHER'),directory(3,1,'EXAMPLE'),
+ add(4,2,200,'B',25,'OTHER',990000),add(5,1,100,'B',10,'EXAMPLE',1000000),
+ add(6,1,101,'S',20,'EXAMPLE',1010000)];
+const replacement=frame('U',35,7,1,row=>{
+ row.writeBigUInt64BE(100n,11);row.writeBigUInt64BE(102n,19);row.writeUInt32BE(15,27);row.writeUInt32BE(1005000,31);
+});
+const execution=frame('C',36,8,1,row=>{
+ row.writeBigUInt64BE(102n,11);row.writeUInt32BE(3,19);row.writeBigUInt64BE(88n,23);
+ row.write('N',31);row.writeUInt32BE(1004000,32);
+});
+const capture=Buffer.concat([...prefix,replacement,execution,system(9,'C')]);
+
+test('ITCH projection preserves exact order references and atomic framed replacements',()=>{
+ const {manifest,normalized}=decodeNasdaqItchDataset(capture,settings);
+ assert.equal(manifest.sourceFrameCoverage.transportContinuity,'unverified');
+ assert.equal(manifest.sourceFrameCoverage.completeMessageDay,true);
+ assert.deepEqual(manifest.sourceFrameCoverage.atomicSequenceCutoffs,[1,2,3,5,6]);
+ assert.deepEqual(normalized.sourceFrames.ordinals,[1,5,6,7,7,8]);
+ assert.deepEqual(normalized.events.slice(3).map(({action,orderId,quantity,priceTicks})=>[action,orderId,quantity,priceTicks]),[
+  ['cancel','100',10,undefined],['add','102',15,1005000],['execute','102',3,undefined]
+ ]);
+ assert.equal(normalized.events[3].eventTimeNs,normalized.events[4].eventTimeNs);
+ assert.equal(manifest.instrument.tickSize,'0.0001');
+ const half=decodeNasdaqItchDataset(Buffer.concat(prefix),settings);
+ assert.equal(half.manifest.sourceFrameCoverage.completeMessageDay,false);
+ assert.throws(()=>decodeNasdaqItchDataset(capture.subarray(0,-1),settings),/truncated/);
+ assert.throws(()=>decodeNasdaqItchDataset(Buffer.concat(prefix.slice(1)),settings),/begin at start/);
+ assert.throws(()=>decodeNasdaqItchDataset(Buffer.concat([...prefix,execution]),settings),/unknown selected order/);
+ assert.throws(()=>decodeNasdaqItchDataset(capture,{...settings,dayStartUtc:'2025-01-06T04:00:00.000Z'}),/not Eastern midnight/);
+ const changed=structuredClone(normalized);
+ changed.sourceFrames.ordinals[4]=changed.sourceFrames.ordinals[5];
+ assert.throws(()=>normalizePrivateMbo(changed),/ordinal or replacement/);
+});
+
+test('ITCH archive and research only use complete source frames', {
+ skip:process.env.REQUIRE_MARKET_CORE!=='1'||process.env.REQUIRE_PRIVATE_MBO_ARCHIVE!=='1'
+}, async t=>{
+ const root=await mkdtemp(join(tmpdir(),'researchos-itch-test-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const {manifest,normalized}=decodeNasdaqItchDataset(capture,settings);
+ const dataset={manifest,events:normalized.events};
+ const input=join(root,'normalized.input'),raw=join(root,'capture.raw');
+ await Promise.all([writeFile(input,JSON.stringify(normalized)),writeFile(raw,capture)]);
+ const imported=await importPrivateMbo(root,input,{sourcePath:raw});
+ assert.equal(imported.sourceAttestation.datasetSha256,manifest.datasetSha256);
+ const archive=await runPrivateMboArchive('archive',root,manifest.datasetId);
+ assert.equal(archive.archiveVersion,3);
+ const filter={venue:'XNAS',instrument:settings.instrumentId};
+ await assert.rejects(runPrivateMboArchive('query',root,manifest.datasetId,{...filter,cutoff:4}),/valid sequence/);
+ await assert.rejects(observeMboDataset(dataset,4,1),/source boundary/);
+ const book=await observeMboDataset(dataset,6,1);
+ assert.deepEqual(book.quote.bid,{priceTicks:1005000,quantity:12});
+ const config={initialCashTicks:'10000000',throughSequence:6,orders:[{sequence:3,latencyNs:'1',side:'sell',quantity:1}]};
+ const run=await runMboScenario(dataset,config);
+ assert.equal(run.journal[0].executionSequence,5);
+ await assert.rejects(runMboScenario(dataset,{...config,throughSequence:4}),/source boundary/);
+});

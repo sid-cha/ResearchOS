@@ -86,6 +86,20 @@ Supply independently sourced checkpoints in the [reference format](../../contrac
 
 Historical IEX and SIP trade, top-of-book quote and bar captures use the [Alpaca observation envelope](../../contracts/market-data/private-alpaca-capture.schema.json). Run `node scripts/private-market-observations.mjs CAPTURE_JSON` against a file in a private operator directory. The output binds the capture bytes, preserves reported exchanges and exact clock order, and lists rejected row numbers without including raw messages. It labels SIP as a consolidated feed and leaves continuity unverified. Observations are distinct from MBO order events, and the decoder does not create any new network subscription or redistribution path.
 
+### Nasdaq TotalView-ITCH payload decoding
+
+The local decoder supports a length-framed, uncompressed ITCH 5.0 capture beginning with Nasdaq’s Start of Messages. Each record starts with a two-byte big-endian payload length. The input can end at an observed frame boundary, and is limited to 4 MiB and 4,096 projected book events. Metadata supplies `datasetId`, `instrumentId`, `symbol`, `dayStartUtc` (Eastern midnight in UTC with milliseconds), `capturedAt`, and `rightsReference`.
+
+```sh
+umask 077
+node scripts/private-itch.mjs /private/capture.binary /private/metadata.json > /private/normalized.json
+node scripts/private-mbo.mjs import /private/store /private/normalized.json /private/capture.binary
+```
+
+The decoder resolves the selected symbol through the Stock Directory and keeps book actions A, F, E, C, X, D and U. A replace removes the old reference and adds a new one at the same source frame, preserving the original side. Replay and archive queries only permit cutoffs after both steps. Printed trade prices, crosses and attribution are outside this book projection. Input version 4 preserves the captured byte hash and source file ordinals, and Parquet archive version 3 retains those ordinals. Capture ordinals differ from exchange transport sequence numbers. The manifest leaves transport continuity unverified even when an End of Messages frame is present.
+
+This bounded fixture-validated adapter still needs an authorized representative capture and independent venue checkpoints. Large files and live transport packets are outside this input format. Message layouts and order behavior follow the Nasdaq specification. [Nasdaq TotalView-ITCH 5.0](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification.pdf) · [Historical file access guide](https://www.nasdaqtrader.com/content/technicalSupport/specifications/dataproducts/ITCHFTP.pdf)
+
 ### Optional workspace read API
 
 The Node service enables private reads only when `RESEARCHOS_PRIVATE_WORKSPACE_POLICY` names an absolute policy file in an operator-only directory outside Git. Keep the backend on loopback behind an HTTPS proxy when clients connect remotely. Use a distinct, cryptographically random 32-byte base64url bearer token per credential. Store its lowercase SHA-256 digest in the policy and send the token only in the Authorization header.

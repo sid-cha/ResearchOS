@@ -1,4 +1,4 @@
-import {encodeMboEvents} from './mbo-dataset.mjs';
+import {encodeMboEvents,mboCutoffFilter} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
 import {prepareMboPassivePortfolio,totalPassiveReservations} from './mbo-passive-portfolio.mjs';
 import {topOfBookMetrics} from './mbo-liquidity.mjs';
@@ -81,14 +81,15 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   throw new Error('Supply either one passiveOrder or 1 to 8 passiveOrders');
  }
  const passiveInputs=pluralPassive?configuration.passiveOrders:singlePassive?[configuration.passiveOrder]:[];
+ const atomic=mboCutoffFilter(manifest);
  const {initialCashTicks, throughSequence = manifest.lastSequence} = configuration;
  const finalIndex = events.findIndex(event => event.sequence === throughSequence);
- if (finalIndex < 0) throw new Error('Scenario cutoff must select an observed event');
+ if (finalIndex < 0 || !atomic(throughSequence)) throw new Error('Scenario cutoff must select an observed source boundary');
  if (Object.hasOwn(configuration,'orders') === Object.hasOwn(configuration,'schedule')) {
   throw new Error('Supply either explicit orders or one execution schedule');
  }
  const scheduledInput = Object.hasOwn(configuration,'schedule') ?
-  scheduleMboSlices(events, finalIndex, configuration.schedule) : null;
+  scheduleMboSlices(events, finalIndex, configuration.schedule,atomic) : null;
  const orders = scheduledInput?.orders ?? configuration.orders;
  if (typeof initialCashTicks !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(initialCashTicks) ||
      !Array.isArray(orders) || (!scheduledInput&&!orders.length&&!pluralPassive) || orders.length > 63) {
@@ -98,14 +99,16 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   requireFields(item, ['sequence','side','quantity','limitPriceTicks','feeBps','latencyNs','maxSpreadTicks','timeInForce','rebateBps','slippageTicks']);
   const {sequence, latencyNs = '0', maxSpreadTicks = null, ...order} = item ?? {};
   const index = events.findIndex(event => event.sequence === sequence);
-  if (index < 0 || index > finalIndex || typeof latencyNs !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(latencyNs)) {
+  if (index < 0 || index > finalIndex || !atomic(sequence) ||
+      typeof latencyNs !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(latencyNs)) {
    throw new Error('Order submission requires a sequence within the scenario and decimal latencyNs');
   }
   if (maxSpreadTicks !== null && (!Number.isSafeInteger(maxSpreadTicks) ||
       maxSpreadTicks < 0 || maxSpreadTicks > 1000000000)) throw new Error('Invalid maximum spread');
   const normalized = normalizeMboOrder(order);
   const arrival = BigInt(events[index].eventTimeNs) + BigInt(latencyNs);
-  const execution = events.findIndex((event, i) => i >= index && i <= finalIndex && BigInt(event.eventTimeNs) >= arrival);
+  const execution = events.findIndex((event, i) => i >= index && i <= finalIndex &&
+   atomic(event.sequence) && BigInt(event.eventTimeNs) >= arrival);
   return {id:id + 1, sequence, index, latencyNs, maxSpreadTicks, arrival, execution, order:normalized};
  });
  const cutoffs = submitted.flatMap(row => [

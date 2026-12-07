@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {encodeMboEvents} from './mbo-dataset.mjs';
+import {encodeMboEvents,mboCutoffFilter} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
 import {projectMboObservations} from './mbo-observations.mjs';
 
@@ -34,10 +34,11 @@ export async function reconcileMboReference(dataset, referenceBytes, cli=default
   throw new Error('Supply 1 to 32 reference snapshots and a depth of 1 to 20 levels');
  }
  const bySequence=new Map(events.map(event=>[event.sequence,event]));
+ const atomic=mboCutoffFilter(manifest);
  let previous=0;
  const expected=snapshots.map(row=>{
   if (!fields(row,['sequence','status','bids','asks'])||!bySequence.has(row.sequence)||
-      row.sequence<=previous||!states.includes(row.status)) {
+      row.sequence<=previous||!atomic(row.sequence)||!states.includes(row.status)) {
    throw new Error('Reference snapshots require observed, increasing sequences and a valid book status');
   }
   previous=row.sequence;

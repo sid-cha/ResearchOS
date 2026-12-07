@@ -59,13 +59,36 @@ function normalizeReceiveClock(input, events, capturedAt) {
   synchronization:'unverified'}};
 }
 
+function normalizeSourceFrames(input,events) {
+ exactRecord(input,['kind','frameCount','ordinals','completeMessageDay'],'source frames');
+ if(input.kind!=='itch-file-ordinal-v1'||!Number.isSafeInteger(input.frameCount)||
+    input.frameCount<1||input.frameCount>400000||typeof input.completeMessageDay!=='boolean'||
+    !Array.isArray(input.ordinals)||input.ordinals.length!==events.length) {
+  throw new Error('Invalid ITCH source frame mapping');
+ }
+ let prior=0, repeated=false;
+ const ordinals=Array.from(input.ordinals,(ordinal,i)=>{
+  const same=ordinal===prior;
+  if(!Number.isSafeInteger(ordinal)||ordinal<1||ordinal<prior||ordinal>input.frameCount||
+     (i===0&&ordinal!==1)||events[i].sequence!==i+1||
+     same&&(repeated||events[i-1].action!=='cancel'||events[i].action!=='add'||
+      events[i].eventTimeNs!==events[i-1].eventTimeNs||events[i].orderId===events[i-1].orderId)) {
+   throw new Error('Invalid ITCH frame ordinal or replacement mapping');
+  }
+  repeated=same;
+  prior=ordinal;
+  return ordinal;
+ });
+ return {kind:input.kind,frameCount:input.frameCount,ordinals,completeMessageDay:input.completeMessageDay};
+}
+
 // Operator-supplied rights declarations are not independent evidence of entitlement.
 // Reuse the v1 event validator without ever persisting its validation-only source label.
 export function normalizePrivateMbo(input) {
  const version = input?.schemaVersion;
- if (version !== 2 && version !== 3) throw new Error('Expected private MBO schema version 2 or 3');
+ if (![2,3,4].includes(version)) throw new Error('Expected private MBO schema version 2, 3 or 4');
  exactRecord(input, ['schemaVersion','datasetId','source','instrument','session','events',
-  ...(version === 3 ? ['receiveClock'] : [])], 'private MBO');
+  ...(version === 3 ? ['receiveClock'] : version===4 ? ['sourceFrames'] : [])], 'private MBO');
  exactRecord(input.source, ['kind','provider','dataset','sourceSha256','capturedAt','rightsReference','permittedUse','redistribution'], 'private source');
  const s = input.source;
  if (s.kind !== 'operator-import' || s.permittedUse !== 'private-offline-research' ||
@@ -90,12 +113,19 @@ export function normalizePrivateMbo(input) {
   gaps.push({after:events[i-1].sequence,before:events[i].sequence});
  }
  const receive = version === 3 ? normalizeReceiveClock(input.receiveClock,events,source.capturedAt) : null;
+ const sourceFrames = version === 4 ? normalizeSourceFrames(input.sourceFrames,events) : null;
+ if(sourceFrames&&(source.provider!=='Nasdaq'||source.dataset!=='TotalView-ITCH 5.0'||instrument.venue!=='XNAS')) {
+  throw new Error('ITCH source frames require Nasdaq TotalView-ITCH 5.0 and venue XNAS');
+ }
  const normalized = {schemaVersion:version,datasetId:m.datasetId,source,instrument,session,events,
-  ...(receive ? {receiveClock:receive.clock} : {})};
+  ...(receive ? {receiveClock:receive.clock} : {}),...(sourceFrames?{sourceFrames}:{})};
  const manifest = {schemaVersion:version,datasetId:m.datasetId,source,instrument,session,
   eventCount:m.eventCount,firstSequence:m.firstSequence,lastSequence:m.lastSequence,eventSha256:m.sha256,
   datasetSha256:sha(JSON.stringify(normalized)),sequenceGaps:gaps,entitlementStatus:'operator-declared-unverified',
-  ...(receive ? {receiveCoverage:receive.summary} : {})};
+  ...(receive ? {receiveCoverage:receive.summary} : {}),
+  ...(sourceFrames?{sourceFrameCoverage:{kind:sourceFrames.kind,frameCount:sourceFrames.frameCount,
+   completeMessageDay:sourceFrames.completeMessageDay,transportContinuity:'unverified',
+   atomicSequenceCutoffs:events.filter((event,i)=>sourceFrames.ordinals[i]!==sourceFrames.ordinals[i+1]).map(event=>event.sequence)}}:{})};
  return {manifest,normalized};
 }
 export async function privateRoot(root) {

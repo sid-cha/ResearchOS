@@ -3,13 +3,14 @@ import {realpath} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {catalogPrivateMbo, privateReceiveTimestamp, privateRoot, readPrivateMbo} from './private-mbo-store.mjs';
 import {createNativeCapabilityProbe} from './native-capability.mjs';
+import {mboCutoffFilter} from './mbo-dataset.mjs';
 
 const worker = fileURLToPath(new URL('../../../apps/ml/private_mbo_archive.py', import.meta.url));
 
 export function createPrivateArchiveCapabilityProbe(python=process.env.PRIVATE_MBO_PYTHON || 'python3') {
  return createNativeCapabilityProbe({cli:python,args:[worker,'--capabilities'],engine:'private-mbo-archive',
   decode:result=>Array.isArray(result.archiveVersions)&&result.archiveVersions.includes(1)&&result.archiveVersions.includes(2)
-   ? {archiveVersions:[1,2]} : null});
+   ? {archiveVersions:result.archiveVersions.filter(version=>[1,2,3].includes(version))} : null});
 }
 
 export async function runPrivateMboArchive(command, root, id, filter = {}) {
@@ -18,7 +19,7 @@ export async function runPrivateMboArchive(command, root, id, filter = {}) {
  const {instrument, lastSequence} = dataset.manifest;
  const cutoff = filter.cutoff ?? lastSequence;
  if (command === 'query' && (filter.venue !== instrument.venue || filter.instrument !== instrument.id ||
-     !Number.isSafeInteger(cutoff) || cutoff < 1 || cutoff > lastSequence)) {
+     !Number.isSafeInteger(cutoff) || cutoff < 1 || cutoff > lastSequence || !mboCutoffFilter(dataset.manifest)(cutoff))) {
   throw new Error('Query requires the matching venue and instrument ID and a valid sequence cutoff');
  }
  if (command === 'received') {
