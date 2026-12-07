@@ -133,3 +133,41 @@ the entire quantity from available displayed depth at arrival. An incomplete
 fill carries no fee, cash change or reserved depth. IOC remains the default.
 The simulation uses observed prices and an explicit estimated fee. Venue-specific
 queue and fee calibration remain pending.
+
+### Checkpoints, costs and evidence
+
+MarketCore supports versioned checkpoint restore with an authenticated source
+boundary at the caller. The synthetic replay API only resumes from frames
+already reconstructed from the same bundled fixture. Restore preserves
+price-time priority and invalidates state at subsequent gaps. Use
+`bench_market_core 10000 1000` to measure a synthetic workload with 20,000
+add/execute events and 1,000 resting orders. The JSON records engine version,
+compiler, phase timing, percentile latency and process peak RSS where available.
+Timing includes instrumentation and is scoped to this run.
+
+Snapshot orders can apply commission, an explicit rebate and an adverse
+simulated price offset in ticks. The offset must still respect the order's
+limit and never changes historical liquidity. Passive studies optionally
+reserve the full order against starting cash or shares and use the shared FIFO
+ledger for partial fills. Commission rounds up and rebates round down once on
+aggregate notional.
+
+Synthetic scenario and passive reports include a versioned experiment identity.
+The input hash covers the manifest fingerprint, selected cutoff, normalized
+inputs, method version and reported native engine version. From the repository
+root, pipe an export to `python apps/ml/verify_mbo_experiment.py` to verify those
+inputs independently of Node. Keep private reports and fingerprints local.
+
+### Liquidity windows
+
+Microprice is the bid plus the spread times the fraction of displayed best-quote
+quantity on the bid. Depth imbalance uses the configured number of price levels
+per side. Order flow imbalance uses changes in best displayed bid and ask price
+and size, summed across an unbroken window of eligible two-sided quotes.
+Execution rates use observed contiguous transitions and elapsed event time.
+
+Retrospective markouts are separate from strategy inputs. A markout uses the
+midpoint a fixed number of events after a recorded execution, subject to the
+selected cutoff and uninterrupted book state. Positive values favor the
+historical resting side. Missing marks, gaps and resets leave samples
+ineligible. All browser analytics here use the synthetic fixture.
