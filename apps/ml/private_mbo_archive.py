@@ -49,7 +49,7 @@ def read_archive(target, expected):
         expected.schema, check_metadata=True
     ):
         raise ValueError("Archive schema or manifest mismatch")
-    table = source.read()
+    table = source.read(use_threads=False)
     if not table.equals(expected, check_metadata=True):
         raise ValueError("Archive event mismatch")
     return table, hashlib.sha256(data).hexdigest()
@@ -125,6 +125,8 @@ def query_sessions(request):
 
 
 def main():
+    pa.set_cpu_count(1)
+    pa.set_io_thread_count(1)
     request = json.load(sys.stdin)
     if request["command"] == "query-sessions":
         print(json.dumps(query_sessions(request)))

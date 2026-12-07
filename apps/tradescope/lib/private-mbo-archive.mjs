@@ -30,7 +30,10 @@ function runWorker(request) {
   const child = execFile(process.env.PRIVATE_MBO_PYTHON || 'python3', [worker], {
    timeout: 30000, maxBuffer: 256 * 1024, windowsHide: true
   }, (err, stdout) => {
-   if (err) return reject(new Error('Private Parquet operation failed. Check archive integrity and the Arrow/DuckDB runtime.'));
+   if (err) {
+    const reason = err.killed ? 'timeout' : err.signal ?? (Number.isInteger(err.code) ? 'exit '+err.code : 'worker unavailable');
+    return reject(new Error('Private Parquet operation failed ('+reason+'). Check archive integrity and the Arrow/DuckDB runtime.'));
+   }
    try { resolve(JSON.parse(stdout)); }
    catch { reject(new Error('Invalid private archive response')); }
   });
