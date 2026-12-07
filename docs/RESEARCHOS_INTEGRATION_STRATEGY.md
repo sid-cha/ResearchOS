@@ -102,7 +102,14 @@ node apps/tradescope/scripts/quant-study-transfer.mjs export /private/quant-runs
 node apps/tradescope/scripts/quant-study-transfer.mjs import /staging/quant-runs.json /private/study-transfer.json
 ```
 
-Repeated import preserves IDs, timestamps, report fingerprints and results. Conflicting records abort the transfer before publication. This establishes the local migration and parity contract for a future shared repository.
+Repeated import preserves IDs, timestamps, report fingerprints and results. Conflicting records abort the transfer before publication. The PostgreSQL staging adapter uses the same run contract with a journal per workspace and owner. From a private shell with `RESEARCHOS_STUDY_STAGING_DATABASE_URL` configured for a staging database, run:
+
+```sh
+node apps/tradescope/scripts/quant-study-transfer.mjs stage /private/quant-runs.json WORKSPACE OWNER
+node apps/tradescope/scripts/quant-study-transfer.mjs verify /private/quant-runs.json WORKSPACE OWNER
+```
+
+Staging creates the journal table if necessary and assigns the supplied workspace and owner. Verification is read-only and compares the complete ordered snapshot hash. Repeated staging is idempotent. A conflicting ID aborts the transaction. A journal with extra records fails verification. The TradeScope runtime uses its local journal. Hosted identity, production schema provisioning and cutover rehearsal are subsequent gates.
 
 1. Export the selected local domain with schema version, record IDs, revisions, evidence hashes, source provenance and a capture boundary. Preserve an untouched backup of `.local-data` and the local-only `.env` separately.
 2. Import through a versioned, idempotent server importer into a staging namespace/transaction. Validate counts and hashes, references and owner assignment. A second import must not duplicate records or move timestamps.

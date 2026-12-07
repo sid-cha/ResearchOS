@@ -1,6 +1,6 @@
 # ResearchOS implementation register
 
-The baseline from [PR #25](https://github.com/sid-cha/ResearchOS/pull/25) is merged. Development continues in [PR #26](https://github.com/sid-cha/ResearchOS/pull/26) under [KAN-186](https://g-team-zna5426g.atlassian.net/browse/KAN-186). This register uses the canonical Sprint 9 issues. Commit references identify the implementation and the tests listed here use bounded fixtures.
+The baseline and follow-up packages from [PR #25](https://github.com/sid-cha/ResearchOS/pull/25), [PR #26](https://github.com/sid-cha/ResearchOS/pull/26) and [PR #27](https://github.com/sid-cha/ResearchOS/pull/27) are merged. Sprint 9 remains tracked under [KAN-186](https://g-team-zna5426g.atlassian.net/browse/KAN-186). This register uses the canonical Sprint 9 issues. Commit references identify the implementation and the tests listed here use bounded fixtures.
 
 | Epic and tickets | Implemented and source files | Commit | Build and integrity | Remaining |
 | --- | --- | --- | --- | --- |
@@ -34,3 +34,13 @@ The Jira checkpoint from December 7, 2026 records KAN-186 as In Progress. Review
 | KAN-104, KAN-124 | Read-only private workspace catalog and run summary API with exact dataset grants, credential scopes and optional expiry, plus a verifiable local access journal. Source files include `private-workspace-policy.mjs`, `private-workspace-api.mjs`, and `private-workspace-audit.mjs`. | `97c87ca`, `07fcf6d`, `e75c664` | Cross-workspace isolation, revocation, expiry, audit serialization and tampering checks passed. Hosted interactive identities and a multi-instance deployment remain open. |
 | KAN-111, KAN-113, KAN-124–126 | Bounded multi-order passive portfolios and independent Agent Desk review in `mbo-passive-portfolio.mjs`, `mbo-scenario.mjs`, `mbo-workbench.js`, and `quant-experiment-review.mjs`. | `82608b6`, `a7c2a11` | Shared reserves, exclusive price-level reuse, rejected tampered fills, and zero-fill cutoff controls passed against synthetic fixtures. Venue calibration remains open. |
 | KAN-116, KAN-119, KAN-124 | Optional paired moving-block holdout checks and fixed-signal cost sensitivity in `quant_signals.py`, `performance_contract.py` and Quant Lab. The local file viewer also displays ITCH validation reports. | `547e64a`, `9e85cad` | Deterministic interval, chronological training, thin-sample and mobile smoke passed with fixtures. Representative scientific validation remains open. |
+
+
+## Sprint 9 closeout
+
+| Gate | Implementation and evidence | Remaining acceptance |
+| --- | --- | --- |
+| Saved-study repository (KAN-89, KAN-121, KAN-124) | Local transfer landed in `c44ef0b`. PostgreSQL staging shares the repository contract in `quant-runs.mjs`. The integration test covers snapshot and read parity, concurrent retries and writes, scope isolation, and conflict rollback. | Rehearse with an approved journal, bind owner scope to hosted identity, and verify cutover, rollback and Next.js browser parity. |
+| Market data and reconstruction (KAN-101–109) | Nasdaq capture decoding and source-cutoff reconciliation landed in PR #26, including `ace8350`. | Record entitlement and checksums for an authorized capture and independent venue references, reconcile representative sessions, and benchmark the native and archive paths. |
+| Replay and evidence (KAN-110–120, KAN-122–123, KAN-125–126) | Local replay, experiment tools and Agent Desk passed bounded fixture checks in PRs #25 and #26. | Complete the Blueprint's one-venue study with authorized sessions, chronological holdout, execution sensitivity and a reproducible evidence export. |
+| Release baseline (KAN-97–99, KAN-104, KAN-124) | Merged PRs provide Node, Python, C++ and preview checks. | Consolidate pinned fresh-clone checks, manual no-key and entitled-key acceptance, hosted access controls, and release evidence under KAN-186. |
