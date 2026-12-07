@@ -5,7 +5,7 @@
   "additionalProperties": false,
   "required": ["schemaVersion", "datasetSha256", "depthLevels", "snapshots"],
   "properties": {
-    "schemaVersion": {"const": 1},
+    "schemaVersion": {"enum": [1, 2]},
     "datasetSha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "depthLevels": {"type": "integer", "minimum": 1, "maximum": 20},
     "snapshots": {
@@ -16,8 +16,36 @@
         "properties": {
           "sequence": {"type": "integer", "minimum": 1, "maximum": 1000000000},
           "status": {"enum": ["awaiting-reset", "empty", "one-sided", "crossed", "locked", "two-sided"]},
-          "bids": {"$ref": "mbo-observations.schema.json#/$defs/levels"},
-          "asks": {"$ref": "mbo-observations.schema.json#/$defs/levels"}
+          "bids": {"type": "array", "maxItems": 20},
+          "asks": {"type": "array", "maxItems": 20}
+        }
+      }
+    }
+  },
+  "if": {"properties": {"schemaVersion": {"const": 2}}},
+  "then": {"properties": {"snapshots": {"items": {"properties": {
+    "bids": {"items": {"$ref": "#/$defs/queuedLevel"}},
+    "asks": {"items": {"$ref": "#/$defs/queuedLevel"}}
+  }}}}},
+  "else": {"properties": {"snapshots": {"items": {"properties": {
+    "bids": {"$ref": "mbo-observations.schema.json#/$defs/levels"},
+    "asks": {"$ref": "mbo-observations.schema.json#/$defs/levels"}
+  }}}}},
+  "$defs": {
+    "queuedLevel": {
+      "type": "object", "additionalProperties": false, "required": ["priceTicks", "quantity", "orders"],
+      "properties": {
+        "priceTicks": {"type": "integer", "minimum": 1, "maximum": 1000000000},
+        "quantity": {"type": "integer", "minimum": 1, "maximum": 4096000000000},
+        "orders": {
+          "type": "array", "minItems": 1, "maxItems": 4096,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["orderId", "quantity"],
+            "properties": {
+              "orderId": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"},
+              "quantity": {"type": "integer", "minimum": 1, "maximum": 1000000000}
+            }
+          }
         }
       }
     }

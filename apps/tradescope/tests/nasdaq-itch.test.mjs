@@ -11,6 +11,7 @@ import {importPrivateMbo,normalizePrivateMbo} from '../lib/private-mbo-store.mjs
 import {runPrivateMboArchive} from '../lib/private-mbo-archive.mjs';
 import {observeMboDataset} from '../lib/mbo-observations.mjs';
 import {runMboScenario} from '../lib/mbo-scenario.mjs';
+import {reconcileMboReference} from '../lib/mbo-reconciliation.mjs';
 
 const settings={datasetId:'itch-fixture',instrumentId:'XNAS:EXAMPLE',symbol:'EXAMPLE',
  dayStartUtc:'2025-01-06T05:00:00.000Z',capturedAt:'2025-01-07T06:00:00.000Z',rightsReference:'FIXTURE'};
@@ -143,4 +144,20 @@ test('ITCH archive and research only use complete source frames', {
  const verification=JSON.parse(stdout);
  assert.equal(verification.matched,true);
  assert.equal(verification.transportContinuity,'checked-in-supplied-capture');
+ const queueCapture=Buffer.concat([...prefix,add(6,1,105,'B',5,'EXAMPLE',1000000),
+  frame('U',35,7,1,row=>{
+   row.writeBigUInt64BE(100n,11);row.writeBigUInt64BE(102n,19);row.writeUInt32BE(15,27);row.writeUInt32BE(1000000,31);
+  })]);
+ const queue=decodeNasdaqItchDataset(queueCapture,{...settings,datasetId:'queue-fixture'});
+ const queueDataset={manifest:queue.manifest,events:queue.normalized.events};
+ const reference={schemaVersion:2,depthLevels:1,datasetSha256:queue.manifest.datasetSha256,snapshots:[
+  {sequence:6,status:'two-sided',bids:[{priceTicks:1000000,quantity:20,orders:[
+   {orderId:'105',quantity:5},{orderId:'102',quantity:15}
+  ]}],asks:[{priceTicks:1010000,quantity:20,orders:[{orderId:'101',quantity:20}]}]}
+ ]};
+ const match=await reconcileMboReference(queueDataset,Buffer.from(JSON.stringify(reference)));
+ assert.equal(match.matched,true);
+ reference.snapshots[0].bids[0].orders.reverse();
+ const priorityMismatch=await reconcileMboReference(queueDataset,Buffer.from(JSON.stringify(reference)));
+ assert.deepEqual(priorityMismatch.checkpoints[0].differences,['bid-orders']);
 });
