@@ -6,11 +6,13 @@ if(location.hash!=='#mbo-replay')return;
 const byId=id=>document.getElementById(id);
 const sequence=byId('mboSequence');
 const previous=byId('mboPrevious'),next=byId('mboNext');
+const play=byId('mboPlay'),speed=byId('mboSpeed'),playbackStatus=byId('mboPlaybackStatus');
 const order=byId('mboOrder'),fields=byId('mboOrderFields');
 const status=byId('mboStatus'),book=byId('mboBook'),simulation=byId('mboSimulation');
 const download=byId('mboDownload'),retry=byId('mboRetry');
 const endpoint='/api/research/mbo/';
 let manifest,result,activeRequest,lastOrder;
+let datasetEvents=[], playbackTimer, playbackRun;
 
 const element=(tag,text,className)=>{
  const node=document.createElement(tag);
@@ -131,6 +133,7 @@ function renderManifest(data){
 function updateSteps(){
  previous.disabled=sequence.selectedIndex<=0;
  next.disabled=sequence.selectedIndex<0||sequence.selectedIndex>=sequence.options.length-1;
+ play.disabled=!playbackRun&&next.disabled;
 }
 function failed(error){
  status.textContent=error.name==='TimeoutError'?'Replay request timed out.':error.message;
@@ -170,12 +173,44 @@ async function replay(parameters=null){
   }
  }
 }
+function stopPlayback(message='Replay paused.'){
+ if(!playbackRun)return;
+ playbackRun=null;
+ clearTimeout(playbackTimer);
+ play.textContent='Play replay';
+ playbackStatus.textContent=message;
+ updateSteps();
+}
+
+function queuePlayback(run){
+ if(run!==playbackRun)return;
+ const from=sequence.selectedIndex;
+ const current=datasetEvents[from], following=datasetEvents[from+1];
+ if(!following){stopPlayback('Replay reached the last event.');return;}
+ const target=run.wallStart+Number(BigInt(following.eventTimeNs)-run.eventStart)/1e6/run.rate;
+ const duration=Math.max(0,target-performance.now());
+ // The bundled synthetic fixture fits the browser timer range.
+ playbackTimer=setTimeout(async()=>{
+  if(run!==playbackRun)return;
+  const wasReady=result?.book.status==='ready';
+  sequence.selectedIndex=from+1;
+  await selectEvent();
+  if(run!==playbackRun)return;
+  if(!result){stopPlayback('Replay paused because the frame is unavailable.');return;}
+  if(result.book.status==='awaiting_reset'&&(wasReady||following.sequence>current.sequence+1)){
+   stopPlayback('Replay paused at a sequence gap. Resume or step to see the next reset.');
+   return;
+  }
+  queuePlayback(run);
+ },Math.min(2147483647,duration));
+}
+
 function selectEvent(){
  const url=new URL(location.href);
  url.searchParams.set('sequence',sequence.value);
  history.replaceState(null,'',url);
  updateSteps();
- void replay();
+ return replay();
 }
 async function loadDataset(){
  retry.hidden=true;
@@ -183,6 +218,8 @@ async function loadDataset(){
  try{
   const data=await read('dataset');
   renderManifest(data.manifest);
+  datasetEvents=data.events;
+  sequence.replaceChildren();
   for(const event of data.events){
    const label='#'+event.sequence+' · '+event.action+(event.side?' '+event.side:'');
    const option=element('option',label);
@@ -206,11 +243,25 @@ byId('labBack').textContent='Intraday';
 byId('labStudy').hidden=true;
 byId('mboWorkbench').hidden=false;
 window.addEventListener('hashchange',()=>{if(location.hash!=='#mbo-replay')location.reload();});
-sequence.addEventListener('change',selectEvent);
-previous.addEventListener('click',()=>{sequence.selectedIndex--;selectEvent();});
-next.addEventListener('click',()=>{sequence.selectedIndex++;selectEvent();});
+sequence.addEventListener('change',()=>{stopPlayback();void selectEvent();});
+previous.addEventListener('click',()=>{stopPlayback();sequence.selectedIndex--;void selectEvent();});
+next.addEventListener('click',()=>{stopPlayback();sequence.selectedIndex++;void selectEvent();});
+play.addEventListener('click',()=>{
+ if(playbackRun){stopPlayback();return;}
+ if(next.disabled)return;
+ playbackRun={wallStart:performance.now(),eventStart:BigInt(datasetEvents[sequence.selectedIndex].eventTimeNs),rate:Number(speed.value)};
+ play.textContent='Pause replay';
+ playbackStatus.textContent='Playing synthetic events at '+speed.value+'×.';
+ queuePlayback(playbackRun);
+});
+speed.addEventListener('change',()=>{
+ if(!playbackRun)return;
+ stopPlayback('Playback speed changed. Play to resume.');
+});
+window.addEventListener('pagehide',()=>stopPlayback());
 order.addEventListener('submit',event=>{
  event.preventDefault();
+ stopPlayback();
  const parameters=new URLSearchParams();
  for(const [key,value] of new FormData(order))if(value!=='')parameters.set(key,value);
  void replay(parameters);
