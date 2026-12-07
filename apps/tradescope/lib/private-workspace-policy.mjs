@@ -9,6 +9,11 @@ const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&
  Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const bounded=(value,min,max)=>Array.isArray(value)&&value.length>=min&&value.length<=max;
 const invalid=()=>new Error('Invalid private workspace policy');
+const utcMillis=value=>{
+ if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value))return null;
+ const milliseconds=Date.parse(value);
+ return Number.isFinite(milliseconds)&&new Date(milliseconds).toISOString()===value?milliseconds:null;
+};
 
 export function parsePrivateWorkspacePolicy(data) {
  if(!exact(data,['schemaVersion','workspaces'])||data.schemaVersion!==1||!bounded(data.workspaces,1,16))throw invalid();
@@ -27,15 +32,30 @@ export function parsePrivateWorkspacePolicy(data) {
    grants.set(entry.datasetId,entry.datasetSha256);
   }
   for(const credential of workspace.credentials) {
-   if(!exact(credential,['tokenSha256','scopes'])||typeof credential.tokenSha256!=='string'||
+   const timed=credential&&Object.hasOwn(credential,'window');
+   if(!exact(credential,['tokenSha256','scopes',...(timed?['window']:[])])||typeof credential.tokenSha256!=='string'||
       !sha256.test(credential.tokenSha256)||principals.has(credential.tokenSha256)||
       !bounded(credential.scopes,1,2)||credential.scopes.some(scope=>!scopes.includes(scope))||
       new Set(credential.scopes).size!==credential.scopes.length)throw invalid();
+   let window=null;
+   if(timed){
+    if(!exact(credential.window,['activeFrom','expiresAt']))throw invalid();
+    const activeFrom=utcMillis(credential.window.activeFrom),expiresAt=utcMillis(credential.window.expiresAt);
+    if(activeFrom===null||expiresAt===null||expiresAt<=activeFrom)throw invalid();
+    window={activeFrom,expiresAt};
+   }
    principals.set(credential.tokenSha256,{workspaceId:workspace.id,dataRoot:workspace.dataRoot,runRoot:workspace.runRoot,
-    grants,scopes:new Set(credential.scopes)});
+    grants,scopes:new Set(credential.scopes),window});
   }
  }
  return principals;
+}
+
+export function workspacePrincipalAt(principals,token,milliseconds) {
+ if(!Number.isFinite(milliseconds))throw invalid();
+ const principal=principals.get(token);
+ if(principal?.window&&(milliseconds<principal.window.activeFrom||milliseconds>=principal.window.expiresAt))return null;
+ return principal??null;
 }
 
 export function bearerTokenHash(authorization) {

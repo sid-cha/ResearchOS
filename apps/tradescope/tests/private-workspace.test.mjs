@@ -36,12 +36,13 @@ test('private workspace checks exact grants and credential scope on each read', 
   pnlTicks:'0',position:0,maxCheckpointDrawdownBps:0,journal:[{secret:'not available'}]});
  const runId=sha(stored);
  await writeFile(join(runRoot,runId+'.mbo-experiment'),stored);
- const owner=token(),catalogOnly=token(),other=token();
+ const owner=token(),catalogOnly=token(),other=token(),timed=token();
  const grant=({datasetId,datasetSha256})=>({datasetId,datasetSha256});
  const rule=(secret,scopes)=>({tokenSha256:sha(secret),scopes});
  const scopes=['catalog','report-summary'];
  const policy={schemaVersion:1,workspaces:[
-  {id:'alpha',dataRoot,runRoot,grants:[grant(allowed)],credentials:[rule(owner,scopes),rule(catalogOnly,['catalog'])]},
+  {id:'alpha',dataRoot,runRoot,grants:[grant(allowed)],credentials:[rule(owner,scopes),rule(catalogOnly,['catalog']),
+   {...rule(timed,['catalog']),window:{activeFrom:'2026-12-01T00:00:00.000Z',expiresAt:'2026-12-08T00:00:00.000Z'}}]},
   {id:'beta',dataRoot,runRoot,grants:[grant(blocked)],credentials:[rule(other,scopes)]}
  ]};
  assert.throws(()=>parsePrivateWorkspacePolicy({...policy,workspaces:[
@@ -54,7 +55,8 @@ test('private workspace checks exact grants and credential scope on each read', 
  }
  await publishPolicy();
  const auditPath=join(root,'access.jsonl');
- const api=createPrivateWorkspaceApi({policyPath,auditPath});
+ let current=Date.parse('2026-12-07T00:00:00.000Z');
+ const api=createPrivateWorkspaceApi({policyPath,auditPath,now:()=>current});
  const server=createServer(async(req,res)=>{
   if(!await api(req,res,new URL(req.url,'http://localhost')))res.writeHead(404).end();
  });
@@ -88,6 +90,9 @@ test('private workspace checks exact grants and credential scope on each read', 
  const concurrent=await Promise.all([get('catalog',owner),get('catalog',owner),get('catalog',owner)]);
  assert(concurrent.every(reply=>reply.status===200));
  assert.equal((await verifyPrivateWorkspaceAudit(auditPath)).entries,5);
+ assert.equal((await get('catalog',timed)).status,200);
+ current=Date.parse('2026-12-08T00:00:00.000Z');
+ assert.equal((await get('catalog',timed)).status,401);
  policy.workspaces[0].credentials.shift();
  await publishPolicy();
  assert.equal((await get(location,owner)).status,401);

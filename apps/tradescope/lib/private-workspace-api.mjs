@@ -1,6 +1,6 @@
 import {loadMboExperiment} from './mbo-experiments.mjs';
 import {readPrivateMbo} from './private-mbo-store.mjs';
-import {bearerTokenHash,loadPrivateWorkspacePolicy} from './private-workspace-policy.mjs';
+import {bearerTokenHash,loadPrivateWorkspacePolicy,workspacePrincipalAt} from './private-workspace-policy.mjs';
 import {createPrivateWorkspaceAudit} from './private-workspace-audit.mjs';
 
 const prefix='/api/private-research/';
@@ -49,7 +49,7 @@ async function runSummary(principal,id) {
 
 export function createPrivateWorkspaceApi({
  policyPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_POLICY,
- auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT
+ auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now
 }={}) {
  let activeReads=0;
  const audit=auditPath?createPrivateWorkspaceAudit(auditPath):null;
@@ -64,7 +64,7 @@ export function createPrivateWorkspaceApi({
   if(activeReads>=4){reply(res,429,{error:'Private workspace is busy'});return true;}
   activeReads++;
   try {
-   const principal=(await loadPrivateWorkspacePolicy(policyPath)).get(token);
+   const principal=workspacePrincipalAt(await loadPrivateWorkspacePolicy(policyPath),token,now());
    if(!principal){unauthorized();return true;}
    if(req.method!=='GET'){reply(res,405,{error:'Unsupported private workspace method'},{Allow:'GET'});return true;}
    const route=url.pathname.slice(prefix.length);
