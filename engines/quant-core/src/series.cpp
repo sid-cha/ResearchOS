@@ -45,14 +45,28 @@ std::optional<WindowStatistics> summarize_window(
     return result;
 }
 
-std::vector<std::optional<WindowStatistics>> rolling_statistics(
-    std::span<const double> values, std::size_t window) {
+namespace {
+std::vector<std::optional<WindowStatistics>> rolling(
+    std::span<const double> values, std::span<const double> paired, std::size_t window) {
     if (!window) throw std::invalid_argument("Window must be positive");
     std::vector<std::optional<WindowStatistics>> result(values.size());
     for (std::size_t i = window; i <= values.size(); ++i) {
-        result[i - 1] = summarize_window(values.subspan(i - window, window));
+        result[i - 1] = summarize_window(values.subspan(i - window, window),
+            paired.empty() ? paired : paired.subspan(i - window, window));
     }
     return result;
+}
+}
+
+std::vector<std::optional<WindowStatistics>> rolling_statistics(
+    std::span<const double> values, std::size_t window) {
+    return rolling(values, {}, window);
+}
+
+std::vector<std::optional<WindowStatistics>> rolling_paired_statistics(
+    std::span<const double> values, std::span<const double> paired, std::size_t window) {
+    if (values.size() != paired.size()) throw std::invalid_argument("Paired series must be aligned");
+    return rolling(values, paired, window);
 }
 
 std::optional<double> linear_quantile(std::span<const double> values, double probability) {

@@ -23,6 +23,8 @@ std::optional<WindowStatistics> summarize_window(
 // or correspond to a window containing a missing or non-finite observation.
 std::vector<std::optional<WindowStatistics>> rolling_statistics(
     std::span<const double> values, std::size_t window);
+std::vector<std::optional<WindowStatistics>> rolling_paired_statistics(
+    std::span<const double> values, std::span<const double> paired, std::size_t window);
 
 std::optional<double> linear_quantile(std::span<const double> values, double probability);
 std::vector<std::optional<double>> ewma(std::span<const double> values, double alpha);

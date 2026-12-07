@@ -1,6 +1,7 @@
 """Versioned Python bridge and local end-to-end benchmark for QuantCore series."""
 import argparse
 import json
+from itertools import zip_longest
 import math
 import os
 from pathlib import Path
@@ -29,23 +30,34 @@ def capabilities():
     return _invoke("--capabilities")
 
 
-def analyze_series(values, *, window, alpha, probability):
+def _encode_sample(value):
+    if value is None:
+        return "null"
+    try:
+        if type(value) in (int, float) and math.isfinite(value):
+            return repr(float(value))
+    except OverflowError:
+        pass
+    raise ValueError("Series samples must be finite numbers or None")
+
+
+def analyze_series(values, *, window, alpha, probability, paired=None):
     if type(window) is not int or not 1 <= window <= 4096:
         raise ValueError("Window must be an integer from 1 to 4096")
     if (not isinstance(alpha, (int, float)) or not 0 < alpha <= 1
             or not isinstance(probability, (int, float)) or not 0 <= probability <= 1):
         raise ValueError("Invalid EWMA alpha or quantile probability")
     encoded = []
-    for value in values:
+    missing = object()
+    rows = ((value,) for value in values) if paired is None else zip_longest(values, paired, fillvalue=missing)
+    for row in rows:
         if len(encoded) >= min(100000, 10000000 // window):
             raise ValueError("Series work exceeds supported limits")
-        if value is None:
-            encoded.append("null")
-        elif type(value) in (int, float) and math.isfinite(value):
-            encoded.append(repr(float(value)))
-        else:
-            raise ValueError("Series samples must be finite numbers or None")
-    return _invoke(str(window), str(float(alpha)), str(float(probability)),
+        if any(value is missing for value in row):
+            raise ValueError("Paired series must be aligned")
+        encoded.append(" ".join(_encode_sample(value) for value in row))
+    mode = [] if paired is None else ["--paired"]
+    return _invoke(*mode, str(window), str(float(alpha)), str(float(probability)),
                    input_text="\n".join(encoded) + "\n")
 
 
