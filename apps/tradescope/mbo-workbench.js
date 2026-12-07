@@ -342,7 +342,22 @@ byId('mboQueueSchedule').addEventListener('click',()=>{
  if(!Number.isInteger(slices)||slices<1||slices>Math.min(63,row.quantity)||!/^[1-9][0-9]{0,18}$/.test(intervalNs)){
   scenarioStatus.textContent='Enter a valid slice count and positive interval.';return;
  }
- executionSchedule={startSequence,...settings,slices,intervalNs};
+ const rawWeights=byId('mboScheduleWeights').value.trim();
+ const rawKnown=byId('mboProfileKnownSequence').value;
+ const rawCap=byId('mboParticipationBps').value;
+ const weights=rawWeights?rawWeights.split(',').map(value=>Number(value.trim())):null;
+ const knownSequence=Number(rawKnown);
+ const maxParticipationBps=Number(rawCap);
+ if((weights&&(weights.length!==slices||weights.some(weight=>!Number.isInteger(weight)||weight<1||weight>1000000)||
+      !Number.isInteger(knownSequence)||knownSequence<1||knownSequence>startSequence))||
+     (rawCap&&(!Number.isInteger(maxParticipationBps)||maxParticipationBps<1||maxParticipationBps>10000))){
+  scenarioStatus.textContent='Provide a valid weight per slice, a known event, and a valid participation cap.';
+  return;
+ }
+ executionSchedule={startSequence,...settings,slices,intervalNs,
+  ...(weights?{volumeProfile:{knownSequence,weights}}:{}),
+  ...(rawCap?{maxParticipationBps}:{}),
+ };
  displayQueue();
  scenarioStatus.textContent='Schedule set. Select the final event and run.';
 });
@@ -392,6 +407,17 @@ function renderScenario(report){
    row.sequence,row.markPriceTicks??'Unavailable',row.equityTicks??'Unavailable'
   ])));
   scenarioOutput.append(equity);
+ }
+ if(report.scheduleBenchmark){
+  const benchmark=report.scheduleBenchmark;
+  const schedule=report.schedule;
+  scenarioOutput.append(element('h3','Scheduled execution benchmark'),metrics([
+   ['Schedule',schedule?.volumeProfile?'Declared volume weights':'Fixed-time slices'],
+   ...(schedule?.maxParticipationBps==null?[]:[['Shares held back by participation cap',schedule.withheldByParticipation]]),
+   ['Scheduled shares filled',benchmark.filledQuantity+' / '+benchmark.plannedQuantity],
+   ['Submission midpoint (ticks)',benchmark.benchmarkMidpointTicks??'Unavailable'],
+   ['Executed shortfall (half-tick × shares)',benchmark.shortfallHalfTicks??'Unavailable']
+  ]));
  }
  if(report.passive){
   scenarioOutput.append(element('h3','Passive order in the scenario'),metrics([

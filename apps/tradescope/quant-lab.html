@@ -106,6 +106,15 @@
      <input id="mboScheduleSlices" type="number" min="1" max="63" step="1" value="3">
      <label for="mboScheduleInterval">Interval (nanoseconds)</label>
      <input id="mboScheduleInterval" type="text" inputmode="numeric" maxlength="19" value="1000000000">
+     <label>Declared volume weights (comma-separated, optional)
+      <input id="mboScheduleWeights" type="text" maxlength="503" placeholder="1, 2, 1">
+     </label>
+     <label>Volume profile known at sequence
+      <input id="mboProfileKnownSequence" type="number" min="1" step="1">
+     </label>
+     <label>Cap on observed execution volume (bps, optional)
+      <input id="mboParticipationBps" type="number" min="1" max="10000" step="1">
+     </label>
      <button id="mboQueueSchedule" class="lab-button" type="button">Use selected event as schedule start</button>
     </details>
     <ol id="mboQueuedOrders"></ol>

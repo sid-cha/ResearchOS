@@ -197,6 +197,26 @@ test('a fixed-time schedule releases bounded slices and reports quantities beyon
  assert.deepEqual(result.journal.map(row=>row.status), ['filled','book-unavailable']);
 });
 
+test('a declared volume curve respects publication timing and the observed participation cap', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async () => {
+ const {runMboScenario} = await import('../lib/mbo-scenario.mjs');
+ const dataset = await loadMboDataset();
+ const schedule = {startSequence:5,side:'buy',quantity:100,slices:4,intervalNs:'1000000000',
+  volumeProfile:{knownSequence:4,weights:[1,1,1,7]},maxParticipationBps:1000};
+ const report = await runMboScenario(dataset,{initialCashTicks:'10000000',throughSequence:8,schedule});
+ assert.equal(report.schedule.kind,'declared-volume-profile-v1');
+ assert.equal(report.schedule.withheldByParticipation,95);
+ assert.deepEqual(report.orders.map(row=>[row.sequence,row.quantity]),[[8,5]]);
+ assert.equal(report.scheduleBenchmark.shortfallHalfTicks,'5');
+ assert.equal(report.scheduleBenchmark.unfilledQuantity,95);
+ const abstained = await runMboScenario(dataset,{initialCashTicks:'10000000',throughSequence:7,schedule});
+ assert.deepEqual(abstained.orders,[]);
+ assert.equal(abstained.scheduleBenchmark.shortfallHalfTicks,null);
+ await assert.rejects(runMboScenario(dataset,{initialCashTicks:'10000000',throughSequence:8,
+  schedule:{...schedule,volumeProfile:{...schedule.volumeProfile,knownSequence:8}}}),/at or before/);
+});
+
 test('passive queue consumes observed evidence once and stops at a gap or cancellation', {
  skip: process.env.REQUIRE_MARKET_CORE !== '1'
 }, async t => {

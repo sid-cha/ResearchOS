@@ -1,6 +1,7 @@
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
 import {prepareMboPassivePortfolio} from './mbo-passive-portfolio.mjs';
+import {topOfBookMetrics} from './mbo-liquidity.mjs';
 import {mboExperimentIdentity} from './mbo-experiment-contract.mjs';
 import {createMboLedger, mboBidMark} from './mbo-ledger.mjs';
 import {maxSpreadDecision, scheduleMboSlices} from './mbo-strategy.mjs';
@@ -53,6 +54,24 @@ function checkpointDrawdown(initialCash, checkpoints) {
  return peak > 0n ? Number(largest) : null;
 }
 
+function summarizeSchedule(schedule, journal, frame) {
+ const midpoint = topOfBookMetrics(frame).midTicks;
+ const sign = schedule.side === 'buy' ? 1n : -1n;
+ let shortfall = 0n;
+ let filledQuantity = 0;
+ for (const row of journal) {
+  for (const fill of row.fills) {
+   filledQuantity += fill.quantity;
+   if (midpoint !== null) shortfall += sign*(2n*BigInt(fill.priceTicks)-BigInt(midpoint*2))*BigInt(fill.quantity);
+  }
+  shortfall += 2n*BigInt(row.feeTicks);
+ }
+ return {benchmarkSequence:frame.sequence,benchmarkMidpointTicks:midpoint,plannedQuantity:schedule.quantity,
+  filledQuantity,unfilledQuantity:schedule.quantity-filledQuantity,
+  shortfallHalfTicks:midpoint === null || !filledQuantity ? null : String(shortfall),
+  shortfallBasis:'Signed executed price difference versus submission midpoint plus net fees, in half-ticks × shares.'};
+}
+
 export async function runMboScenario({manifest, events}, configuration, cli = defaultMarketCoreBinary()) {
  requireFields(configuration, ['initialCashTicks','orders','throughSequence','schedule','passiveOrder']);
  const {initialCashTicks, throughSequence = manifest.lastSequence} = configuration;
@@ -65,7 +84,7 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   scheduleMboSlices(events, finalIndex, configuration.schedule) : null;
  const orders = scheduledInput?.orders ?? configuration.orders;
  if (typeof initialCashTicks !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(initialCashTicks) ||
-     !Array.isArray(orders) || !orders.length || orders.length > 63) {
+     !Array.isArray(orders) || (!scheduledInput&&!orders.length) || orders.length > 63) {
   throw new Error('Supply decimal initialCashTicks and 1 to 63 orders');
  }
  const submitted = orders.map((item, id) => {
@@ -90,7 +109,9 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   await prepareMboPassivePortfolio({manifest,events},configuration.passiveOrder,throughSequence,cli) : null;
  const positions = new Map(events.map((event,index)=>[event.sequence,index]));
  const passiveStages = passive?.stages.map(stage=>({...stage,execution:positions.get(stage.executionSequence)})) ?? [];
- const indices = [...new Set([...cutoffs,...passiveStages.map(stage=>stage.execution),finalIndex])].sort((a,b) => a-b);
+ const scheduleStart = scheduledInput ? positions.get(scheduledInput.schedule.startSequence) : null;
+ const indices = [...new Set([...cutoffs,...passiveStages.map(stage=>stage.execution),
+  ...(scheduleStart === null ? [] : [scheduleStart]),finalIndex])].sort((a,b) => a-b);
  if (indices.length > 128) throw new Error('Narrow the mixed scenario to at most 128 evaluation frames');
  const books = await reconstructMbo(cli, encodeMboEvents(events), indices.map(i => events[i]));
  const ledger = createMboLedger({initialCashTicks});
@@ -156,7 +177,8 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
    ...(passive ? {passiveOrder:passive.settings} : {})},frame:end});
  return {
   schemaVersion:1, kind, manifest, throughSequence, initialCashTicks, experiment,
-  ...(scheduledInput ? {schedule:scheduledInput.schedule} : {}),
+  ...(scheduledInput ? {schedule:scheduledInput.schedule,
+   scheduleBenchmark:summarizeSchedule(scheduledInput.schedule,journal,snapshots.get(scheduleStart))} : {}),
   orders:normalizedOrders,
   ...(passive ? {passive:passive.finish(ledger)} : {}),
   journal, ...finalMark,
