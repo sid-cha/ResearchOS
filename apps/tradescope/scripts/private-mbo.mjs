@@ -24,7 +24,7 @@ try {
   result = await runPrivateMboResearch(root,{inputPath,configurationPath,runRoot,sourcePath});
  } else if (command === 'reconcile') {
   const [{manifest,normalized},reference] = await Promise.all([readPrivateMbo(root,input),boundedRead(venue)]);
-  result = await reconcileMboReference({manifest,events:normalized.events},reference);
+  result = await reconcileMboReference({manifest,events:normalized.events,sourceFrames:normalized.sourceFrames},reference);
   if (!result.matched) process.exitCode=1;
  }
  else if (command === 'catalog') result = await catalogPrivateMbo(root);

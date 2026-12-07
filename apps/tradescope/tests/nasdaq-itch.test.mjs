@@ -161,6 +161,26 @@ test('ITCH archive and research only use complete source frames', {
  const verification=JSON.parse(stdout);
  assert.equal(verification.matched,true);
  assert.equal(verification.transportContinuity,'checked-in-supplied-capture');
+ const sourceReference={schemaVersion:2,depthLevels:1,datasetSha256:exact.manifest.datasetSha256,
+  sourceAxis:'moldudp64-message-sequence',snapshots:[
+   ...[sequences,sequences+1n].map(value=>({sourceCutoff:String(value),status:'empty',bids:[],asks:[]})),
+   {sourceCutoff:String(sequences+6n),status:'two-sided',
+    bids:[{priceTicks:1005000,quantity:15,orders:[{orderId:'102',quantity:15}]}],
+    asks:[{priceTicks:1010000,quantity:20,orders:[{orderId:'101',quantity:20}]}]}
+  ]};
+ const exactDataset={manifest:exact.manifest,events:exact.normalized.events,sourceFrames:exact.normalized.sourceFrames};
+ const reconcile=input=>reconcileMboReference(exactDataset,Buffer.from(JSON.stringify(input)));
+ const sourceMatch=await reconcile(sourceReference);
+ assert.equal(sourceMatch.matched,true);
+ assert.deepEqual(sourceMatch.checkpoints.map(row=>row.sequence),[1,1,5]);
+ assert.equal(sourceMatch.checkpoints[2].sourceCutoff,String(sequences+6n));
+ await assert.rejects(reconcile({...sourceReference,sourceAxis:'file-frame-ordinal'}),/axis does not match/);
+ await assert.rejects(reconcile({...sourceReference,snapshots:[...sourceReference.snapshots].reverse()}),/must increase/);
+ const frameReference={...sourceReference,datasetSha256:manifest.datasetSha256,sourceAxis:'file-frame-ordinal',
+  snapshots:sourceReference.snapshots.map((row,index)=>({...row,sourceCutoff:['1','2','7'][index]}))};
+ const frameMatch=await reconcileMboReference({...dataset,sourceFrames:normalized.sourceFrames},Buffer.from(JSON.stringify(frameReference)));
+ assert.equal(frameMatch.matched,true);
+ assert.deepEqual(frameMatch.checkpoints.map(row=>row.sequence),[1,1,5]);
  const queueCapture=Buffer.concat([...prefix,add(6,1,105,'B',5,'EXAMPLE',1000000),
   frame('U',35,7,1,row=>{
    row.writeBigUInt64BE(100n,11);row.writeBigUInt64BE(102n,19);row.writeUInt32BE(15,27);row.writeUInt32BE(1000000,31);

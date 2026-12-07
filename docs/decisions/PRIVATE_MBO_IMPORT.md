@@ -84,6 +84,8 @@ Supply independently sourced checkpoints in the [reference format](../../contrac
 
 Reference version 2 adds `orders` to each level. Supply exact order references and quantities in expected queue order. The validator reconciles each queue to its displayed level and reports priority mismatches even when the aggregated depth matches. Reference version 1 continues to support aggregate-only checkpoints.
 
+For ITCH captures, version 2 can declare `sourceAxis` as `file-frame-ordinal` or `moldudp64-message-sequence` and use a decimal-string `sourceCutoff` instead of `sequence` in each checkpoint. The report keeps the original cutoff and shows the projected book sequence alongside it. Cutoffs after frames that do not change the selected book reuse the last complete state. Replace messages are compared after both internal steps.
+
 ### Private Alpaca observations
 
 Historical IEX and SIP trade, top-of-book quote and bar captures use the [Alpaca observation envelope](../../contracts/market-data/private-alpaca-capture.schema.json). Run `node scripts/private-market-observations.mjs CAPTURE_JSON` against a file in a private operator directory. The output binds the capture bytes, preserves reported exchanges and exact clock order, and lists rejected row numbers without including raw messages. It labels SIP as a consolidated feed and leaves continuity unverified. Observations are distinct from MBO order events, and the decoder does not create any new network subscription or redistribution path.

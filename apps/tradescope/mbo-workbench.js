@@ -363,8 +363,13 @@ function renderPrivateValidation(evidence){
   ['Ordered checkpoints',evidence.reference?evidence.reference.checkpoints.length:'Unavailable'],
   ['Archive version',evidence.archive?.version??'Unavailable']
  ]),element('p','Dataset fingerprint '+evidence.datasetSha256,'lab-muted'));
- if(evidence.reference)privateOut.append(table(['Sequence','Comparison','Differences'],
-  evidence.reference.checkpoints.map(row=>[row.sequence,row.matched?'Matched':'Mismatch',row.differences.join(', ')||'—'])));
+ if(evidence.reference){
+  const source=evidence.reference.sourceAxis;
+  privateOut.append(table([...(source?[source==='file-frame-ordinal'?'File frame':'MoldUDP64 sequence']:[]),
+   'Projected sequence','Comparison','Differences'],
+   evidence.reference.checkpoints.map(row=>[...(source?[row.sourceCutoff]:[]),
+    row.sequence,row.matched?'Matched':'Mismatch',row.differences.join(', ')||'—'])));
+ }
 }
 clearPrivate.addEventListener('click',()=>{
  privateFile.value='';

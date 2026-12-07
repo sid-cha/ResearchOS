@@ -35,10 +35,30 @@ function referenceLevels(levels,side,depth,orderQueues,seen) {
  });
 }
 
+function sourceResolver(sourceAxis,sourceFrames,events) {
+ const transport=sourceFrames?.transport;
+ const axis=transport?'moldudp64-message-sequence':'file-frame-ordinal';
+ if(!sourceFrames||sourceAxis!==axis)throw new Error('Reference source axis does not match the capture');
+ const first=BigInt(transport?.firstSequence??1);
+ const last=BigInt(transport?.lastSequence??sourceFrames.frameCount);
+ let previous=0n,cursor=0;
+ return cutoff=>{
+  if(typeof cutoff!=='string'||!/^[1-9][0-9]{0,19}$/.test(cutoff))throw new Error('Use a positive decimal source cutoff string');
+  const value=BigInt(cutoff);
+  if(value<first||value>last||value<=previous)throw new Error('Source cutoffs must increase within the captured range');
+  previous=value;
+  const ordinal=Number(value-first+1n);
+  while(cursor+1<events.length&&sourceFrames.ordinals[cursor+1]<=ordinal)cursor++;
+  return events[cursor].sequence;
+ };
+}
+
 export async function reconcileMboReference(dataset, referenceBytes, cli=defaultMarketCoreBinary()) {
  const reference=JSON.parse(referenceBytes.toString('utf8'));
  const {manifest,events}=dataset;
- if (!fields(reference,['schemaVersion','datasetSha256','depthLevels','snapshots'])||![1,2].includes(reference.schemaVersion)||
+ const sourceMode=reference!==null&&typeof reference==='object'&&Object.hasOwn(reference,'sourceAxis');
+ if (!fields(reference,['schemaVersion','datasetSha256','depthLevels','snapshots',...(sourceMode?['sourceAxis']:[])])||
+     ![1,2].includes(reference.schemaVersion)||(sourceMode&&reference.schemaVersion!==2)||
      reference.datasetSha256!==manifest.datasetSha256||manifest.source.kind!=='operator-import') {
   throw new Error('Reference must bind to the verified private dataset fingerprint');
  }
@@ -50,22 +70,28 @@ export async function reconcileMboReference(dataset, referenceBytes, cli=default
  }
  const bySequence=new Map(events.map(event=>[event.sequence,event]));
  const atomic=mboCutoffFilter(manifest);
+ const resolveSource=sourceMode?sourceResolver(reference.sourceAxis,dataset.sourceFrames,events):null;
  let previous=0;
  const expected=snapshots.map(row=>{
-  if (!fields(row,['sequence','status','bids','asks'])||!bySequence.has(row.sequence)||
-      row.sequence<=previous||!atomic(row.sequence)||!states.includes(row.status)) {
+  if(!fields(row,[sourceMode?'sourceCutoff':'sequence','status','bids','asks'])||!states.includes(row.status)) {
+   throw new Error('Invalid reference snapshot fields or book status');
+  }
+  const sequence=resolveSource?resolveSource(row.sourceCutoff):row.sequence;
+  if (!bySequence.has(sequence)||(!sourceMode&&sequence<=previous)||!atomic(sequence)) {
    throw new Error('Reference snapshots require observed, increasing sequences and a valid book status');
   }
-  previous=row.sequence;
+  previous=sequence;
   const seen=new Set();
-  return {sequence:row.sequence,status:row.status,
+  return {sequence,status:row.status,...(sourceMode?{sourceCutoff:row.sourceCutoff}:{}),
    bids:referenceLevels(row.bids,'bids',depthLevels,orderQueues,seen),
    asks:referenceLevels(row.asks,'asks',depthLevels,orderQueues,seen)};
  });
- const books=await reconstructMbo(cli,encodeMboEvents(events),expected.map(row=>bySequence.get(row.sequence)));
- const checkpoints=books.map((book,index)=>{
+ const sequences=[...new Set(expected.map(row=>row.sequence))];
+ const books=await reconstructMbo(cli,encodeMboEvents(events),sequences.map(sequence=>bySequence.get(sequence)));
+ const booksBySequence=new Map(books.map(book=>[book.sequence,book]));
+ const checkpoints=expected.map(row=>{
+  const book=booksBySequence.get(row.sequence);
   const {depth}=projectMboObservations(dataset,book,depthLevels);
-  const row=expected[index];
   const differs=(actual,reference)=>JSON.stringify(actual)!==JSON.stringify(reference);
   const differences=differs(depth.status,row.status)?['status']:[];
   for(const side of ['bids','asks']) {
@@ -74,11 +100,12 @@ export async function reconcileMboReference(dataset, referenceBytes, cli=default
    if(orderQueues&&differs(book[side].slice(0,depthLevels).map(level=>level.orders),
     row[side].map(level=>level.orders)))differences.push(side==='bids'?'bid-orders':'ask-orders');
   }
-  return {sequence:book.sequence,matched:differences.length===0,differences};
+  return {sequence:book.sequence,...(sourceMode?{sourceCutoff:row.sourceCutoff}:{}),matched:differences.length===0,differences};
  });
  return {schemaVersion:1,kind:'private-mbo-reference-reconciliation',
   datasetId:manifest.datasetId,datasetSha256:manifest.datasetSha256,
   referenceSha256:createHash('sha256').update(referenceBytes).digest('hex'),
   engineVersion:books[0].engineVersion??null,depthLevels,matched:checkpoints.every(row=>row.matched),
-  checkpoints,scope:'operator-supplied-checkpoints',...(orderQueues?{orderQueues:true}:{})};
+  checkpoints,scope:'operator-supplied-checkpoints',...(orderQueues?{orderQueues:true}:{}),
+  ...(sourceMode?{sourceAxis:reference.sourceAxis}:{})};
 }

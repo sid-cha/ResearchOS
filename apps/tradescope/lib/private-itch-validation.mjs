@@ -13,7 +13,7 @@ export async function validatePrivateItchResearch(root,stored,bytes,metadata,ref
   if(JSON.parse(referenceBytes.toString('utf8'))?.schemaVersion!==2) {
    throw new Error('Use a version 2 reference with ordered queues for this validation');
   }
-  evidence.reference=await reconcileMboReference({manifest,events:normalized.events},referenceBytes);
+  evidence.reference=await reconcileMboReference({manifest,events:normalized.events,sourceFrames:normalized.sourceFrames},referenceBytes);
   evidence.status='checkpoint-mismatch';
   if(evidence.reference.matched){
    const archive=await runPrivateMboArchive('query',root,manifest.datasetId,{
