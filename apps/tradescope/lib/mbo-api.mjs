@@ -2,6 +2,7 @@ import {reconstructMbo, defaultMarketCoreBinary, createMarketCoreCapabilityProbe
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {DEFAULT_MBO_FIXTURE, listMboFixtures, loadMboFixture} from './mbo-fixtures.mjs';
 import {topOfBookMetrics, summarizeMboLiquidity, summarizeRetrospectiveMarkouts} from './mbo-liquidity.mjs';
+import {inspectMboQuality} from './mbo-quality.mjs';
 import {runMboPassive} from './mbo-passive.mjs';
 import {runMboShockStudy} from './mbo-shock-study.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
@@ -136,7 +137,7 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
     reply(res,200,{schemaVersion:1,defaultDatasetId:DEFAULT_MBO_FIXTURE,fixtures:listMboFixtures()});
     return true;
    }
-   const allowedByRoute = {dataset:[],replay:replayParams,liquidity:['sequence','windowEvents','depthLevels'],
+   const allowedByRoute = {dataset:[],quality:[],replay:replayParams,liquidity:['sequence','windowEvents','depthLevels'],
     markouts:['sequence','windowEvents','horizonEvents']};
    if (!Object.hasOwn(allowedByRoute,route)) throw fault('Unknown MarketCore endpoint', 404);
    const allowed = ['datasetId',...allowedByRoute[route]];
@@ -146,6 +147,13 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
    const {dataset,input,snapshots} = await fixtureFor(params.get('datasetId'));
    if (route === 'dataset') {
     reply(res, 200, dataset);
+    return true;
+   }
+   if (route === 'quality') {
+    if (analysisRunning) throw fault('A market analysis is already running. Retry shortly.',429);
+    analysisRunning = true;
+    try { reply(res,200,await inspectMboQuality(dataset,cliPath)); }
+    finally { analysisRunning = false; }
     return true;
    }
    const sequence = integer(params.get('sequence'), 'Sequence', 1, 1000000000);

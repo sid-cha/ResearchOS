@@ -570,5 +570,22 @@ shockForm.addEventListener('submit',async event=>{
 shockExport.addEventListener('click',()=>{
  if(shockReport)downloadReport(shockReport,'tradescope-synthetic-shock-'+shockReport.configuration.seed+'.json');
 });
+const coverageButton=byId('mboCoverageCheck');
+coverageButton.addEventListener('click',async()=>{
+ const output=byId('mboCoverageResult'), message=byId('mboCoverageStatus');
+ coverageButton.disabled=true;
+ output.replaceChildren();
+ message.textContent='Checking modeled coverage…';
+ try{
+  const report=await read('quality');
+  message.textContent='Provided synthetic capture · '+report.reconstruction.status.replaceAll('-',' ');
+  output.append(metrics([['Structural ready events',report.readyEvents],
+   ['Events awaiting reset',report.awaitingResetEvents],
+   ['Ending quote status',report.reconstruction.finalQuoteStatus??'Unavailable']]));
+  if(report.gaps.length)output.append(table(['After sequence','Before sequence','Missing sequences'],
+   report.gaps.map(row=>[row.after,row.before,row.missingSequenceCount])));
+ }catch(error){message.textContent=error.message;}
+ finally{coverageButton.disabled=false;}
+});
 void loadDataset();
 })();

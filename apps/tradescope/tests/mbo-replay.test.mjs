@@ -385,6 +385,9 @@ test('fixture selection keeps native state and simulation scoped to the selected
  assert.equal(alternateReplay.datasetId,alternate.id);
  const ordinary=(await call('replay?sequence=11')).body;
  assert.equal(ordinary.datasetId,catalog.defaultDatasetId);
+ const quality=(await call('quality')).body;
+ assert.equal(quality.reconstruction.status,'model-checked');
+ assert.equal(quality.gaps[0].missingSequenceCount,1);
  const scenario=await call('scenario',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({datasetId:alternate.id,initialCashTicks:'10000000',orders:[{sequence:cutoff,side:'buy',quantity:2}]})});
  assert.equal(scenario.body.manifest.datasetId,alternate.id);

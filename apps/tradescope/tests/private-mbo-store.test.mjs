@@ -154,3 +154,15 @@ test('private import optionally verifies original source bytes before storing a 
  assert.deepEqual(await verifyPrivateMboSource(imported.manifest,original),imported.sourceAttestation);
  assert.equal(imported.manifest.entitlementStatus,'operator-declared-unverified');
 });
+
+test('private coverage report distinguishes provided capture, reconstruction and entitlement',async()=>{
+ const {inspectMboQuality} = await import('../lib/mbo-quality.mjs');
+ const {manifest,normalized} = normalizePrivateMbo(fixture());
+ const report = await inspectMboQuality({manifest,events:normalized.events},'/market-core-missing');
+ assert.equal(report.coverageScope,'provided-session-capture');
+ assert.equal(report.entitlementStatus,'operator-declared-unverified');
+ assert.equal(report.readyEvents,1);
+ assert.equal(report.awaitingResetEvents,1);
+ assert.deepEqual(report.gaps,[{after:1,before:3,missingSequenceCount:1}]);
+ assert.deepEqual(report.reconstruction,{status:'engine-unavailable'});
+});
