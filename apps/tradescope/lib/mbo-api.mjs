@@ -5,7 +5,7 @@ import {runMboScenario} from './mbo-scenario.mjs';
 import {normalizeMboOrder, simulateMboSweep} from './mbo-simulation.mjs';
 import {fault} from './research-provider.mjs';
 
-const replayParams = ['sequence', 'side', 'quantity', 'limitPriceTicks', 'feeBps', 'maxSpreadTicks', 'timeInForce'];
+const replayParams = ['sequence', 'side', 'quantity', 'limitPriceTicks', 'feeBps', 'maxSpreadTicks', 'timeInForce', 'rebateBps', 'slippageTicks'];
 
 function integer(value, label, min, max) {
  if (!/^(0|[1-9]\d{0,9})$/.test(value ?? '') || Number(value) < min || Number(value) > max) {
@@ -23,7 +23,9 @@ function replayOrder(params) {
   quantity: integer(params.get('quantity'), 'Quantity', 1, 1000000),
   limitPriceTicks: params.has('limitPriceTicks') ? integer(params.get('limitPriceTicks'), 'Limit price', 1, 1000000000) : null,
   feeBps: params.has('feeBps') ? integer(params.get('feeBps'), 'Fee', 0, 10000) : 0,
-  timeInForce: params.get('timeInForce') ?? undefined
+  timeInForce: params.get('timeInForce') ?? undefined,
+  rebateBps: params.has('rebateBps') ? integer(params.get('rebateBps'), 'Rebate', 0, 10000) : undefined,
+  slippageTicks: params.has('slippageTicks') ? integer(params.get('slippageTicks'), 'Slippage', 0, 1000000000) : undefined
  });
 }
 

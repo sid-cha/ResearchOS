@@ -225,3 +225,24 @@ test('fill-or-kill does not consume depth or fees on an incomplete sweep', {
  assert.equal(reply.body.position,225);
  assert.equal((await call('replay?sequence=11&side=buy&quantity=1&timeInForce=unknown')).status,400);
 });
+
+test('execution costs preserve depth identity and reject adverse prices beyond the limit', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async () => {
+ const {runMboScenario} = await import('../lib/mbo-scenario.mjs');
+ const dataset = await loadMboDataset();
+ const order = {sequence:11,side:'buy',quantity:225,slippageTicks:1,feeBps:5,rebateBps:2};
+ const report = await runMboScenario(dataset,{initialCashTicks:'10000000',throughSequence:11,
+  orders:[{...order,limitPriceTicks:10005},{...order,limitPriceTicks:10006},
+   {sequence:11,side:'buy',quantity:1,limitPriceTicks:10005}]});
+ const [limited,filled,reserved] = report.journal;
+ assert.equal(limited.fills.length,0);
+ assert.equal(limited.feeTicks,0);
+ assert.deepEqual(filled.fills,[{priceTicks:10006,observedPriceTicks:10005,quantity:225}]);
+ assert.equal(filled.commissionTicks,1126);
+ assert.equal(filled.rebateTicks,450);
+ assert.equal(filled.feeTicks,676);
+ assert.equal(filled.adverseSlippageTicks,225);
+ assert.equal(reserved.fills.length,0);
+ assert.equal(report.cashTicks,'7747974');
+});

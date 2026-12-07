@@ -1,8 +1,8 @@
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
-import {mboFeeTicks, normalizeMboOrder} from './mbo-simulation.mjs';
+import {mboExecutionCosts, normalizeMboOrder} from './mbo-simulation.mjs';
 
-const configFields = ['sequence','throughSequence','side','quantity','limitPriceTicks','feeBps','latencyNs','cancelSequence'];
+const configFields = ['sequence','throughSequence','side','quantity','limitPriceTicks','feeBps','rebateBps','latencyNs','cancelSequence'];
 const reason = {
  gap:'cancelled-on-gap', reset:'cancelled-on-reset', cancel:'cancelled'
 };
@@ -31,13 +31,13 @@ export async function runMboPassive({manifest, events}, input, cli = defaultMark
   assumptions:['One independent synthetic post-only order queues behind displayed orders at its limit.',
    'Only recorded executions against later orders at the same price can fill the hypothesis after visible quantity ahead reaches zero.',
    'Sequence gaps and resets cancel the remainder. Cancellation takes effect before its selected event.',
-   'Fees round up on aggregate fill notional. No account ledger, hidden liquidity, venue calibration or market impact.']
+   'Commission rounds up and rebates round down on aggregate fill notional. No account ledger, hidden liquidity, venue calibration or market impact.']
  };
  function finish() {
   const filledQuantity = result.fills.reduce((sum, fill) => sum + fill.quantity, 0);
   const totalNotionalTicks = filledQuantity * order.limitPriceTicks;
   return {...result, filledQuantity, unfilledQuantity:order.quantity-filledQuantity,
-   totalNotionalTicks, feeTicks:mboFeeTicks(totalNotionalTicks, order.feeBps)};
+   totalNotionalTicks, ...mboExecutionCosts(totalNotionalTicks, order.feeBps, order.rebateBps)};
  }
  if (cancel >= 0 && (admitted < 0 || cancel <= admitted)) {
   result.status = 'cancelled-before-arrival';

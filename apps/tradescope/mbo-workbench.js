@@ -101,7 +101,8 @@ function renderSimulation(outcome,decision){
   ['Filled shares',format(outcome.filledQuantity)],
   ['Unfilled shares',format(outcome.unfilledQuantity)],
   ['Notional (tick × shares)',format(outcome.totalNotionalTicks)],
-  ['Fee (tick × shares)',format(outcome.feeTicks)]
+  ['Net fees (tick × shares)',format(outcome.feeTicks)],
+  ['Adverse slippage (tick × shares)',format(outcome.adverseSlippageTicks)]
  ]));
  if(outcome.fills.length){
   simulation.append(table(['Fill price (ticks)','Shares'],outcome.fills.map(fill=>[format(fill.priceTicks),format(fill.quantity)])));
@@ -241,7 +242,7 @@ function selectedOrder(){
  const latencyNs=byId('mboScenarioLatency').value;
  if(!/^(0|[1-9][0-9]{0,18})$/.test(latencyNs)){scenarioStatus.textContent='Enter latency in whole nanoseconds.';return null;}
  const row={sequence:Number(sequence.value),side:data.get('side'),quantity:Number(data.get('quantity')),latencyNs};
- for(const name of ['feeBps','limitPriceTicks','maxSpreadTicks']){
+ for(const name of ['feeBps','limitPriceTicks','maxSpreadTicks','rebateBps','slippageTicks']){
   const value=data.get(name);
   if(value!==null&&value!=='')row[name]=Number(value);
  }
@@ -399,7 +400,7 @@ passiveForm.addEventListener('submit',async event=>{
   passiveStatus.textContent='Synthetic study through event '+report.throughSequence+' · '+report.status.replaceAll('-',' ');
   passiveOutput.append(metrics([['Initial shares ahead',report.initialQuantityAhead??'Unavailable'],
    ['Filled shares',report.filledQuantity],['Remaining shares',report.unfilledQuantity],
-   ['Fee (tick × shares)',report.feeTicks]]));
+   ['Net fees (tick × shares)',report.feeTicks],['Rebates (tick × shares)',report.rebateTicks]]));
   passiveOutput.append(table(['Event','Queue action','Shares ahead'],
    report.journal.map(row=>[row.sequence,row.action,row.quantityAhead])));
   if(report.fills.length)passiveOutput.append(table(['Event','Price (ticks)','Hypothetical shares'],

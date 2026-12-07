@@ -20,7 +20,7 @@ function liquidity(levels, consumed) {
 function reserve(levels, fills, consumed) {
  let index = 0;
  for (const fill of fills) {
-  while (levels[index].priceTicks !== fill.priceTicks) index++;
+  while (levels[index].priceTicks !== (fill.observedPriceTicks ?? fill.priceTicks)) index++;
   let remaining = fill.quantity;
   for (const order of levels[index].orders) {
    const amount = Math.min(order.quantity, remaining);
@@ -67,7 +67,7 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   throw new Error('Supply decimal initialCashTicks and 1 to 63 orders');
  }
  const submitted = orders.map((item, id) => {
-  requireFields(item, ['sequence','side','quantity','limitPriceTicks','feeBps','latencyNs','maxSpreadTicks','timeInForce']);
+  requireFields(item, ['sequence','side','quantity','limitPriceTicks','feeBps','latencyNs','maxSpreadTicks','timeInForce','rebateBps','slippageTicks']);
   const {sequence, latencyNs = '0', maxSpreadTicks = null, ...order} = item ?? {};
   const index = events.findIndex(event => event.sequence === sequence);
   if (index < 0 || index > finalIndex || typeof latencyNs !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(latencyNs)) {
@@ -137,6 +137,11 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
    executionSequence:book.sequence, order:row.order, decision:row.decision, status:accepted ? result.status : 'rejected',
    reason:accepted ? result.unfilledReason : 'insufficient-cash-or-position',
    fills:accepted ? result.fills : [], feeTicks:accepted ? result.feeTicks : 0,
+   ...(row.order.rebateBps !== undefined || row.order.slippageTicks !== undefined ? {
+    commissionTicks:accepted ? result.commissionTicks : 0,
+    rebateTicks:accepted ? result.rebateTicks : 0,
+    adverseSlippageTicks:accepted ? result.adverseSlippageTicks : 0
+   } : {}),
    cashTicks:String(cash), position, realizedPnlTicks:String(realized)
   });
  }

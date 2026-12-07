@@ -57,6 +57,12 @@
      <label>Maximum spread (ticks, optional)
       <input name="maxSpreadTicks" type="number" min="0" max="1000000000" step="1" placeholder="No spread filter">
      </label>
+     <label>Rebate (bps, optional)
+      <input name="rebateBps" type="number" min="0" max="10000" step="1">
+     </label>
+     <label>Adverse slippage (ticks, optional)
+      <input name="slippageTicks" type="number" min="0" max="1000000000" step="1">
+     </label>
      <label>Time in force
       <select name="timeInForce"><option value="">Immediate or cancel</option><option value="FOK">Fill or kill</option></select>
      </label>
@@ -122,6 +128,7 @@
      <label>Quantity <input name="quantity" type="number" min="1" max="1000000" step="1" value="10" required></label>
      <label>Limit price (ticks) <input name="limitPriceTicks" type="number" min="1" max="1000000000" step="1" value="10005" required></label>
      <label>Fee (bps) <input name="feeBps" type="number" min="0" max="10000" step="1" value="0" required></label>
+     <label>Rebate (bps, optional) <input name="rebateBps" type="number" min="0" max="10000" step="1"></label>
      <label>Latency (ns) <input name="latencyNs" inputmode="numeric" pattern="[0-9]{1,19}" value="0" required></label>
      <label>Cancel before sequence (optional) <input name="cancelSequence" type="number" min="1" step="1"></label>
      <div class="mbo-step">

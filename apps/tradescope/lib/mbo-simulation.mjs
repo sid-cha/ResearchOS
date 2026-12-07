@@ -5,6 +5,7 @@ const BPS_DENOMINATOR = 10_000n;
 const LIMITATIONS = Object.freeze([
   'One snapshot sweep against displayed depth at the selected event.',
   'Fees are rounded up once on total filled notional to a whole tick.',
+  'Estimated adverse price offsets respect the limit and leave historical depth unchanged.',
   'The model excludes hidden liquidity, passive queue position, latency, market impact and routing.'
 ]);
 
@@ -17,7 +18,7 @@ export function normalizeMboOrder(order) {
     throw invalidOrder('Provide a simulated order.');
   }
 
-  const {side, quantity, limitPriceTicks = null, feeBps = 0, timeInForce} = order;
+  const {side, quantity, limitPriceTicks = null, feeBps = 0, rebateBps, slippageTicks, timeInForce} = order;
   if (side !== 'buy' && side !== 'sell') {
     throw invalidOrder('Choose a buy or sell order.');
   }
@@ -32,10 +33,20 @@ export function normalizeMboOrder(order) {
     throw invalidOrder('Choose a whole fee from 0 to 10,000 basis points.');
   }
 
+  if (rebateBps !== undefined && (!Number.isSafeInteger(rebateBps) ||
+      rebateBps < 0 || rebateBps > Number(BPS_DENOMINATOR))) {
+    throw invalidOrder('Choose a whole rebate from 0 to 10,000 basis points.');
+  }
+  if (slippageTicks !== undefined && (!Number.isSafeInteger(slippageTicks) ||
+      slippageTicks < 0 || slippageTicks > MAX_PRICE_TICKS)) {
+    throw invalidOrder('Choose adverse slippage in whole ticks.');
+  }
+
   if (timeInForce !== undefined && timeInForce !== 'IOC' && timeInForce !== 'FOK') {
     throw invalidOrder('Choose IOC or FOK time in force.');
   }
-  return {side, quantity, limitPriceTicks, feeBps, ...(timeInForce ? {timeInForce} : {})};
+  return {side, quantity, limitPriceTicks, feeBps, ...(timeInForce ? {timeInForce} : {}),
+    ...(rebateBps !== undefined ? {rebateBps} : {}), ...(slippageTicks !== undefined ? {slippageTicks} : {})};
 }
 
 export function mboFeeTicks(notional, feeBps) {
@@ -43,26 +54,39 @@ export function mboFeeTicks(notional, feeBps) {
   return Number((numerator + BPS_DENOMINATOR - 1n) / BPS_DENOMINATOR);
 }
 
+export function mboExecutionCosts(notional, feeBps, rebateBps = 0) {
+  const commissionTicks = mboFeeTicks(notional, feeBps);
+  const rebateTicks = Number(BigInt(notional) * BigInt(rebateBps) / BPS_DENOMINATOR);
+  return {commissionTicks, rebateTicks, feeTicks:commissionTicks - rebateTicks};
+}
+
 export function simulateMboSweep(book, order) {
   const normalized = normalizeMboOrder(order);
-  const {side, quantity, limitPriceTicks, feeBps, timeInForce} = normalized;
+  const {side, quantity, limitPriceTicks, feeBps, rebateBps = 0, slippageTicks = 0, timeInForce} = normalized;
   const ready = book.status === 'ready';
   const buying = side === 'buy';
   const levels = ready ? (buying ? book.asks : book.bids) : [];
   const fills = [];
   let unfilledQuantity = quantity;
   let totalNotionalTicks = 0;
+  let observedNotionalTicks = 0;
   let unfilledReason = ready ? 'displayed-liquidity' : 'book-unavailable';
 
   for (const level of levels) {
-    const {priceTicks} = level;
+    const observedPriceTicks = level.priceTicks;
+    const priceTicks = observedPriceTicks + (buying ? slippageTicks : -slippageTicks);
+    if (priceTicks < 1 || priceTicks > MAX_PRICE_TICKS) {
+      unfilledReason = 'slippage-price-out-of-range';
+      break;
+    }
     if (limitPriceTicks !== null && (buying ? priceTicks > limitPriceTicks : priceTicks < limitPriceTicks)) {
       unfilledReason = 'limit-price';
       break;
     }
 
     const fillQuantity = Math.min(unfilledQuantity, level.quantity);
-    fills.push({priceTicks, quantity: fillQuantity});
+    fills.push({priceTicks, quantity: fillQuantity, ...(slippageTicks ? {observedPriceTicks} : {})});
+    observedNotionalTicks += fillQuantity * observedPriceTicks;
     totalNotionalTicks += fillQuantity * priceTicks;
     unfilledQuantity -= fillQuantity;
     if (unfilledQuantity === 0) break;
@@ -71,11 +95,12 @@ export function simulateMboSweep(book, order) {
   if (ready && timeInForce === 'FOK' && unfilledQuantity > 0) {
     fills.length = 0;
     totalNotionalTicks = 0;
+    observedNotionalTicks = 0;
     unfilledQuantity = quantity;
     unfilledReason = 'fill-or-kill-insufficient-depth';
   }
   const filledQuantity = quantity - unfilledQuantity;
-  const feeTicks = mboFeeTicks(totalNotionalTicks, feeBps);
+  const costs = mboExecutionCosts(totalNotionalTicks, feeBps, rebateBps);
   let status = 'book-unavailable';
   if (ready) {
     status = 'unfilled';
@@ -93,7 +118,9 @@ export function simulateMboSweep(book, order) {
     unfilledQuantity,
     unfilledReason: unfilledQuantity === 0 ? null : unfilledReason,
     totalNotionalTicks,
-    feeTicks,
+    ...costs,
+    observedNotionalTicks,
+    adverseSlippageTicks: Math.abs(totalNotionalTicks - observedNotionalTicks),
     limitations: LIMITATIONS
   };
 }
