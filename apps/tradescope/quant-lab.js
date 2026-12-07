@@ -5,6 +5,7 @@ const query=new URLSearchParams(location.search);
 const context=window.TradeScopeNavigationModel.readContext(location.search);
 const symbol=context.symbol||'SPY';
 const mode=location.hash.slice(1);
+if(mode==='mbo-replay')return;
 const prior=new Date();
 const eastern=new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'America/New_York'});
 const yesterday=new Date(Date.parse(eastern.format(prior))-86400000).toISOString().slice(0,10);
@@ -187,7 +188,8 @@ function buildForm(){
    holdings();number('maxWeight','Maximum position weight (%)',80,5,100);
    number('turnoverLimit','Maximum one-way turnover (%)',25,0,100);cost();
    break;
-  case 'strategy':primary();cost();break;
+  case 'strategy':primary();cost();number('momentumSessions','Momentum window (sessions)',20,2,100,1);
+   number('reversionZ','Reversion threshold (standard deviations)',1,0.25,4);break;
   case 'volatility':primary();break;
   case 'pairs':
    primary(context.symbol||'QQQ');benchmark();cost();
@@ -242,7 +244,8 @@ async function requestInputs(){
   }
   case 'allocation':return {mode,asOf,weights:weightsFrom('weights'),maxWeight:value('maxWeight')/100,
    turnoverLimit:value('turnoverLimit')/100,costBps:value('costBps')};
-  case 'strategy':return {mode,asOf,symbol:sym('symbol'),costBps:value('costBps')};
+  case 'strategy':return {mode,asOf,symbol:sym('symbol'),costBps:value('costBps'),
+   momentumSessions:value('momentumSessions'),reversionZ:value('reversionZ')};
   case 'volatility':return {mode,asOf,symbol:sym('symbol')};
   case 'pairs':return {mode,asOf,symbol:sym('symbol'),benchmark:sym('benchmark'),costBps:value('costBps'),borrowBps:value('borrowBps')};
   case 'options':return {mode,style:val('style'),right:val('right'),spot:value('spot'),strike:value('strike'),days:value('days'),
@@ -361,7 +364,8 @@ function render(data){
      [r.name,...Object.keys(data.inputs.weights).map(ticker=>pct(r.weights[ticker]))]));
     break;
    case 'strategy':
-    performance(root,[['Strategy, net',data.net],['Strategy, gross',data.gross],['Buy and hold, net',data.buyAndHold]]);
+    performance(root,[['Strategy, net',data.net],['Strategy, gross',data.gross],['Buy and hold, net',data.buyAndHold],
+     ...(data.fixedComparators??[]).map(row=>[row.label+', net',row.net])]);
     summary(root,[['Holdout sessions',data.evaluationSessions],['Traded sides',num(data.tradedSides)],['One-way cost',num(data.oneWayCostBps)+' bps']]);
     table(root,['Decision close','Through','Selected SMA'],data.folds.map(r=>[r.decision,r.through,r.period]));
     break;

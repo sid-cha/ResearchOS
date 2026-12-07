@@ -128,17 +128,22 @@
   finally{if(generation===dossierRequest&&caseToken===requestId)button.disabled=false;}
  }
  function renderPotash(data,output){
-  const prices=(name,source,values,units,footnote)=>'<article class="crisis-signal"><h5>'+safe(name)+'</h5>'+
+  const series=(name,sources,values,units,footnote)=>'<article class="crisis-signal"><h5>'+safe(name)+'</h5>'+
    '<dl class="ian-metrics">'+values.map(row=>'<div><dt>'+safe(row.period)+'</dt><dd>'+safe(row.value)+'</dd></div>').join('')+'</dl>'+
-   '<p>'+safe(units)+' · '+safe(footnote)+'</p><div class="crisis-citations">'+links([{name:'Original source',url:source}])+'</div></article>';
+   '<p>'+safe(units)+' · '+safe(footnote)+'</p><div class="crisis-citations">'+links(sources)+'</div></article>';
   const market=data.timeline.map(row=>'<article class="crisis-signal"><strong>'+safe(row.name)+'</strong> · '+safe(row.anchor)+
    '<p>'+safe(row.explanation||'Issuer disclosure accepted by EDGAR.')+'</p>'+links([{name:row.source,url:row.url}])+
    '<div class="ts-context-links">'+studyLink(row.id,'event-study','Market reaction',data.asOf)+studyLink(row.id,'stress','Stress test',data.asOf)+'</div></article>').join('');
   output.innerHTML='<h4>Policy and filing timeline</h4>'+(market||'<p>No timeline entry is eligible at this cutoff.</p>')+
+   '<h4>Mine production</h4>'+
+   (data.production?series(data.production.name,[{name:'Mine production table',url:data.production.url},
+    {name:'USGS publication record',url:data.production.releaseUrl}],data.production.estimates,data.production.units,
+    'USGS Mineral Commodity Summaries 2023 · Released '+data.production.release):
+   '<p>The 2023 USGS production estimates are unavailable at this cutoff.</p>')+
    '<h4>Observed commodity and issuer prices</h4>'+
-   (data.benchmark?prices(data.benchmark.name,data.benchmark.url,data.benchmark.observed,data.benchmark.units,data.benchmark.method):
+   (data.benchmark?series(data.benchmark.name,[{name:'Original source',url:data.benchmark.url}],data.benchmark.observed,data.benchmark.units,data.benchmark.method):
    '<p>The April 2023 benchmark vintage is unavailable at this cutoff.</p>')+
-   (data.issuer?prices(data.issuer.name+' · '+data.issuer.metric,data.issuer.url,data.issuer.observed,data.issuer.units,'EDGAR accepted '+data.issuer.acceptedAt)+
+   (data.issuer?series(data.issuer.name+' · '+data.issuer.metric,[{name:'Original source',url:data.issuer.url}],data.issuer.observed,data.issuer.units,'EDGAR accepted '+data.issuer.acceptedAt)+
    links([{name:'EDGAR acceptance record',url:data.issuer.filingUrl}]):'<p>The Intrepid Potash filing is unavailable at this cutoff.</p>')+
    '<details><summary>Source clocks and analysis limits</summary><ul>'+data.limitations.map(line=>'<li>'+safe(line)+'</li>').join('')+'</ul></details>';
  }

@@ -1,5 +1,7 @@
 from datetime import date, timedelta
+import os
 from unittest import TestCase
+from unittest.mock import patch
 
 import numpy as np
 
@@ -43,6 +45,38 @@ class PortfolioRiskTests(TestCase):
         self.assertEqual(report["status"], "insufficient-historical-tail")
         self.assertIsNone(report["historical"]["expectedShortfall"])
         self.assertIsNone(report["simulated"])
+
+    def test_benchmark_risk_uses_cutoff_and_unrounded_aligned_samples(self):
+        data = dataset(90)
+        for row in data["observations"]:
+            row["returns"]["B"] = 0.5 * row["returns"]["A"]
+        cutoff = data["observations"][-2]["session"]
+        data["observations"][-1]["returns"] = {"A": -1, "B": -1}
+        options = {"as_of": cutoff, "benchmark_symbol": "A", "rolling_window": 12}
+        actual = evaluate_portfolio_risk(data, **options)["relativeRisk"]
+        with patch("portfolio_risk.analyze_series", side_effect=RuntimeError("unavailable")):
+            fallback = evaluate_portfolio_risk(data, **options)["relativeRisk"]
+            self.assertEqual(fallback["engine"]["id"], "numpy-reference")
+            self.assertEqual(len(fallback["points"]), 64)
+            for a, b in zip(actual["points"], fallback["points"], strict=True):
+                for key in ("beta", "correlation", "annualizedTrackingError", "annualizedPortfolioVolatility"):
+                    self.assertAlmostEqual(a[key], b[key])
+            point = actual["points"][-1]
+            self.assertEqual(point["lastSession"], cutoff)
+            self.assertAlmostEqual(point["beta"], .75)
+            self.assertAlmostEqual(point["correlation"], 1.)
+            self.assertGreater(point["annualizedTrackingError"], 0)
+        if os.environ.get("REQUIRE_QUANT_SERIES") == "1":
+            self.assertEqual(actual["engine"]["id"], "quant-core-cpp")
+        with self.assertRaisesRegex(ValueError, "portfolio holding"):
+            evaluate_portfolio_risk(data, **{**options, "benchmark_symbol": "MISSING"})
+        for row in data["observations"]:
+            row["returns"]["A"] = 0.01
+        point = evaluate_portfolio_risk(data, **options)["relativeRisk"]["points"][-1]
+        self.assertIsNone(point["beta"])
+        self.assertIsNone(point["correlation"])
+        thin = evaluate_portfolio_risk(data, **{**options, "rolling_window": 100})["relativeRisk"]
+        self.assertEqual(thin["status"], "insufficient-aligned-sessions")
 
     def test_market_adapter_excludes_holidays_and_refuses_to_bridge_missing_closes(self):
         from portfolio_market import evaluate_market_portfolio

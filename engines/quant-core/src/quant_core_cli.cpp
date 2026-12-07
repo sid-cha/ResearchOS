@@ -10,7 +10,13 @@
 // First line: <step_ms> <neutral_band_bps> <min_samples>
 // Subsequent lines: <timestamp_ms> <open> <high> <low> <close> <volume>
 // Emits JSON summary for latestPattern and horizons T+1..T+5.
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string(argv[1]) == "--capabilities") {
+    std::cout << R"({"schemaVersion":1,"engine":"quant-core-cpp","engineVersion":")"
+              << QUANT_CORE_VERSION << R"(","protocolVersion":1,"feature":"ohlcv-predictive-baseline"})" << '\n';
+    return 0;
+  }
+  if (argc != 1) return 1;
   std::ios::sync_with_stdio(false);
   std::cin.tie(nullptr);
 

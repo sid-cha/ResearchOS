@@ -15,7 +15,7 @@
  <a id="labBack" class="lab-back" href="/market-hub.html#overview">Markets</a>
  <h1 id="labTitle">Quant research</h1>
  <p id="labPurpose" class="lab-muted"></p>
- <div class="lab-layout">
+ <div id="labStudy" class="lab-layout">
   <form id="labForm" class="surface lab-form" aria-labelledby="labInputs">
    <h2 id="labInputs">Inputs</h2>
    <fieldset id="labFields"></fieldset>
@@ -30,9 +30,227 @@
    <div id="labOutput"></div>
   </section>
  </div>
+ <div id="mboWorkbench" class="lab-layout" hidden>
+  <div class="surface lab-form">
+   <h2>Replay controls</h2>
+   <label for="mboDataset">Synthetic dataset</label>
+   <select id="mboDataset" disabled></select>
+   <label for="mboSequence">Through event</label>
+   <select id="mboSequence" disabled></select>
+   <div class="mbo-step">
+    <button id="mboPrevious" class="lab-button" type="button" disabled>Previous event</button>
+    <button id="mboNext" class="lab-button" type="button" disabled>Next event</button>
+   </div>
+   <div class="mbo-step">
+    <button id="mboPlay" class="lab-button" type="button" disabled>Play replay</button>
+    <label for="mboSpeed">Replay speed</label>
+    <select id="mboSpeed"><option value="1">1×</option><option value="4" selected>4×</option><option value="16">16×</option></select>
+   </div>
+   <p id="mboPlaybackStatus" role="status" class="lab-muted"></p>
+   <form id="mboOrder">
+    <h3>Hypothetical order</h3>
+    <fieldset id="mboOrderFields" disabled>
+     <label>Side
+      <select name="side"><option value="buy">Buy</option><option value="sell">Sell</option></select>
+     </label>
+     <label>Quantity (shares)
+      <input name="quantity" type="number" min="1" max="1000000" step="1" value="200" required>
+     </label>
+     <label>Limit price (ticks, optional)
+      <input name="limitPriceTicks" type="number" min="1" max="1000000000" step="1" placeholder="Market order">
+     </label>
+     <label>Fee (basis points)
+      <input name="feeBps" type="number" min="0" max="10000" step="1" value="0" required>
+     </label>
+     <label>Maximum spread (ticks, optional)
+      <input name="maxSpreadTicks" type="number" min="0" max="1000000000" step="1" placeholder="No spread filter">
+     </label>
+     <label>Rebate (bps, optional)
+      <input name="rebateBps" type="number" min="0" max="10000" step="1">
+     </label>
+     <label>Adverse slippage (ticks, optional)
+      <input name="slippageTicks" type="number" min="0" max="1000000000" step="1">
+     </label>
+     <label>Time in force
+      <select name="timeInForce"><option value="">Immediate or cancel</option><option value="FOK">Fill or kill</option></select>
+     </label>
+     <button class="lab-button primary" type="submit">Simulate execution</button>
+    </fieldset>
+   </form>
+  </div>
+  <section class="surface lab-report" aria-labelledby="mboResults">
+   <div class="lab-report-header">
+    <h2 id="mboResults">Order book</h2>
+    <button id="mboRetry" class="lab-button" type="button" hidden>Retry</button>
+    <button id="mboDownload" class="lab-button" type="button" hidden>Download report</button>
+    <button id="mboDownloadDepth" class="lab-button" type="button" hidden>Download quote and depth</button>
+   </div>
+   <p id="mboStatus" class="lab-muted" role="status">Loading the synthetic dataset…</p>
+   <div id="mboBook"></div>
+   <div id="mboSimulation"></div>
+   <details>
+    <summary>Open a private research report</summary>
+    <p class="lab-muted">Choose a research report or dataset catalog from the private CLI. The file is read in this tab.</p>
+    <label for="mboPrivateReportFile">Research report or dataset catalog JSON</label>
+    <input id="mboPrivateReportFile" type="file" accept=".json,application/json">
+    <button id="mboClearPrivateReport" class="lab-button" type="button" hidden>Clear private report</button>
+    <p id="mboPrivateReportStatus" class="lab-muted" role="status"></p>
+    <div id="mboPrivateReportResult"></div>
+   </details>
+   <details>
+    <summary>Run a stateful synthetic scenario</summary>
+    <p class="lab-muted">Queue orders from the controls at their submission events, then choose the final event and run the scenario.</p>
+    <label for="mboScenarioCash">Starting cash (tick × shares)</label>
+    <input id="mboScenarioCash" type="text" inputmode="numeric" value="10000000" maxlength="19">
+    <label for="mboScenarioLatency">Order latency (nanoseconds)</label>
+    <input id="mboScenarioLatency" type="text" inputmode="numeric" value="0" maxlength="19">
+    <div class="mbo-step">
+     <button id="mboQueue" class="lab-button" type="button">Queue current order</button>
+     <button id="mboClearQueue" class="lab-button" type="button">Clear queue</button>
+     <button id="mboRunScenario" class="lab-button" type="button">Run through selected event</button>
+     <button id="mboDownloadScenario" class="lab-button" type="button" hidden>Download scenario</button>
+     <button id="mboReviewScenario" class="lab-button" type="button" hidden>Open scenario in Agent Desk</button>
+    </div>
+    <details>
+     <summary>Fixed-time execution schedule</summary>
+     <label for="mboScheduleSlices">Number of slices</label>
+     <input id="mboScheduleSlices" type="number" min="1" max="63" step="1" value="3">
+     <label for="mboScheduleInterval">Interval (nanoseconds)</label>
+     <input id="mboScheduleInterval" type="text" inputmode="numeric" maxlength="19" value="1000000000">
+     <label>Declared volume weights (comma-separated, optional)
+      <input id="mboScheduleWeights" type="text" maxlength="503" placeholder="1, 2, 1">
+     </label>
+     <label>Volume profile known at sequence
+      <input id="mboProfileKnownSequence" type="number" min="1" step="1">
+     </label>
+     <label>Cap on observed execution volume (bps, optional)
+      <input id="mboParticipationBps" type="number" min="1" max="10000" step="1">
+     </label>
+     <button id="mboQueueSchedule" class="lab-button" type="button">Use selected event as schedule start</button>
+    </details>
+    <ol id="mboQueuedOrders"></ol>
+    <p id="mboQueuedPassive" class="lab-muted"></p>
+    <p id="mboScenarioStatus" role="status" class="lab-muted"></p>
+    <div id="mboScenarioResults"></div>
+    <h3>Saved synthetic runs</h3>
+    <label for="mboRunName">Run name</label>
+    <input id="mboRunName" type="text" maxlength="48">
+    <button id="mboSaveRun" class="lab-button" type="button" disabled>Save displayed run</button>
+    <label for="mboSavedBaseline">Baseline run</label>
+    <select id="mboSavedBaseline"></select>
+    <label for="mboSavedCandidate">Candidate run</label>
+    <select id="mboSavedCandidate"></select>
+    <div class="mbo-step">
+     <button id="mboOpenRun" class="lab-button" type="button">Open candidate</button>
+     <button id="mboCompareRuns" class="lab-button" type="button">Compare runs</button>
+     <button id="mboClearRuns" class="lab-button" type="button">Clear saved runs</button>
+    </div>
+    <p id="mboRunStatus" class="lab-muted" role="status"></p>
+    <div id="mboRunComparison"></div>
+   </details>
+   <details>
+    <summary>Study a synthetic passive order</summary>
+    <p class="lab-muted">Enter a historical submission event and use the selected replay event as the cutoff.</p>
+    <form id="mboPassiveForm">
+     <label>Submission sequence <input name="sequence" type="number" min="1" step="1" value="6" required></label>
+     <label>Side <select name="side"><option value="sell">Sell</option><option value="buy">Buy</option></select></label>
+     <label>Quantity <input name="quantity" type="number" min="1" max="1000000" step="1" value="10" required></label>
+     <label>Limit price (ticks) <input name="limitPriceTicks" type="number" min="1" max="1000000000" step="1" value="10005" required></label>
+     <label>Fee (bps) <input name="feeBps" type="number" min="0" max="10000" step="1" value="0" required></label>
+     <label>Rebate (bps, optional) <input name="rebateBps" type="number" min="0" max="10000" step="1"></label>
+     <label>Latency (ns) <input name="latencyNs" inputmode="numeric" pattern="[0-9]{1,19}" value="0" required></label>
+     <label>Cancel before sequence (optional) <input name="cancelSequence" type="number" min="1" step="1"></label>
+     <details>
+      <summary>Optional portfolio ledger</summary>
+      <label>Starting cash (tick × shares)
+       <input name="initialCashTicks" inputmode="numeric" pattern="[0-9]{1,19}">
+      </label>
+      <label>Starting shares <input name="initialPosition" type="number" min="0" max="1000000" step="1"></label>
+      <label>Starting total cost basis (tick × shares)
+       <input name="initialBasisTicks" inputmode="numeric" pattern="[0-9]{1,19}">
+      </label>
+     </details>
+     <div class="mbo-step">
+      <button class="lab-button" id="mboRunPassive">Run passive study</button>
+      <button class="lab-button" type="button" id="mboQueuePassive">Include in queued scenario</button>
+      <button class="lab-button" type="button" id="mboExportPassive" hidden>Download passive report</button>
+     </div>
+    </form>
+    <p id="mboPassiveStatus" class="lab-muted" role="status"></p>
+    <div id="mboPassiveResult"></div>
+   </details>
+   <details>
+    <summary>Study an inventory-target quote</summary>
+    <p class="lab-muted">Submit one hypothetical post-only order to move toward a share target. The selected event sets the replay cutoff.</p>
+    <form id="mboInventoryForm">
+     <label>Submission sequence <input name="sequence" type="number" min="1" step="1" value="5" required></label>
+     <label>Starting cash (tick × shares) <input name="initialCashTicks" inputmode="numeric" pattern="[0-9]{1,19}" value="10000000" required></label>
+     <label>Starting shares <input name="initialPosition" type="number" min="0" max="1000000" step="1" value="0" required></label>
+     <label>Starting total cost basis (tick × shares) <input name="initialBasisTicks" inputmode="numeric" pattern="[0-9]{1,19}" value="0" required></label>
+     <label>Target shares <input name="targetPosition" type="number" min="0" max="1000000" step="1" value="10" required></label>
+     <label>Maximum quote size (shares) <input name="maximumQuoteQuantity" type="number" min="1" max="1000000" step="1" value="5" required></label>
+     <label>Maximum spread (ticks, optional) <input name="maxSpreadTicks" type="number" min="0" max="1000000000" step="1"></label>
+     <label>Latency (ns) <input name="latencyNs" inputmode="numeric" pattern="[0-9]{1,19}" value="0" required></label>
+     <div class="mbo-step">
+      <button class="lab-button" type="submit">Run inventory quote</button>
+      <button class="lab-button" type="button" id="mboExportInventory" hidden>Download inventory study</button>
+     </div>
+    </form>
+    <p id="mboInventoryStatus" class="lab-muted" role="status"></p>
+    <div id="mboInventoryResult"></div>
+   </details>
+   <details>
+    <summary>Liquidity and order flow</summary>
+    <form id="mboLiquidityForm">
+     <label>Event transitions <input name="windowEvents" type="number" min="1" max="64" step="1" value="8" required></label>
+     <label>Levels per side <input name="depthLevels" type="number" min="1" max="20" step="1" value="5" required></label>
+     <button class="lab-button" type="submit">Analyze through selected event</button>
+    </form>
+    <p id="mboLiquidityStatus" role="status" class="lab-muted"></p>
+    <div id="mboLiquidityReport"></div>
+   </details>
+   <details>
+    <summary>Retrospective execution markouts</summary>
+    <p class="lab-muted">Uses later quotes within the selected historical cutoff. This analysis is separate from simulated decisions.</p>
+    <form id="mboMarkoutForm">
+     <label>Event transitions <input name="windowEvents" type="number" min="1" max="64" step="1" value="20" required></label>
+     <label>Horizon (events after execution) <input name="horizonEvents" type="number" min="1" max="32" step="1" value="1" required></label>
+     <button class="lab-button" type="submit">Review historical markouts</button>
+    </form>
+    <p id="mboMarkoutStatus" role="status" class="lab-muted"></p>
+    <div id="mboMarkoutReport"></div>
+   </details>
+   <details>
+    <summary>Seeded liquidity shock</summary>
+    <p class="lab-muted">Compare a simulated depth and spread shock with a control generated from the same seed.</p>
+    <form id="mboShockForm">
+     <label>Seed <input name="seed" type="number" min="0" max="4294967295" step="1" value="17" required></label>
+     <label>Quote cycles <input name="cycles" type="number" min="12" max="60" step="1" value="18" required></label>
+     <label>Depth loss (bps) <input name="depthLossBps" type="number" min="0" max="9900" step="1" value="7500" required></label>
+     <label>Extra spread (ticks) <input name="extraSpreadTicks" type="number" min="0" max="200" step="1" value="8" required></label>
+     <label>Buy quantity per cycle <input name="orderQuantity" type="number" min="1" max="10000" step="1" value="100" required></label>
+     <label>Commission (bps) <input name="feeBps" type="number" min="0" max="10000" step="1" value="5" required></label>
+     <div class="mbo-step">
+      <button id="mboRunShock" class="lab-button" type="submit">Run synthetic shock comparison</button>
+      <button id="mboExportShock" class="lab-button" type="button" hidden>Download shock report</button>
+     </div>
+    </form>
+    <p id="mboShockStatus" class="lab-muted" role="status"></p>
+    <div id="mboShockReport"></div>
+   </details>
+   <details id="mboProvenance" hidden>
+    <summary>Dataset provenance</summary>
+    <dl id="mboManifest" class="mbo-manifest"></dl>
+    <button id="mboCoverageCheck" class="lab-button" type="button">Check dataset coverage</button>
+    <p id="mboCoverageStatus" class="lab-muted" role="status"></p>
+    <div id="mboCoverageResult"></div>
+   </details>
+  </section>
+ </div>
 </main>
 <script src="/theme-controls.js"></script>
 <script src="/hierarchy-navigation.js"></script>
 <script src="/quant-lab.js" defer></script>
+<script src="/mbo-workbench.js" defer></script>
 </body>
 </html>

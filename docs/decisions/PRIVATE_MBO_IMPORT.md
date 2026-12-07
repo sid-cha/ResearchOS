@@ -1,0 +1,94 @@
+# DataCore private MBO import increment
+
+Status is in development under PR #25 and canonical Jira issues KAN-100, KAN-102, KAN-103 and KAN-104.
+
+The new local CLI imports an already normalized historical single-instrument, single-venue session into an operator-owned directory outside the repository. No HTTP endpoint, frontend route, vendor download, licensed sample, or provider credential is added. The public synthetic replay contract is unchanged.
+
+## Usage
+
+From apps/tradescope with Node 22.16+:
+
+```sh
+mkdir -m 700 "$HOME/researchos-private-mbo"
+node scripts/private-mbo.mjs import "$HOME/researchos-private-mbo" /path/to/normalized.json
+node scripts/private-mbo.mjs catalog "$HOME/researchos-private-mbo"
+node --test tests/private-mbo-store.test.mjs
+```
+
+On Windows use a directory secured with the operator's filesystem ACLs. Do not publish the catalog, rights references, data or command output. Keep it out of static builds, backups without rights and Git. Files use a 4 MiB cap and the existing 4096-event cap; the catalog is bounded to 256 JSON files. Use a dedicated directory, not a general downloads folder.
+
+## Input version 2
+
+Top level: schemaVersion (2), datasetId (lowercase slug), source, instrument, session, events. Instrument, session and events use the existing v1 MBO validation contract (leading reset, explicit bounded sequence and nanosecond string, fixed integer ticks, no chronology regression). Do not infer venue sequence semantics or repair gaps by renumbering. A venue-specific adapter must supply a valid normalized stream, including snapshot/reset semantics.
+
+Source fields (all required):
+- kind: operator-import
+- provider and dataset: operator-supplied bounded identifiers
+- sourceSha256 is the lower-case SHA-256 of the original provider material. Pass the original file as the optional third import argument to verify the digest before publication.
+- capturedAt: UTC ISO timestamp with milliseconds, at or after session close
+- rightsReference: local entitlement reference, not a credential or confidential agreement text
+- permittedUse: private-offline-research
+- redistribution: false
+
+The importer reuses event validation; the persisted source retains operator-import identity and is explicitly operator-declared-unverified. The synthetic public fixture is not relabeled. The importer records event checksum, complete canonical dataset checksum, identity, session, gap ranges and rights declaration. The full hash includes metadata; same ID and content is idempotent, a conflicting ID is rejected. Catalog/read recomputes and checks the manifest. Private files are exclusively published via same-directory hard link; the directory and ACLs remain the operator's responsibility. No cryptographic signature or hostile-local-user security is claimed.
+
+## Receive-clock evidence in input version 3
+
+Version 3 adds a `receiveClock` record with an operator-supplied `id` and a `timestampsNs` array aligned to the ordered event rows. Each entry is a positive UTC nanosecond string or explicit `null` for missing evidence. The importer checks precision and capture bounds. It counts receipts that precede venue event times and regressions in venue sequence order. Clock synchronization remains unverified, so these timestamps do not establish exchange-to-receiver latency. The full dataset digest includes the receive clock and its values. The event digest and event reconstruction still use the original event contract.
+
+```sh
+node scripts/private-mbo.mjs import /absolute/private/store /path/to/normalized.json /path/to/original.raw
+node scripts/private-mbo.mjs source /absolute/private/store DATASET_ID /path/to/original.raw
+node scripts/private-mbo.mjs quality /absolute/private/store DATASET_ID
+node scripts/private-mbo.mjs quality-batch /absolute/private/store DATASET_ID OTHER_DATASET_ID
+node scripts/private-mbo.mjs observe /absolute/private/store DATASET_ID SEQUENCE DEPTH_LEVELS
+node scripts/private-mbo.mjs received /absolute/private/store DATASET_ID VENUE INSTRUMENT_ID RECEIVE_NS
+```
+
+Version 3 archives write a nullable integer receive-time column with Parquet archive version 2. Existing version 2 JSON and version 1 Parquet files retain their original schema and digests. The `received` query requires an archived version 3 dataset and counts only recorded receipts at or before the inclusive cutoff. Its output includes missing-clock coverage and does not reconstruct an order book. Sequence queries continue to use venue sequence.
+
+Use `quality-batch` to check up to eight verified datasets in one MarketCore process. Each dataset keeps its own book and sequence. The report identifies the first invalid event within each failed partition and continues auditing the rest. Older engines use the individual-check fallback with its more limited diagnostics.
+
+The `observe` report offers a top-of-book quote and aggregated market-by-price snapshot at one observed sequence. Both are explicitly derived from MBO and preserve the source digest, instrument and engine version. A gap withholds the book until a reset. Quote and aggregated levels omit order IDs and queue priority. These views neither imply a separate MBP provider feed nor infer orders from aggregates.
+
+## Remaining gates
+
+- KAN-100: canonical cross-asset instrument and venue identity, source-specific event contracts.
+- KAN-102 needs an entitled provider decoder and reconciliation against documented venue sequence and snapshot rules.
+- KAN-103 needs large-scale partitioning and analytical load qualification.
+- KAN-104: authenticated dataset catalog and entitlement controls before server exposure.
+- KAN-110/111/113: bounded historical event-clock simulation, order lifecycle and cash/position ledger.
+- KAN-172/173: actual licensed market data and native reconstruction validation.
+
+Licensed ingestion and redistribution require authorized data and provider-specific validation. Fixture checks cover atomic import, byte attestation, receive-clock coverage, and legacy and current Parquet reads.
+
+## Private import-to-report workflow
+
+Use the CLI to verify and import a normalized dataset, check reconstruction, archive it, and save an immutable hypothetical scenario. The optional raw source argument checks the original bytes against the manifest. Repeating a successful run reuses the same dataset, archive and report ID. If a later step fails, completed immutable artifacts remain available for a retry.
+
+```sh
+umask 077
+node scripts/private-mbo.mjs catalog-status /absolute/private/store
+node scripts/private-mbo.mjs research /absolute/private/store /path/to/normalized.json \
+  /path/to/scenario.json /absolute/private/runs /path/to/original.raw \
+  > /absolute/private/runs/research-report.json
+```
+
+Use **Open a private research report** in Quant Lab’s Order Book Replay to open the resulting JSON. The tab checks both the report digest and its saved scenario ID before showing costs, coverage and provenance. The checks detect changes to the export. Entitlement remains operator-declared. The browser reads the selected file locally and can clear the report from the page.
+
+Redirect `catalog-status` to a private JSON file to inspect it in the same panel. The optional dataset ID returns an explicit missing state if the selected catalog has no such dataset. Sequence gaps and missing receipt timestamps are reported separately. File checksums detect changes to these exports and provide no independent proof of source rights.
+
+### Reference checkpoints
+
+Supply independently sourced checkpoints in the [reference format](../../contracts/market-data/mbo-reference-checkpoints.schema.json) and run `node scripts/private-mbo.mjs reconcile ROOT DATASET_ID REFERENCE_JSON`. Use increasing observed sequences, best-first sides and the comparison depth declared in the file. The result binds the dataset and exact reference bytes and lists mismatched sides or statuses per checkpoint. A mismatch exits with code 1. This checks the supplied aggregated snapshots. Venue sequencing, order priority and reference authenticity still require validation against the authorized feed.
+
+## Local Parquet and analytical queries
+
+With the existing private store populated, install the worker dependencies into a Python virtual environment using `apps/ml/requirements-private-mbo.txt`. Set `PRIVATE_MBO_PYTHON` to that environment's Python executable if it differs from `python3`.
+
+```sh
+node scripts/private-mbo.mjs archive /absolute/private/store DATASET_ID
+node scripts/private-mbo.mjs query /absolute/private/store DATASET_ID VENUE INSTRUMENT_ID SEQUENCE
+```
+
+The archive command verifies the JSON store, writes an Arrow table with the full manifest in Parquet metadata, and publishes the checked result under a content-addressed filename in the private directory. Repeating the command verifies the existing archive. Query requires the matching venue and instrument and returns action counts through the inclusive sequence cutoff. The worker verifies schema, manifest, exact ordered events and nanosecond precision before running parameterized DuckDB SQL with external access disabled. Output includes a Parquet byte checksum. Query still requires the original normalized JSON for verification. Keep both files private.

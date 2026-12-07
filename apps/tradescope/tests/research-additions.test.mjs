@@ -15,7 +15,14 @@ const workspace=async t=>{
  t.after(()=>rm(dir,{recursive:true,force:true}));return dir;
 };
 
-test('potash dossier keeps the World Bank vintage and EDGAR data below their release clocks',()=>{
+test('potash dossier gates USGS, World Bank and EDGAR evidence by their release clocks',()=>{
+ assert.equal(potashDossier('2023-02-01T04:59:59.999Z').production,null);
+ const february=potashDossier('2023-02-01T05:00:00Z');
+ assert.equal(february.production.release,'2023-01-31');
+ assert.equal(february.production.availableFrom,'2023-02-01T05:00:00Z');
+ assert.deepEqual(february.production.estimates,[{period:'2021',value:7630},{period:'2022',value:3000}]);
+ assert.equal(february.issuer,null);
+ assert.equal(february.benchmark,null);
  const march=potashDossier('2023-03-07T18:03:41Z');
  assert.equal(march.timeline.length,2);assert.equal(march.issuer.observed[1].value,713);
  assert.equal(march.benchmark,null);

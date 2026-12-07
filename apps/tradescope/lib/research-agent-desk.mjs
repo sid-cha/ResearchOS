@@ -1,3 +1,4 @@
+import {reviewSyntheticExperiment} from './quant-experiment-review.mjs';
 /**
  * v0.34 Research Agent Desk: six deterministic, permission-free research stages;
  * optional independent local-only analyst/challenger proposals; tamper-evident local run book.
@@ -14,6 +15,8 @@ const h=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const ISO=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 const validTime=x=>typeof x==='string'&&ISO.test(x)&&Number.isFinite(Date.parse(x));
 const runID=/^desk-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const quantID=/^[a-f0-9]{64}$/;
+const humanDispositions=['accept-for-research','reject'];
 const publicHost={USGS:'earthquake.usgs.gov',NASA_EONET:'eonet.gsfc.nasa.gov',FAA_NAS_STATUS:'nasstatus.faa.gov'};
 const clean=(s,n=200)=>String(s??'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n);
 const safeSourceURL=(source,link)=>{
@@ -129,6 +132,17 @@ function ensureRun(run){
  if(run.integrity!==h(core))throw fail('Stored research run integrity failed',500);
  return run;
 }
+
+function ensureQuantReview(record) {
+ const {id,report,createdAt,decision=null,integrity} = record ?? {};
+ if (!quantID.test(id??'') || report?.kind!=='synthetic-experiment-review' ||
+     report.manifest?.source?.kind!=='synthetic' || h(report)!==id || !validTime(createdAt) ||
+     (decision!==null&&(!humanDispositions.includes(decision.disposition)||!validTime(decision.decidedAt)||
+       typeof decision.note!=='string'||!decision.note.length||decision.note.length>500)) ||
+     integrity!==h({id,report,createdAt,decision})) throw fail('Stored quantitative review integrity failed',500);
+ return record;
+}
+
 export function createResearchAgentDesk({collector,model=createLocalModelAdapter(),filename,
  enabled=true,now=()=>new Date().toISOString(),maxRuns=60,maxBytes=8000000}={}){
  if(typeof collector?.list!=='function'||typeof filename!=='string'||!path.isAbsolute(filename)||
@@ -145,6 +159,11 @@ export function createResearchAgentDesk({collector,model=createLocalModelAdapter
     if(json?.schemaVersion!==1||!Array.isArray(json.runs)||json.runs.length>maxRuns)
      throw fail('Research run archive format invalid',500);
     json.runs.forEach(ensureRun);
+    if(json.quantReviews!==undefined &&
+       (!Array.isArray(json.quantReviews)||json.quantReviews.length>maxRuns||
+        new Set(json.quantReviews.map(record=>ensureQuantReview(record).id)).size!==json.quantReviews.length)) {
+     throw fail('Quantitative review archive format invalid',500);
+    }
     return loaded=json;
    }catch(e){if(e.code==='ENOENT')return loaded={schemaVersion:1,runs:[]};
     throw fail('Research run archive cannot be verified',500);}
@@ -198,7 +217,7 @@ export function createResearchAgentDesk({collector,model=createLocalModelAdapter
    const core={id:'desk-'+randomUUID(),asOf:cutoff,createdAt,mode,evidence,debate};
    const record={...core,integrity:h(core)};
    ensureRun(record);
-   const next={schemaVersion:1,runs:[...loaded.runs,record]};
+   const next={...loaded,runs:[...loaded.runs,record]};
    await persist(next);loaded=next;
    return record;
   });
@@ -216,11 +235,59 @@ export function createResearchAgentDesk({collector,model=createLocalModelAdapter
   if(!record)throw fail('Research run not found',404);
   return structuredClone(ensureRun(record));
  }
+ async function saveQuantReview(report) {
+  return enqueue(async()=>{
+   const reviews=loaded.quantReviews??[];
+   const id=h(report);
+   const prior=reviews.find(record=>record.id===id);
+   if(prior)return structuredClone(ensureQuantReview(prior));
+   if(reviews.length>=maxRuns)throw fail('Quantitative review capacity reached',409);
+   const core={id,report,createdAt:now(),decision:null};
+   const record=ensureQuantReview({...core,integrity:h(core)});
+   const next={...loaded,quantReviews:[...reviews,record]};
+   await persist(next);loaded=next;
+   return structuredClone(record);
+  });
+ }
+ function storedQuantReview(id) {
+  if(typeof id!=='string'||!quantID.test(id))throw fail('Invalid quantitative review ID');
+  const record=loaded.quantReviews?.find(review=>review.id===id);
+  if(!record)throw fail('Quantitative review not found',404);
+  return ensureQuantReview(record);
+ }
+ async function getQuantReview(id) {
+  await queue;await load();
+  return structuredClone(storedQuantReview(id));
+ }
+ async function decideQuantReview(input) {
+  if(!input||typeof input!=='object'||Array.isArray(input)||
+     Object.keys(input).some(key=>!['id','disposition','note'].includes(key))||
+     !humanDispositions.includes(input.disposition)||typeof input.note!=='string'||
+     !input.note.trim()||input.note.length>500)throw fail('Choose a research disposition and a review note');
+  return enqueue(async()=>{
+   const {id,report,createdAt,decision}=storedQuantReview(input.id);
+   const note=input.note.trim();
+   if(decision){
+    if(decision.disposition===input.disposition&&decision.note===note)return structuredClone(storedQuantReview(id));
+    throw fail('A disposition is already recorded for this evidence',409);
+   }
+   if(input.disposition==='accept-for-research'&&report.disposition!=='human-review-required') {
+    throw fail('Only a passing review with baseline fills can be accepted for research',409);
+   }
+   const core={id,report,createdAt,decision:{disposition:input.disposition,note,decidedAt:now()}};
+   const record=ensureQuantReview({...core,integrity:h(core)});
+   const next={...loaded,quantReviews:loaded.quantReviews.map(row=>row.id===id?record:row)};
+   await persist(next);loaded=next;
+   return structuredClone(record);
+  });
+ }
  async function close(){await queue;}
- return {config,run,runs,get,close};
+ return {config,run,runs,get,saveQuantReview,getQuantReview,decideQuantReview,close};
 }
 const send=(res,status,payload)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(payload));};
 export function createResearchAgentDeskApi({desk,host='127.0.0.1'}={}){
+ let reviewingExperiment=false;
+ const loopback=['127.0.0.1','localhost','::1'].includes(host);
  return async(req,res,u)=>{
   if(!u.pathname.startsWith('/api/agent-desk/'))return false;
   try{
@@ -229,23 +296,45 @@ export function createResearchAgentDeskApi({desk,host='127.0.0.1'}={}){
    else if(op==='runs'&&req.method==='GET'&&!u.searchParams.size)send(res,200,await desk.runs());
    else if(op==='run'&&req.method==='GET'&&u.searchParams.size===1&&u.searchParams.getAll('id').length===1)
     send(res,200,await desk.get(u.searchParams.get('id')));
-   else if(op==='run'&&req.method==='POST'){
+   else if(op==='quant-evidence'&&req.method==='GET'&&u.searchParams.size===1&&u.searchParams.getAll('id').length===1){
+    if(!loopback||req.headers['sec-fetch-site']==='cross-site')throw fail('Local research evidence required',403);
+    send(res,200,await desk.getQuantReview(u.searchParams.get('id')));
+   }else if(['run','quant-review','quant-decision'].includes(op)&&req.method==='POST'){
     if(u.searchParams.size)throw fail('Agent run query arguments not supported');
-    if(!['127.0.0.1','localhost','::1'].includes(host)||
+    if(!loopback||
       req.headers['x-researchos-agent-run']!=='1'||
       req.headers['sec-fetch-site']==='cross-site'||
       (req.headers.origin&&req.headers.origin!=='http://'+req.headers.host))
       throw fail('Same-origin explicit local research request required',403);
     if(req.headers['content-type']?.split(';')[0].trim()!=='application/json')
       throw fail('JSON request required',415);
+    const maxBytes={run:800,'quant-review':16384,'quant-decision':4096}[op];
     let raw='',total=0;
-    for await(const part of req){total+=part.length;if(total>800)throw fail('Research request too large',413);raw+=part;}
+    for await(const part of req.iterator({destroyOnReturn:false})){
+     total+=part.length;if(total>maxBytes)throw fail('Research request too large',413);raw+=part;
+    }
     let args;try{args=JSON.parse(raw);}catch{throw fail('Invalid JSON');}
+    if(op==='quant-review'){
+     if(reviewingExperiment)throw fail('An experiment review is already running',409);
+     reviewingExperiment=true;
+     try{
+      const report=await reviewSyntheticExperiment(args);
+      const record=desk?.saveQuantReview&&report.manifest?await desk.saveQuantReview(report):null;
+      send(res,200,{...report,...(record?{reviewId:record.id,humanDecision:record.decision}:{})});
+     }
+     catch(error){throw error.status?error:fail(error.message);}
+     finally{reviewingExperiment=false;}
+     return true;
+    }
+    if(op==='quant-decision'){
+     send(res,200,await desk.decideQuantReview(args));
+     return true;
+    }
     if(!args||typeof args!=='object'||Array.isArray(args)||
      Object.keys(args).some(k=>!['eventId','asOf','mode'].includes(k)))throw fail('Invalid research run parameters');
     send(res,200,await desk.run(args));
    }else throw fail('Unsupported Research Agent Desk operation',404);
-  }catch(e){send(res,[400,403,404,409,413,415,500,503].includes(e?.status)?e.status:503,
+  }catch(e){send(res,[400,403,404,409,413,415,500,502,503].includes(e?.status)?e.status:503,
     {error:e?.status?e.message:'Research Agent Desk unavailable'});}
   return true;
  };

@@ -45,7 +45,7 @@ const fields={
  stress:['caseId','eventId','cutoff','weights','horizon','lossLimit','shocks','returnBasis','baseCurrency'],
  factors:['asOf','weights','benchmark','sector','factorCsv','momentumCsv'],
  allocation:['asOf','weights','maxWeight','turnoverLimit','costBps'],
- strategy:['asOf','symbol','costBps'],
+ strategy:['asOf','symbol','costBps','momentumSessions','reversionZ'],
  volatility:['asOf','symbol'],
  pairs:['asOf','symbol','benchmark','costBps','borrowBps'],
  options:['spot','strike','days','rate','volatility','dividend','right','style','bid','ask'],
@@ -175,7 +175,16 @@ async function inputs(body,{detail,macroRelease,today}){
  const symbol=normSymbol(body.symbol);
  if(mode==='volatility')return {mode,through:asOf,symbols:[symbol]};
  const costBps=bounds(body.costBps,0,1000,'One-way cost must be between 0 and 1000 bps');
- if(mode==='strategy')return {mode,through:asOf,symbols:[symbol],costBps};
+ if(mode==='strategy'){
+  const report={mode,through:asOf,symbols:[symbol],costBps};
+  if(Object.hasOwn(body,'momentumSessions')){
+   const sessions=bounds(body.momentumSessions,2,100,'Momentum window must be 2–100 sessions');
+   if(!Number.isInteger(sessions))throw failure('Momentum window must be a whole number of sessions');
+   report.momentumSessions=sessions;
+  }
+  if(Object.hasOwn(body,'reversionZ'))report.reversionZ=bounds(body.reversionZ,0.25,4,'Reversion threshold must be 0.25–4');
+  return report;
+ }
  const benchmark=normSymbol(body.benchmark);
  if(benchmark===symbol)throw failure('Choose distinct symbols for the two legs');
  return {mode,through:asOf,symbols:[symbol,benchmark],costBps,

@@ -78,13 +78,14 @@ async function input(req){
  if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(x=>x!=='id'))throw Object.assign(new Error('Only provider ID is accepted'),{status:400});
  return data;
 }
-export function createProviderControlApi({service}={}){
+export function createProviderControlApi({service,engineCatalog}={}){
  if(!service)throw new TypeError('Provider control service required');
  return async(req,res,url)=>{
   if(!url.pathname.startsWith('/api/provider-control/'))return false;
   try{
    const operation=url.pathname.slice('/api/provider-control/'.length);
    if(req.method==='GET'&&operation==='catalog'&&url.search==='')json(res,200,service.catalog());
+   else if(req.method==='GET'&&operation==='engines'&&url.search===''&&engineCatalog)json(res,200,await engineCatalog());
    else if(req.method==='POST'&&operation==='probe'&&url.search===''){
     if(req.headers.origin){
      let origin;try{origin=new URL(req.headers.origin);}catch{throw Object.assign(new Error('Invalid origin'),{status:403});}

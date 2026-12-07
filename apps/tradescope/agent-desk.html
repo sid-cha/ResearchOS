@@ -47,6 +47,26 @@
 <div class="panel-body"><p>The independent challenger receives only the same captured, bounded source evidence and research question. It cannot inspect the analyst model's answer. Its role is to attempt falsification through alternative mechanisms, reporting delays, missing comparisons, base rates, and independent outcome evidence.</p>
 <p>Any local-model text is recorded as an <strong>unverified proposal</strong> and is never accepted as an authenticated citation. The Arbiter cannot mark causality, exposure, probability, or a trade as verified.</p></div>
 </section>
+<section class="desk-panel" id="quant-review">
+<div class="panel-heading"><h2>Quantitative experiment review</h2><span>SYNTHETIC DATA</span></div>
+<div class="panel-body">
+<label for="deskQuantConfig">Scenario configuration (JSON)</label>
+<textarea id="deskQuantConfig" rows="5" maxlength="16384">{"initialCashTicks":"10000000","orders":[{"sequence":11,"side":"buy","quantity":100,"feeBps":5}]}</textarea>
+<div class="desk-actions"><button id="deskQuantRun" type="button">Review execution assumptions</button><button id="deskQuantExport" type="button" hidden>Download review evidence</button></div>
+<p id="deskQuantStatus" role="status"></p>
+<form id="deskQuantLookup">
+<label for="deskQuantReviewId">Saved review ID <input id="deskQuantReviewId" maxlength="64" pattern="[a-f0-9]{64}" required></label>
+<button type="submit" class="secondary">Open saved review</button>
+</form>
+<form id="deskQuantDecision" hidden>
+<label for="deskQuantDisposition">Research decision
+<select id="deskQuantDisposition"><option value="accept-for-research">Accept for research</option><option value="reject">Reject</option></select></label>
+<label for="deskQuantNote">Decision note <textarea id="deskQuantNote" maxlength="500" rows="2" required></textarea></label>
+<button type="submit">Record decision</button>
+</form>
+<pre id="deskQuantReport" hidden></pre>
+</div>
+</section>
 <div class="desk-actions"><a class="audit-link" href="/agent-validation.html">Open Evidence Validation &amp; Prospective Review</a></div>
 <footer>TradeScope v0.35 · Source-bound research · All interpretations require human review · No automated trading</footer>
 </main>

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Quote and aggregated depth projected from an observed MBO book",
+  "type": "object",
+  "required": ["quote", "depth"],
+  "additionalProperties": false,
+  "properties": {
+    "quote": {
+      "allOf": [{"$ref": "#/$defs/observation"}],
+      "required": ["kind", "bid", "ask"],
+      "unevaluatedProperties": false,
+      "properties": {
+        "kind": {"const": "top-of-book-quote"},
+        "bid": {"anyOf": [{"$ref": "#/$defs/level"}, {"type": "null"}]},
+        "ask": {"anyOf": [{"$ref": "#/$defs/level"}, {"type": "null"}]}
+      }
+    },
+    "depth": {
+      "allOf": [{"$ref": "#/$defs/observation"}],
+      "required": ["kind", "depthLevels", "bids", "asks", "truncated"],
+      "unevaluatedProperties": false,
+      "properties": {
+        "kind": {"const": "market-by-price-snapshot"},
+        "depthLevels": {"type": "integer", "minimum": 1, "maximum": 20},
+        "bids": {"$ref": "#/$defs/levels"},
+        "asks": {"$ref": "#/$defs/levels"},
+        "truncated": {"type": "boolean"}
+      }
+    }
+  },
+  "$defs": {
+    "levels": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/level"}},
+    "level": {
+      "type": "object",
+      "required": ["priceTicks", "quantity"],
+      "additionalProperties": false,
+      "properties": {
+        "priceTicks": {"type": "integer", "minimum": 1, "maximum": 1000000000},
+        "quantity": {"type": "integer", "minimum": 1, "maximum": 4096000000000}
+      }
+    },
+    "observation": {
+      "type": "object",
+      "required": ["schemaVersion", "source", "instrument", "sequence", "eventTimeNs", "status"],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "instrument": {"$ref": "mbo-dataset.schema.json#/properties/instrument"},
+        "sequence": {"type": "integer", "minimum": 1, "maximum": 1000000000},
+        "eventTimeNs": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"},
+        "status": {"enum": ["awaiting-reset", "empty", "one-sided", "crossed", "locked", "two-sided"]},
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "datasetId", "datasetSha256", "datasetSourceKind", "engineVersion"],
+          "properties": {
+            "kind": {"const": "derived-from-mbo"},
+            "datasetId": {"$ref": "mbo-dataset.schema.json#/properties/datasetId"},
+            "datasetSha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "datasetSourceKind": {"enum": ["synthetic", "operator-import"]},
+            "engineVersion": {"type": ["string", "null"], "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"}
+          }
+        }
+      }
+    }
+  }
+}

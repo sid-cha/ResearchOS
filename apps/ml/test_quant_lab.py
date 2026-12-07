@@ -5,7 +5,7 @@ import numpy as np
 
 from portfolio_risk import evaluate_portfolio_risk
 from quant_lab import allocations, event_index, event_window, factor_report, option_report, rates_report, stress_report
-from quant_signals import pairs_study, replay_weights, strategy_study, volatility_study
+from quant_signals import mean_reversion_signals, pairs_study, replay_weights, strategy_study, volatility_study
 from test_portfolio_risk import dataset
 
 
@@ -100,6 +100,13 @@ class QuantLabTests(TestCase):
         strategy = strategy_study({"symbols": ["SPY"], "costBps": 8}, dates, main)
         self.assertEqual(strategy["evaluationSessions"], n - 253)
         self.assertGreaterEqual(strategy["gross"]["totalReturn"], strategy["net"]["totalReturn"])
+        self.assertEqual([x["method"] for x in strategy["fixedComparators"]],
+                         ["fixed-sma-20", "fixed-mean-reversion-20", "fixed-momentum", "no-trade"])
+        self.assertEqual(strategy["fixedComparators"][-1]["net"]["totalReturn"], 0)
+        observed = np.array([9., 10., 11., 8., 100.])
+        np.testing.assert_equal(mean_reversion_signals(observed, 3)[:4], [0, 0, 0, 1])
+        np.testing.assert_equal(mean_reversion_signals(observed[:4], 3), [0, 0, 0, 1])
+        np.testing.assert_equal(mean_reversion_signals(np.ones(10), 3), np.zeros(10))
         vol = volatility_study(dates, main)
         self.assertEqual(vol["status"], "available")
         pair = pairs_study({"symbols": ["A", "B"], "costBps": 5, "borrowBps": 100}, dates, prices)

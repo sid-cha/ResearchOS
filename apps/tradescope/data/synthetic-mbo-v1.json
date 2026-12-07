@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "datasetId": "synthetic-mbo-v1",
+  "source": {
+    "kind": "synthetic",
+    "description": "Handwritten single-venue event stream with a deliberate sequence gap and a recovery reset.",
+    "permittedUse": "offline-research-and-demonstration"
+  },
+  "instrument": {
+    "id": "SYNTH:DEMO",
+    "symbol": "DEMO",
+    "venue": "SYNTH",
+    "currency": "USD",
+    "tickSize": "0.01"
+  },
+  "session": {
+    "startsAt": "2025-01-06T14:30:00Z",
+    "endsAt": "2025-01-06T14:31:00Z"
+  },
+  "events": [
+    {"sequence": 1, "eventTimeNs": "1736173800000000000", "action": "reset"},
+    {"sequence": 2, "eventTimeNs": "1736173801000001000", "action": "add", "orderId": "101", "side": "bid", "priceTicks": 10004, "quantity": 180},
+    {"sequence": 3, "eventTimeNs": "1736173802000002000", "action": "add", "orderId": "102", "side": "bid", "priceTicks": 10004, "quantity": 220},
+    {"sequence": 4, "eventTimeNs": "1736173803000003000", "action": "add", "orderId": "103", "side": "bid", "priceTicks": 10003, "quantity": 150},
+    {"sequence": 5, "eventTimeNs": "1736173804000004000", "action": "add", "orderId": "201", "side": "ask", "priceTicks": 10005, "quantity": 200},
+    {"sequence": 6, "eventTimeNs": "1736173805000005000", "action": "add", "orderId": "202", "side": "ask", "priceTicks": 10006, "quantity": 400},
+    {"sequence": 7, "eventTimeNs": "1736173806000006000", "action": "add", "orderId": "203", "side": "ask", "priceTicks": 10005, "quantity": 125},
+    {"sequence": 8, "eventTimeNs": "1736173807000007000", "action": "execute", "orderId": "201", "quantity": 50},
+    {"sequence": 9, "eventTimeNs": "1736173808000008000", "action": "cancel", "orderId": "101", "quantity": 60},
+    {"sequence": 10, "eventTimeNs": "1736173809000009000", "action": "replace", "orderId": "103", "side": "bid", "priceTicks": 10004, "quantity": 150},
+    {"sequence": 11, "eventTimeNs": "1736173810000010000", "action": "replace", "orderId": "201", "side": "ask", "priceTicks": 10005, "quantity": 100},
+    {"sequence": 13, "eventTimeNs": "1736173812000012000", "action": "add", "orderId": "204", "side": "ask", "priceTicks": 10007, "quantity": 325},
+    {"sequence": 14, "eventTimeNs": "1736173813000013000", "action": "execute", "orderId": "101", "quantity": 20},
+    {"sequence": 15, "eventTimeNs": "1736173814000014000", "action": "reset"},
+    {"sequence": 16, "eventTimeNs": "1736173815000015000", "action": "add", "orderId": "301", "side": "bid", "priceTicks": 10003, "quantity": 320},
+    {"sequence": 17, "eventTimeNs": "1736173816000016000", "action": "add", "orderId": "401", "side": "ask", "priceTicks": 10005, "quantity": 150},
+    {"sequence": 18, "eventTimeNs": "1736173817000017000", "action": "add", "orderId": "402", "side": "ask", "priceTicks": 10006, "quantity": 275},
+    {"sequence": 19, "eventTimeNs": "1736173818000018000", "action": "execute", "orderId": "301", "quantity": 120},
+    {"sequence": 20, "eventTimeNs": "1736173819000019000", "action": "add", "orderId": "302", "side": "bid", "priceTicks": 10001, "quantity": 450},
+    {"sequence": 21, "eventTimeNs": "1736173820000020000", "action": "add", "orderId": "403", "side": "ask", "priceTicks": 10007, "quantity": 65}
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Market-by-order event v1",
+  "description": "An observed event in one instrument and venue sequence. Prices are integer ticks and quantities are integer shares or contracts. Sequence gaps may appear in the source and require a reset before reconstruction continues.",
+  "type": "object",
+  "required": ["sequence", "eventTimeNs", "action"],
+  "additionalProperties": false,
+  "properties": {
+    "sequence": { "$ref": "#/$defs/positiveInteger" },
+    "eventTimeNs": {
+      "$ref": "#/$defs/positiveDecimal",
+      "description": "Absolute UTC Unix nanoseconds encoded as a decimal string, bounded to positive signed 64-bit values by the reader."
+    },
+    "action": { "enum": ["reset", "add", "replace", "cancel", "execute"] },
+    "orderId": { "$ref": "#/$defs/positiveDecimal" },
+    "side": { "enum": ["bid", "ask"] },
+    "priceTicks": { "$ref": "#/$defs/positiveInteger" },
+    "quantity": {
+      "$ref": "#/$defs/positiveInteger",
+      "description": "Resulting order size for add and replace. Size removed from the order for cancel and execute."
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "action": { "enum": ["add", "replace"] } } },
+      "then": { "required": ["side", "priceTicks"] },
+      "else": { "not": { "anyOf": [{ "required": ["side"] }, { "required": ["priceTicks"] }] } }
+    },
+    {
+      "if": { "properties": { "action": { "const": "reset" } } },
+      "then": { "not": { "anyOf": [{ "required": ["orderId"] }, { "required": ["quantity"] }] } },
+      "else": { "required": ["orderId", "quantity"] }
+    }
+  ],
+  "$defs": {
+    "positiveDecimal": { "type": "string", "pattern": "^[1-9][0-9]{0,18}$" },
+    "positiveInteger": { "type": "integer", "minimum": 1, "maximum": 1000000000 }
+  }
+}

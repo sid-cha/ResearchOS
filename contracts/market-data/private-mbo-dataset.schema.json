@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Private operator-import market-by-order dataset",
+  "description": "Single instrument and venue. Runtime validation enforces chronology and checks session and capture bounds.",
+  "type": "object",
+  "required": ["schemaVersion", "datasetId", "source", "instrument", "session", "events"],
+  "additionalProperties": false,
+  "if": {"properties": {"schemaVersion": {"const": 3}}},
+  "then": {"required": ["receiveClock"]},
+  "else": {"not": {"required": ["receiveClock"]}},
+  "properties": {
+    "schemaVersion": {"enum": [2, 3]},
+    "datasetId": {"$ref": "mbo-dataset.schema.json#/properties/datasetId"},
+    "instrument": {
+      "allOf": [
+        {"$ref": "mbo-dataset.schema.json#/properties/instrument"},
+        {"properties": {"venue": {"not": {"const": "SYNTH"}}}}
+      ]
+    },
+    "session": {"$ref": "mbo-dataset.schema.json#/properties/session"},
+    "events": {"$ref": "mbo-dataset.schema.json#/properties/events"},
+    "receiveClock": {
+      "type": "object",
+      "required": ["id", "timestampsNs"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"allOf": [{"$ref": "#/$defs/label"}, {"maxLength": 80}]},
+        "timestampsNs": {
+          "type": "array", "minItems": 1, "maxItems": 4096,
+          "items": {"type": ["string", "null"], "pattern": "^[1-9][0-9]{0,18}$"}
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["kind", "provider", "dataset", "sourceSha256", "capturedAt", "rightsReference", "permittedUse", "redistribution"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"const": "operator-import"},
+        "provider": {"$ref": "#/$defs/label"},
+        "dataset": {"$ref": "#/$defs/label"},
+        "sourceSha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "capturedAt": {"type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"},
+        "rightsReference": {"$ref": "#/$defs/label"},
+        "permittedUse": {"const": "private-offline-research"},
+        "redistribution": {"const": false}
+      }
+    }
+  },
+  "$defs": {
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "^\\S(?:[^\\u0000-\\u001F\\u007F]*\\S)?$",
+      "not": {"pattern": "[\\u0000-\\u001F\\u007F]"}
+    }
+  }
+}

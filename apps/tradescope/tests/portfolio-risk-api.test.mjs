@@ -23,6 +23,10 @@ test('portfolio risk requests anchor history to the cutoff and pass only require
   assert.equal(request.asOf,'2026-11-25');
   assert.deepEqual(request.history.values.SPY.bars,[{date:'2026-11-25',close:100}]);
   assert.equal(request.history.adjustment,'SPLIT_ONLY_NOT_DIVIDENDS');
+  if(calls===2){
+   assert.equal(request.benchmarkSymbol,'SPY');
+   assert.equal(request.rollingWindow,20);
+  }
   return {status:'insufficient-common-sessions'};
  }});
  const server=http.createServer((req,res)=>void api(req,res,new URL(req.url,'http://localhost')));
@@ -33,10 +37,14 @@ test('portfolio risk requests anchor history to the cutoff and pass only require
  const send=body=>fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  assert.equal((await send({...valid,asOf:'2026-11-30'})).status,400);
  assert.equal((await send({...valid,weights:{SPY:0.3}})).status,400);
+ assert.equal((await send({...valid,benchmarkSymbol:'QQQ',rollingWindow:20})).status,400);
+ assert.equal((await send({...valid,rollingWindow:20})).status,400);
  assert.equal((await fetch(url)).status,405);
  assert.equal((await send({...valid,unused:'X'.repeat(4100)})).status,413);
  const result=await send(valid);
  assert.equal(result.status,200);
  assert.equal((await result.json()).status,'insufficient-common-sessions');
  assert.equal(calls,1);
+ assert.equal((await send({...valid,benchmarkSymbol:'SPY',rollingWindow:20})).status,200);
+ assert.equal(calls,2);
 });

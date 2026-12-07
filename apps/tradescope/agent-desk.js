@@ -113,6 +113,85 @@ async function run(){
  }catch(e){text('deskStatus','Research run could not complete: '+e.message);}
  finally{active=false;el('deskRun').disabled=!ready||!el('deskEvent').value;}
 }
+let quantitativeReview;
+const decisionForm=el('deskQuantDecision'), reviewId=el('deskQuantReviewId');
+const quantConfig=el('deskQuantConfig');
+if(window.location.hash==='#quant-review'){
+ try{
+  const key='tradescope.agent-scenario.v1';
+  const draft=sessionStorage.getItem(key);
+  if(draft){
+   sessionStorage.removeItem(key);
+   quantConfig.value=JSON.stringify(JSON.parse(draft),null,2);
+   text('deskQuantStatus','Scenario loaded from Order Book Replay. Start the review to verify its input fingerprint.');
+  }
+ }catch{}
+}
+function displayQuantReview(result){
+ quantitativeReview=result;
+ el('deskQuantExport').hidden=false;
+ const report=el('deskQuantReport');
+ report.textContent=JSON.stringify(result,null,2);
+ report.hidden=false;
+ if(result.reviewId)reviewId.value=result.reviewId;
+ const {humanDecision,disposition}=result;
+ decisionForm.hidden=!result.reviewId||Boolean(humanDecision);
+ const accept=el('deskQuantDisposition').options[0];
+ accept.disabled=disposition!=='human-review-required';
+ el('deskQuantDisposition').value=accept.disabled?'reject':'accept-for-research';
+ el('deskQuantNote').value='';
+ const dispositions={
+  'human-review-required':'Synthetic checks passed. The evidence is ready for human review.',
+  'rejected-validation':'Synthetic reconciliation failed. Review the recorded checks.',
+  'abstained-no-baseline-fills':'The baseline had no fills. The review abstained.',
+  'abstained-unsupported-dataset':'The review abstained because the dataset is unavailable here.'
+ };
+ text('deskQuantStatus',humanDecision
+  ?'Research decision recorded · '+humanDecision.disposition.replaceAll('-',' ')
+  :dispositions[disposition]??'Synthetic review complete.');
+}
+function openQuantRecord(record){
+ displayQuantReview({...record.report,reviewId:record.id,humanDecision:record.decision,
+  archiveIntegrity:record.integrity});
+}
+el('deskQuantLookup').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button=event.currentTarget.querySelector('button');
+ button.disabled=true;
+ try{openQuantRecord(await api('quant-evidence?'+new URLSearchParams({id:reviewId.value})));}
+ catch(error){text('deskQuantStatus',error.message);}
+ finally{button.disabled=false;}
+});
+decisionForm.addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button=decisionForm.querySelector('button');
+ button.disabled=true;
+ try{openQuantRecord(await api('quant-decision',{method:'POST',body:{id:quantitativeReview.reviewId,
+  disposition:el('deskQuantDisposition').value,note:el('deskQuantNote').value}}));}
+ catch(error){text('deskQuantStatus',error.message);}
+ finally{button.disabled=false;}
+});
+el('deskQuantExport').addEventListener('click',()=>{
+ if(!quantitativeReview)return;
+ const url=URL.createObjectURL(new Blob([JSON.stringify(quantitativeReview,null,2)],{type:'application/json'}));
+ const link=create('a');
+ link.href=url;
+ link.download='tradescope-synthetic-research-review.json';
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+el('deskQuantRun').addEventListener('click',async()=>{
+ const button=el('deskQuantRun'), report=el('deskQuantReport');
+ button.disabled=true;
+ report.hidden=true;
+ decisionForm.hidden=true;
+ el('deskQuantExport').hidden=true;
+ text('deskQuantStatus','Replaying the baseline, cost and latency challenges, and cutoff control…');
+ try{
+  displayQuantReview(await api('quant-review',{method:'POST',body:JSON.parse(quantConfig.value)}));
+ }catch(error){text('deskQuantStatus',error.message);}
+ finally{button.disabled=false;}
+});
 el('deskEvent').addEventListener('change',()=>{el('deskRun').disabled=!ready||!el('deskEvent').value||active;});
 el('deskRun').addEventListener('click',()=>void run());
 el('deskReloadEvents').addEventListener('click',()=>void loadEvents().catch(e=>text('deskStatus',e.message)));

@@ -4,22 +4,7 @@ import math
 
 import numpy as np
 
-TRADING_DAYS = 252
-
-
-def metrics(returns):
-    returns = np.asarray(returns)
-    fail = np.flatnonzero(returns <= -1)
-    if len(fail):
-        returns = returns.copy()
-        returns[fail[0]] = -1
-        returns[fail[0] + 1:] = 0
-    wealth = np.r_[1., np.cumprod(1 + returns)]
-    loss = 1 - wealth / np.maximum.accumulate(wealth)
-    sigma = np.std(returns, ddof=1)
-    return {"totalReturn": float(wealth[-1] - 1), "maxDrawdown": float(loss.max()), "depleted": bool(len(fail)),
-            "annualVolatility": float(sigma * math.sqrt(TRADING_DAYS)),
-            "annualSharpe": float(np.mean(returns) / sigma * math.sqrt(TRADING_DAYS)) if sigma > 1e-12 else None}
+from performance_contract import TRADING_DAYS, metrics
 
 
 def trend_signals(prices, period):
@@ -27,6 +12,44 @@ def trend_signals(prices, period):
     desired = np.zeros(len(prices))
     desired[period - 1:] = prices[period - 1:] > means
     return desired
+
+
+def mean_reversion_signals(prices, period=20, threshold=1):
+    """Long when the observed close is one sample standard deviation below its prior window."""
+    desired = np.zeros(len(prices))
+    if len(prices) <= period:
+        return desired
+    history = np.lib.stride_tricks.sliding_window_view(prices[:-1], period)
+    sigma = history.std(axis=1, ddof=1)
+    desired[period:] = (sigma > 1e-12) & (prices[period:] < history.mean(axis=1) - threshold * sigma)
+    return desired
+
+
+def fixed_strategy_comparators(prices, start, cost, request):
+    momentum_window = request.get("momentumSessions", 20)
+    threshold = request.get("reversionZ", 1)
+    if type(momentum_window) is not int or not 2 <= momentum_window <= 100 or not 0.25 <= threshold <= 4:
+        raise ValueError("Invalid fixed strategy parameters")
+    momentum = np.zeros(len(prices))
+    momentum[momentum_window:] = prices[momentum_window:] > prices[:-momentum_window]
+    inputs = [
+        ("fixed-sma-20", "Fixed 20-session SMA", trend_signals(prices, 20)),
+        ("fixed-mean-reversion-20", f"20-session mean reversion (z < −{threshold:g})",
+         mean_reversion_signals(prices, threshold=threshold)),
+        ("fixed-momentum", f"Fixed {momentum_window}-session momentum", momentum),
+        ("no-trade", "No trade", np.zeros(len(prices))),
+    ]
+    comparisons = []
+    for method, label, weights in inputs:
+        # Start flat and use the same decision, execution and holdout dates as
+        # the adaptive run. No fixed parameters are selected on these returns.
+        weights[:start] = 0
+        gross, net, turnover = replay_weights(prices[:, None], weights[:, None], cost)
+        comparisons.append({
+            "method": method, "label": label, "net": metrics(net[start:]),
+            "gross": metrics(gross[start:]), "tradedSides": float(turnover[start:].sum()),
+        })
+    return comparisons
 
 
 def replay_weights(prices, weights, cost, daily_borrow=0):
@@ -78,10 +101,12 @@ def strategy_study(request, dates, prices):
     return {"status": "available", "symbol": request["symbols"][0], "firstEvaluationClose": dates[training],
             "lastEvaluationClose": dates[-1], "evaluationSessions": len(net), "folds": folds,
             "net": metrics(net), "gross": metrics(gross), "buyAndHold": metrics(baseline),
+            "fixedComparators": fixed_strategy_comparators(prices, training, cost, request),
             "tradedSides": float(turnover.sum()), "oneWayCostBps": request["costBps"],
             "candidatesPerFold": list(period_choices),
             "deflatedSharpe": None,
             "limitations": ["Period selection uses only prior completed closes. Each signal executes at the following close.",
+                            "Fixed benchmarks start flat at the holdout boundary and apply the same costs.",
                             "Costs are entered all-in estimates per traded side. Remaining holdings are marked to the final close.",
                             "Sharpe uses zero cash return. Deflated Sharpe requires an independent research-trial record."]}
 

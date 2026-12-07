@@ -10,6 +10,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import numpy as np
+from performance_contract import performance_conventions
 from quant_signals import pairs_study, strategy_study, volatility_study
 
 EAST = ZoneInfo("America/New_York")
@@ -450,6 +451,8 @@ def evaluate(request):
             minimum, calculate = handlers[mode]
             result = calculate() if len(dates) >= minimum else unavailable(
                 f"This study requires at least {minimum} contiguous common closes.")
+    if mode in ("strategy", "pairs") and result.get("status") == "available":
+        result["metricConventions"] = performance_conventions(coverage["returnBasis"], result["evaluationSessions"])
     payload = json.dumps(request, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     context = {key: value for key, value in request.items() if key not in ("history", "matches", "overlapping", "factorCsv", "momentumCsv", "fx")}
     return {"schemaVersion": 1, "methodVersion": mode + "-v1", "study": mode, "coverage": coverage,
