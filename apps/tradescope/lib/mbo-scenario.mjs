@@ -172,7 +172,7 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
  const kind = 'hypothetical-mbo-scenario';
  const normalizedOrders = submitted.map(({id, sequence, latencyNs, maxSpreadTicks, order}) =>
   ({id, sequence, latencyNs, maxSpreadTicks, ...order}));
- const experiment = mboExperimentIdentity({kind,manifest,throughSequence,methodVersion:'snapshot-ledger-v1',
+ const experiment = mboExperimentIdentity({kind,manifest,throughSequence,methodVersion:scheduledInput?'snapshot-ledger-v2':'snapshot-ledger-v1',
   inputs:{initialCashTicks,orders:normalizedOrders,...(scheduledInput ? {schedule:scheduledInput.schedule} : {}),
    ...(passive ? {passiveOrder:passive.settings} : {})},frame:end});
  return {

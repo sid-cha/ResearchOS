@@ -2,8 +2,10 @@ import {compareMboReports} from '../mbo-compare.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {link, open, opendir, unlink} from 'node:fs/promises';
 import {join} from 'node:path';
-import {boundedRead, privateRoot} from './private-mbo-store.mjs';
+import {boundedRead, privateRoot,readPrivateMbo} from './private-mbo-store.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
+import {loadMboFixture} from './mbo-fixtures.mjs';
+import {createMarketCoreCapabilityProbe} from './market-core.mjs';
 
 const experimentId = /^[a-f0-9]{64}$/;
 const extension = '.mbo-experiment';
@@ -53,6 +55,41 @@ export async function compareMboExperiments(directory, baseId, candidateId) {
 
 export async function loadMboExperiment(directory, id) {
  return readExperiment(await privateRoot(directory),id);
+}
+
+export async function reproduceMboExperiment(directory,id,{datasetRoot}={}) {
+ const stored=await loadMboExperiment(directory,id);
+ const {experiment,manifest,throughSequence,initialCashTicks}=stored;
+ const expectedVersion=experiment?.engine?.version;
+ const outcome=(status,details={})=>({schemaVersion:1,id,status,inputSha256:experiment?.inputSha256??null,...details});
+ if(!expectedVersion||stored.schedule&&!stored.schedule.specification) {
+  return outcome('incomplete-run-provenance');
+ }
+ const capability=await createMarketCoreCapabilityProbe()();
+ if(capability.status!=='available')return outcome('engine-unavailable');
+ if(capability.engineVersion!==expectedVersion) {
+  return outcome('engine-version-mismatch',{expectedVersion,availableVersion:capability.engineVersion});
+ }
+ const {datasetId}=manifest;
+ let dataset;
+ if(manifest.source.kind==='synthetic') {
+  dataset=await loadMboFixture(datasetId);
+ } else {
+  if(!datasetRoot)throw new Error('Provide the original private dataset directory');
+  const {manifest:source,normalized}=await readPrivateMbo(datasetRoot,datasetId);
+  dataset={manifest:source,events:normalized.events};
+ }
+ if(!dataset||JSON.stringify(dataset.manifest)!==JSON.stringify(manifest))return outcome('dataset-manifest-mismatch');
+ const configuration={initialCashTicks,throughSequence};
+ if(stored.schedule)configuration.schedule=stored.schedule.specification;
+ else configuration.orders=stored.orders.map(({id,...order})=>order);
+ if(experiment.inputs.passiveOrder) {
+  const {timeInForce,...settings}=experiment.inputs.passiveOrder;
+  configuration.passiveOrder=settings;
+ }
+ const rebuilt=await runMboScenario(dataset,configuration);
+ const reproducedId=hash(JSON.stringify(rebuilt));
+ return outcome(reproducedId===id?'reproduced':'result-mismatch',{reproducedId,engineVersion:expectedVersion});
 }
 
 export async function listMboExperiments(directory, {after = null, limit = 20} = {}) {

@@ -104,7 +104,7 @@ test('offline experiments persist idempotently and compare cutoff-matched strate
  const {mkdtemp,rm} = await import('node:fs/promises');
  const {tmpdir} = await import('node:os');
  const {join} = await import('node:path');
- const {saveMboExperiment, compareMboExperiments, loadMboExperiment, listMboExperiments} = await import('../lib/mbo-experiments.mjs');
+ const {saveMboExperiment, compareMboExperiments, loadMboExperiment, listMboExperiments,reproduceMboExperiment} = await import('../lib/mbo-experiments.mjs');
  const root = await mkdtemp(join(tmpdir(), 'mbo-experiments-'));
  t.after(() => rm(root, {recursive:true, force:true}));
  const dataset = await loadMboDataset();
@@ -126,6 +126,18 @@ test('offline experiments persist idempotently and compare cutoff-matched strate
  assert.equal(second.runs[0].id,[base.id,candidate.id].sort()[1]);
  assert.equal(second.nextCursor,null);
  assert.match(second.runs[0].inputSha256,/^[a-f0-9]{64}$/);
+ assert.equal((await reproduceMboExperiment(root,candidate.id)).status,'reproduced');
+ const schedule={startSequence:5,side:'buy',quantity:100,slices:4,intervalNs:'1000000000',
+  volumeProfile:{knownSequence:4,weights:[1,1,1,7]},maxParticipationBps:1000};
+ const plan={initialCashTicks:'10000000',throughSequence:7,schedule};
+ const zero=await saveMboExperiment(root,dataset,plan);
+ assert.equal(zero.report.orders.length,0);
+ assert.equal((await reproduceMboExperiment(root,zero.id)).reproducedId,zero.id);
+ const different=await saveMboExperiment(root,dataset,{...plan,schedule:{...schedule,feeBps:7}});
+ assert.notEqual(different.report.experiment.inputSha256,zero.report.experiment.inputSha256);
+ const mixed=await saveMboExperiment(root,dataset,{...config,passiveOrder:{sequence:6,side:'sell',
+  quantity:1,limitPriceTicks:10005}});
+ assert.equal((await reproduceMboExperiment(root,mixed.id)).reproducedId,mixed.id);
 });
 
 test('workbench scenarios accept bounded JSON and use only the bundled dataset', {

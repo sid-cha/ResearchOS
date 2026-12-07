@@ -69,13 +69,16 @@ export function scheduleMboSlices(events, finalIndex, specification) {
  const origin = BigInt(events[start].eventTimeNs);
  const cadence = BigInt(intervalNs);
  const targets = volumeTargets(quantity,slices,volumeProfile,events,start);
- normalizeMboOrder({side,quantity,...options});
+ const normalized=normalizeMboOrder({side,quantity,...options});
  if (options.latencyNs !== undefined && (typeof options.latencyNs !== 'string' ||
      !/^(0|[1-9][0-9]{0,18})$/.test(options.latencyNs))) throw new Error('Invalid schedule latency');
  if (options.maxSpreadTicks != null && (!Number.isSafeInteger(options.maxSpreadTicks) ||
      options.maxSpreadTicks<0 || options.maxSpreadTicks>1000000000)) throw new Error('Invalid schedule spread');
  if (maxParticipationBps !== null && (!Number.isSafeInteger(maxParticipationBps) ||
      maxParticipationBps < 1 || maxParticipationBps > 10000)) throw new Error('Invalid participation cap');
+ const specificationUsed={startSequence,side,quantity,slices,intervalNs,latencyNs:options.latencyNs??'0',
+  maxSpreadTicks:options.maxSpreadTicks??null,...normalized,
+  ...(volumeProfile?{volumeProfile}:{}),...(maxParticipationBps!==null?{maxParticipationBps}:{})};
  const participation = maxParticipationBps === null ? null : observedParticipation(events,start,maxParticipationBps);
  const orders = [];
  let releasedQuantity = 0;
@@ -95,6 +98,6 @@ export function scheduleMboSlices(events, finalIndex, specification) {
   orders,
   schedule:{kind:volumeProfile ? 'declared-volume-profile-v1' : 'fixed-time-slices-v1', startSequence, side, quantity, slices, intervalNs,
    ...(volumeProfile ? {volumeProfile} : {}),...(participation ? {maxParticipationBps,withheldByParticipation} : {}),
-   releasedSlices:orders.length, releasedQuantity, unreleasedQuantity:quantity-releasedQuantity}
+   releasedSlices:orders.length, releasedQuantity, unreleasedQuantity:quantity-releasedQuantity,specification:specificationUsed}
  };
 }

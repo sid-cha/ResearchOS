@@ -1,6 +1,6 @@
 import {loadMboDataset} from '../lib/mbo-dataset.mjs';
 import {runMboScenario} from '../lib/mbo-scenario.mjs';
-import {saveMboExperiment, compareMboExperiments, loadMboExperiment, listMboExperiments} from '../lib/mbo-experiments.mjs';
+import {saveMboExperiment, compareMboExperiments, loadMboExperiment, listMboExperiments, reproduceMboExperiment} from '../lib/mbo-experiments.mjs';
 import {readPrivateMbo} from '../lib/private-mbo-store.mjs';
 
 try {
@@ -14,6 +14,11 @@ try {
  } else if (args[0] === '--compare') {
   if (args.length !== 4) throw new Error('Use --compare EXPERIMENT_ROOT BASE_ID CANDIDATE_ID');
   process.stdout.write(JSON.stringify(await compareMboExperiments(...args.slice(1)), null, 2) + '\n');
+ } else if (args[0] === '--reproduce') {
+  if (args.length < 3 || args.length > 4) throw new Error('Use --reproduce EXPERIMENT_ROOT EXPERIMENT_ID [PRIVATE_DATASET_ROOT]');
+  const report=await reproduceMboExperiment(args[1],args[2],{datasetRoot:args[3]});
+  process.stdout.write(JSON.stringify(report,null,2)+'\n');
+  if(report.status!=='reproduced')process.exitCode=1;
  } else {
   const save = args[0] === '--save' ? args.splice(0, 2)[1] : undefined;
   if (process.argv[2] === '--save' && !save) throw new Error('Use --save EXPERIMENT_ROOT');
