@@ -168,3 +168,43 @@ test('a fixed-time schedule releases bounded slices and reports quantities beyon
  assert.equal(result.schedule.unreleasedQuantity,3);
  assert.deepEqual(result.journal.map(row=>row.status), ['filled','book-unavailable']);
 });
+
+test('passive queue consumes observed evidence once and stops at a gap or cancellation', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async t => {
+ const {createMboDataset} = await import('../lib/mbo-dataset.mjs');
+ const {runMboPassive} = await import('../lib/mbo-passive.mjs');
+ const {manifest} = await loadMboDataset();
+ const {datasetId, source, instrument, session} = manifest;
+ const events = [
+  {sequence:1,action:'reset'},
+  {sequence:2,action:'add',orderId:'1',side:'bid',priceTicks:100,quantity:10},
+  {sequence:3,action:'add',orderId:'2',side:'ask',priceTicks:110,quantity:30},
+  {sequence:4,action:'add',orderId:'3',side:'bid',priceTicks:100,quantity:20},
+  {sequence:5,action:'cancel',orderId:'1',quantity:4},
+  {sequence:6,action:'execute',orderId:'1',quantity:6},
+  {sequence:7,action:'execute',orderId:'3',quantity:3},
+  {sequence:8,action:'execute',orderId:'3',quantity:2},
+  {sequence:10,action:'execute',orderId:'3',quantity:1}
+ ].map(row=>({...row,eventTimeNs:String(1736173800000000000n+BigInt(row.sequence))}));
+ const fixture = createMboDataset({schemaVersion:1,datasetId,source,instrument,session,events});
+ const input = {sequence:3,side:'buy',quantity:12,limitPriceTicks:100,feeBps:5};
+ const study = await runMboPassive(fixture,input);
+ assert.equal(study.initialQuantityAhead,10);
+ assert.equal(study.status,'cancelled-on-gap');
+ assert.deepEqual(study.fills.map(fill=>[fill.sequence,fill.quantity]),[[7,3],[8,2]]);
+ assert.equal(study.unfilledQuantity,7);
+ assert.equal(study.feeTicks,1);
+ assert.equal((await runMboPassive(fixture,{...input,cancelSequence:7})).filledQuantity,0);
+ assert.equal((await runMboPassive(fixture,{...input,latencyNs:'2'})).initialQuantityAhead,26);
+ assert.equal((await runMboPassive(fixture,{...input,throughSequence:6})).filledQuantity,0);
+ assert.equal((await runMboPassive(fixture,{...input,limitPriceTicks:110})).status,'rejected-marketable');
+ assert.equal((await runMboPassive(fixture,{...input,quantity:4})).status,'filled');
+
+ const call = await withApi(t);
+ const reply = await call('passive',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({sequence:6,side:'sell',quantity:10,limitPriceTicks:10005})});
+ assert.equal(reply.status,200);
+ assert.equal(reply.body.status,'cancelled-on-gap');
+ assert.equal(reply.body.filledQuantity,0);
+});

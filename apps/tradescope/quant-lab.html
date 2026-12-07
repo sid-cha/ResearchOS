@@ -110,6 +110,25 @@
     <p id="mboRunStatus" class="lab-muted" role="status"></p>
     <div id="mboRunComparison"></div>
    </details>
+   <details>
+    <summary>Study a synthetic passive order</summary>
+    <p class="lab-muted">Enter a historical submission event and use the selected replay event as the cutoff.</p>
+    <form id="mboPassiveForm">
+     <label>Submission sequence <input name="sequence" type="number" min="1" step="1" value="6" required></label>
+     <label>Side <select name="side"><option value="sell">Sell</option><option value="buy">Buy</option></select></label>
+     <label>Quantity <input name="quantity" type="number" min="1" max="1000000" step="1" value="10" required></label>
+     <label>Limit price (ticks) <input name="limitPriceTicks" type="number" min="1" max="1000000000" step="1" value="10005" required></label>
+     <label>Fee (bps) <input name="feeBps" type="number" min="0" max="10000" step="1" value="0" required></label>
+     <label>Latency (ns) <input name="latencyNs" inputmode="numeric" pattern="[0-9]{1,19}" value="0" required></label>
+     <label>Cancel before sequence (optional) <input name="cancelSequence" type="number" min="1" step="1"></label>
+     <div class="mbo-step">
+      <button class="lab-button" id="mboRunPassive">Run passive study</button>
+      <button class="lab-button" type="button" id="mboExportPassive" hidden>Download passive report</button>
+     </div>
+    </form>
+    <p id="mboPassiveStatus" class="lab-muted" role="status"></p>
+    <div id="mboPassiveResult"></div>
+   </details>
    <details id="mboProvenance" hidden>
     <summary>Dataset provenance</summary>
     <dl id="mboManifest" class="mbo-manifest"></dl>

@@ -1,5 +1,6 @@
 import {reconstructMbo, defaultMarketCoreBinary} from './market-core.mjs';
 import {encodeMboEvents, loadMboDataset} from './mbo-dataset.mjs';
+import {runMboPassive} from './mbo-passive.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
 import {simulateMboSweep} from './mbo-simulation.mjs';
 import {fault} from './research-provider.mjs';
@@ -81,7 +82,7 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
   const route = url.pathname.slice(prefix.length);
   const params = url.searchParams;
   try {
-   if (route === 'scenario') {
+   if (route === 'scenario' || route === 'passive') {
     if (req.method !== 'POST') throw fault('Submit a synthetic scenario via POST', 405);
     if (params.size) throw fault('Unsupported scenario query');
     const configuration = await scenarioConfiguration(req);
@@ -89,7 +90,8 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
     scenarioRunning = true;
     try {
      const dataset = await loadMboDataset();
-     try { reply(res, 200, await runMboScenario(dataset, configuration, cliPath)); }
+     const simulate = route === 'passive' ? runMboPassive : runMboScenario;
+     try { reply(res, 200, await simulate(dataset, configuration, cliPath)); }
      catch (error) { throw error.status ? error : fault(error.message); }
     } finally { scenarioRunning = false; }
     return true;

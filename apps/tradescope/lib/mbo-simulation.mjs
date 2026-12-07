@@ -12,7 +12,7 @@ function invalidOrder(message) {
   return Object.assign(new Error(message), {status: 400});
 }
 
-export function simulateMboSweep(book, order) {
+export function normalizeMboOrder(order) {
   if (!order || typeof order !== 'object' || Array.isArray(order)) {
     throw invalidOrder('Provide a simulated order.');
   }
@@ -32,6 +32,16 @@ export function simulateMboSweep(book, order) {
     throw invalidOrder('Choose a whole fee from 0 to 10,000 basis points.');
   }
 
+  return {side, quantity, limitPriceTicks, feeBps};
+}
+
+export function mboFeeTicks(notional, feeBps) {
+  const numerator = BigInt(notional) * BigInt(feeBps);
+  return Number((numerator + BPS_DENOMINATOR - 1n) / BPS_DENOMINATOR);
+}
+
+export function simulateMboSweep(book, order) {
+  const {side, quantity, limitPriceTicks, feeBps} = normalizeMboOrder(order);
   const ready = book.status === 'ready';
   const buying = side === 'buy';
   const levels = ready ? (buying ? book.asks : book.bids) : [];
@@ -55,8 +65,7 @@ export function simulateMboSweep(book, order) {
   }
 
   const filledQuantity = quantity - unfilledQuantity;
-  const feeNumerator = BigInt(totalNotionalTicks) * BigInt(feeBps);
-  const feeTicks = Number((feeNumerator + BPS_DENOMINATOR - 1n) / BPS_DENOMINATOR);
+  const feeTicks = mboFeeTicks(totalNotionalTicks, feeBps);
   let status = 'book-unavailable';
   if (ready) {
     status = 'unfilled';

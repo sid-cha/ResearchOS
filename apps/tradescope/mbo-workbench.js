@@ -374,5 +374,44 @@ runScenario.addEventListener('click',async()=>{
 exportScenario.addEventListener('click',()=>{
  if(scenarioReport)downloadReport(scenarioReport,'tradescope-scenario-'+scenarioReport.throughSequence+'.json');
 });
+const passiveForm=byId('mboPassiveForm'), passiveButton=byId('mboRunPassive');
+const passiveOutput=byId('mboPassiveResult'), passiveStatus=byId('mboPassiveStatus');
+const passiveExport=byId('mboExportPassive');
+let passiveReport;
+passiveForm.addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(!manifest)return;
+ const configuration={throughSequence:Number(sequence.value)};
+ for(const [key,value] of new FormData(passiveForm)){
+  if(value!=='')configuration[key]=['side','latencyNs'].includes(key)?value:Number(value);
+ }
+ passiveButton.disabled=true;
+ passiveExport.hidden=true;
+ passiveOutput.replaceChildren();
+ passiveStatus.textContent='Running passive queue study…';
+ try{
+  const response=await fetch(endpoint+'passive',{method:'POST',headers:{'Content-Type':'application/json'},
+   signal:AbortSignal.timeout(15000),body:JSON.stringify(configuration)});
+  const report=await response.json();
+  if(!response.ok)throw Error(report.error||'Passive study unavailable');
+  passiveReport=report;
+  passiveStatus.textContent='Synthetic study through event '+report.throughSequence+' · '+report.status.replaceAll('-',' ');
+  passiveOutput.append(metrics([['Initial shares ahead',report.initialQuantityAhead??'Unavailable'],
+   ['Filled shares',report.filledQuantity],['Remaining shares',report.unfilledQuantity],
+   ['Fee (tick × shares)',report.feeTicks]]));
+  passiveOutput.append(table(['Event','Queue action','Shares ahead'],
+   report.journal.map(row=>[row.sequence,row.action,row.quantityAhead])));
+  if(report.fills.length)passiveOutput.append(table(['Event','Price (ticks)','Hypothetical shares'],
+   report.fills.map(row=>[row.sequence,row.priceTicks,row.quantity])));
+  const notes=element('ul');
+  notes.append(...report.assumptions.map(note=>element('li',note)));
+  passiveOutput.append(notes);
+  passiveExport.hidden=false;
+ }catch(error){passiveStatus.textContent=error.message;}
+ finally{passiveButton.disabled=false;}
+});
+passiveExport.addEventListener('click',()=>{
+ if(passiveReport)downloadReport(passiveReport,'tradescope-passive-'+passiveReport.throughSequence+'.json');
+});
 void loadDataset();
 })();
