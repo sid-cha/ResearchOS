@@ -11,6 +11,11 @@ const idPattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const hashPattern = /^[a-f0-9]{64}$/;
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const sha = value => createHash('sha256').update(value).digest('hex');
+const maxNanoseconds = 9223372036854775807n;
+
+export function privateReceiveTimestamp(value) {
+ return typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= maxNanoseconds;
+}
 
 function exactRecord(value, keys, name) {
  if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -28,11 +33,39 @@ function utc(value) {
  return value;
 }
 
+function normalizeReceiveClock(input, events, capturedAt) {
+ exactRecord(input,['id','timestampsNs'],'receive clock');
+ const id = label(input.id,'receive clock identifier',80);
+ const {timestampsNs} = input;
+ if (!Array.isArray(timestampsNs) || timestampsNs.length !== events.length) {
+  throw new Error('Supply one receive timestamp or explicit null per ordered event');
+ }
+ const capture = BigInt(Date.parse(capturedAt))*1000000n;
+ let present = 0, precedingEvent = 0, regressions = 0, last = null;
+ const timestamps = Array.from(timestampsNs,(timestamp,index)=>{
+  if (timestamp === null) return null;
+  if (!privateReceiveTimestamp(timestamp) || BigInt(timestamp) > capture) {
+   throw new Error('Invalid receive timestamp or receipt after capture time');
+  }
+  const current = BigInt(timestamp);
+  present++;
+  if (current < BigInt(events[index].eventTimeNs)) precedingEvent++;
+  if (last !== null && current < last) regressions++;
+  last = current;
+  return timestamp;
+ });
+ return {clock:{id,timestampsNs:timestamps},summary:{clockId:id,recordedEvents:present,
+  missingEvents:events.length-present,receivedBeforeEventTime:precedingEvent,sequenceOrderRegressions:regressions,
+  synchronization:'unverified'}};
+}
+
 // Operator-supplied rights declarations are not independent evidence of entitlement.
 // Reuse the v1 event validator without ever persisting its validation-only source label.
 export function normalizePrivateMbo(input) {
- exactRecord(input, ['schemaVersion','datasetId','source','instrument','session','events'], 'private MBO');
- if (input.schemaVersion !== 2) throw new Error('Expected private MBO schema version 2');
+ const version = input?.schemaVersion;
+ if (version !== 2 && version !== 3) throw new Error('Expected private MBO schema version 2 or 3');
+ exactRecord(input, ['schemaVersion','datasetId','source','instrument','session','events',
+  ...(version === 3 ? ['receiveClock'] : [])], 'private MBO');
  exactRecord(input.source, ['kind','provider','dataset','sourceSha256','capturedAt','rightsReference','permittedUse','redistribution'], 'private source');
  const s = input.source;
  if (s.kind !== 'operator-import' || s.permittedUse !== 'private-offline-research' ||
@@ -56,10 +89,13 @@ export function normalizePrivateMbo(input) {
  for(let i=1;i<events.length;i++) if(events[i].sequence !== events[i-1].sequence+1) {
   gaps.push({after:events[i-1].sequence,before:events[i].sequence});
  }
- const normalized = {schemaVersion:2,datasetId:m.datasetId,source,instrument,session,events};
- const manifest = {schemaVersion:2,datasetId:m.datasetId,source,instrument,session,
+ const receive = version === 3 ? normalizeReceiveClock(input.receiveClock,events,source.capturedAt) : null;
+ const normalized = {schemaVersion:version,datasetId:m.datasetId,source,instrument,session,events,
+  ...(receive ? {receiveClock:receive.clock} : {})};
+ const manifest = {schemaVersion:version,datasetId:m.datasetId,source,instrument,session,
   eventCount:m.eventCount,firstSequence:m.firstSequence,lastSequence:m.lastSequence,eventSha256:m.sha256,
-  datasetSha256:sha(JSON.stringify(normalized)),sequenceGaps:gaps,entitlementStatus:'operator-declared-unverified'};
+  datasetSha256:sha(JSON.stringify(normalized)),sequenceGaps:gaps,entitlementStatus:'operator-declared-unverified',
+  ...(receive ? {receiveCoverage:receive.summary} : {})};
  return {manifest,normalized};
 }
 export async function privateRoot(root) {

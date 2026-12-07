@@ -23,9 +23,14 @@ def expected_table(dataset):
     manifest = dataset["manifest"]
     rows = [{**event, "eventTimeNs": int(event["eventTimeNs"])}
             for event in dataset["normalized"]["events"]]
+    schema, version = SCHEMA, b"1"
+    if clock := dataset["normalized"].get("receiveClock"):
+        schema, version = SCHEMA.append(pa.field("receivedTimeNs", pa.int64())), b"2"
+        for row, timestamp in zip(rows, clock["timestampsNs"], strict=True):
+            row["receivedTimeNs"] = None if timestamp is None else int(timestamp)
     metadata = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode()
-    return pa.Table.from_pylist(rows, schema=SCHEMA.with_metadata({
-        b"researchos.archiveVersion": b"1",
+    return pa.Table.from_pylist(rows, schema=schema.with_metadata({
+        b"researchos.archiveVersion": version,
         b"researchos.manifest": metadata,
     }))
 
@@ -73,13 +78,14 @@ def archive_path(root, manifest):
     return Path(root) / (manifest["datasetId"] + "-" + manifest["datasetSha256"] + ".parquet")
 
 
-def query_actions(db, table, cutoff):
+def query_actions(db, table, cutoff, *, receive=False):
+    time_column = "receivedTimeNs" if receive else "sequence"
     db.register("events", table)
     try:
         rows = db.execute(
-            """
+            f"""
             SELECT action, count(*) AS events, min(sequence), max(sequence)
-            FROM events WHERE sequence <= ? GROUP BY action ORDER BY action
+            FROM events WHERE {time_column} <= ? GROUP BY action ORDER BY action
             """,
             [cutoff],
         ).fetchall()
@@ -106,7 +112,8 @@ def query_sessions(request):
             except (OSError, ValueError, duckdb.Error, pa.ArrowException):
                 partitions.append({**result, "status": "archive-unverified"})
                 continue
-            partitions.append({**result, "status": "verified", "parquetSha256": digest, "actions": actions})
+            partitions.append({**result, "status": "verified", "parquetSha256": digest, "actions": actions,
+                               "partitionArchiveVersion": int(table.schema.metadata[b"researchos.archiveVersion"])})
             for action in actions:
                 key = action["action"]
                 totals[key] = totals.get(key, 0) + action["eventCount"]
@@ -128,9 +135,16 @@ def main():
     expected = expected_table(dataset)
     created = archive(target, expected) if request["command"] == "archive" else None
     table, digest = read_archive(target, expected)
-    result = {"archiveVersion": 1, "manifest": manifest, "parquetSha256": digest}
+    result = {"archiveVersion": int(table.schema.metadata[b"researchos.archiveVersion"]),
+              "manifest": manifest, "parquetSha256": digest}
     if created is not None:
         result["created"] = created
+    elif request["command"] == "received":
+        cutoff = request["throughReceiveNs"]
+        with duckdb.connect(config={"enable_external_access": "false", "threads": 1}) as db:
+            result["receivedActions"] = query_actions(db, table, int(cutoff), receive=True)
+        result["throughReceiveNs"] = cutoff
+        result["coverageScope"] = "recorded-receive-clock-only"
     else:
         with duckdb.connect(config={"enable_external_access": "false", "threads": 1}) as db:
             result["actions"] = query_actions(db, table, request["cutoff"])

@@ -1,12 +1,12 @@
 import {execFile} from 'node:child_process';
 import {realpath} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import {catalogPrivateMbo, privateRoot, readPrivateMbo} from './private-mbo-store.mjs';
+import {catalogPrivateMbo, privateReceiveTimestamp, privateRoot, readPrivateMbo} from './private-mbo-store.mjs';
 
 const worker = fileURLToPath(new URL('../../../apps/ml/private_mbo_archive.py', import.meta.url));
 
 export async function runPrivateMboArchive(command, root, id, filter = {}) {
- if (command !== 'archive' && command !== 'query') throw new Error('Invalid archive operation');
+ if (!['archive','query','received'].includes(command)) throw new Error('Invalid archive operation');
  const dataset = await readPrivateMbo(root, id);
  const {instrument, lastSequence} = dataset.manifest;
  const cutoff = filter.cutoff ?? lastSequence;
@@ -14,7 +14,14 @@ export async function runPrivateMboArchive(command, root, id, filter = {}) {
      !Number.isSafeInteger(cutoff) || cutoff < 1 || cutoff > lastSequence)) {
   throw new Error('Query requires the matching venue and instrument ID and a valid sequence cutoff');
  }
- return runWorker({command, root: await realpath(root), dataset, cutoff});
+ if (command === 'received') {
+  if (filter.venue !== instrument.venue || filter.instrument !== instrument.id ||
+      !privateReceiveTimestamp(filter.throughReceiveNs)) {
+   throw new Error('Receive query requires the matching venue and instrument ID and a receive timestamp cutoff');
+  }
+  if (!dataset.manifest.receiveCoverage) throw new Error('This dataset has no receive clock');
+ }
+ return runWorker({command, root: await realpath(root), dataset, cutoff, throughReceiveNs:filter.throughReceiveNs});
 }
 
 function runWorker(request) {

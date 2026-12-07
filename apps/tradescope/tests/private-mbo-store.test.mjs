@@ -3,7 +3,16 @@ import {test} from 'node:test';
 import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
 import {normalizePrivateMbo,importPrivateMbo,catalogPrivateMbo,readPrivateMbo} from '../lib/private-mbo-store.mjs';
+
+const script = fileURLToPath(new URL('../scripts/private-mbo.mjs',import.meta.url));
+async function cli(command,root,...args) {
+ const {stdout} = await promisify(execFile)(process.execPath,[script,command,root,...args]);
+ return JSON.parse(stdout);
+}
 
 function fixture() {
  return {schemaVersion:2,datasetId:'offline-test',source:{kind:'operator-import',provider:'Test provider',dataset:'Test fixture',sourceSha256:'a'.repeat(64),capturedAt:'2025-01-06T15:00:00.000Z',rightsReference:'TEST-ONLY',permittedUse:'private-offline-research',redistribution:false},
@@ -12,6 +21,34 @@ function fixture() {
  events:[{sequence:1,eventTimeNs:'1736173800000000000',action:'reset'},
  {sequence:3,eventTimeNs:'1736173801000001000',action:'add',orderId:'101',side:'bid',priceTicks:10004,quantity:180}]};
 }
+
+function timedFixture() {
+ const dataset=fixture();
+ dataset.schemaVersion=3;
+ dataset.datasetId='receiver-timed';
+ dataset.events.push({sequence:4,eventTimeNs:'1736173802000000000',action:'reset'});
+ dataset.receiveClock={id:'fixture-receiver',timestampsNs:['1736173801000001002','1736173801000001001',null]};
+ return dataset;
+}
+
+test('private receive timestamps are precision-safe, immutable and disclose unknown clock relationships',()=>{
+ const data=timedFixture();
+ const {manifest}=normalizePrivateMbo(data);
+ assert.deepEqual(manifest.receiveCoverage,{clockId:'fixture-receiver',recordedEvents:2,missingEvents:1,
+  receivedBeforeEventTime:0,sequenceOrderRegressions:1,synchronization:'unverified'});
+ data.receiveClock.timestampsNs[1]='1736173801000000999';
+ const changed=normalizePrivateMbo(data).manifest;
+ assert.equal(changed.receiveCoverage.receivedBeforeEventTime,1);
+ assert.equal(changed.eventSha256,manifest.eventSha256);
+ assert.notEqual(changed.datasetSha256,manifest.datasetSha256);
+ for(const value of [1736173801000001001,'9223372036854775808','1736175600000000001']) {
+  data.receiveClock.timestampsNs[0]=value;
+  assert.throws(()=>normalizePrivateMbo(data),/Invalid receive timestamp/);
+ }
+ data.receiveClock.timestampsNs.pop();
+ assert.throws(()=>normalizePrivateMbo(data),/one receive timestamp/);
+ assert.throws(()=>normalizePrivateMbo({...fixture(),receiveClock:{}}),/Invalid private MBO fields/);
+});
 test('private metadata, stable hashes, gap disclosure and rights guard',()=>{
  const f=fixture(), a=normalizePrivateMbo(f);
  assert.equal(a.manifest.entitlementStatus,'operator-declared-unverified');
@@ -81,6 +118,25 @@ test('private Parquet publication and cutoff query preserve the verified dataset
  await assert.rejects(runPrivateMboArchive('query', root, f.datasetId, filter), /operation failed/);
 });
 
+test('receive cutoff CLI preserves clock coverage and legacy Parquet sequence semantics', {
+ skip: process.env.REQUIRE_PRIVATE_MBO_ARCHIVE !== '1'
+}, async t=>{
+ const root=await mkdtemp(join(tmpdir(),'researchos-private-receive-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const data=timedFixture(), source=join(root,'timed.input');
+ await writeFile(source,JSON.stringify(data));
+ assert.equal((await cli('import',root,source)).manifest.schemaVersion,3);
+ assert.equal((await cli('archive',root,data.datasetId)).archiveVersion,2);
+ const selectors=[data.datasetId,data.instrument.venue,data.instrument.id];
+ const received=await cli('received',root,...selectors,'1736173801000001001');
+ assert.equal(received.coverageScope,'recorded-receive-clock-only');
+ assert.deepEqual(received.receivedActions,[{action:'add',eventCount:1,firstSequence:3,lastSequence:3}]);
+ assert.equal(received.manifest.receiveCoverage.missingEvents,1);
+ assert.equal((await cli('quality',root,data.datasetId)).receiveCoverage.sequenceOrderRegressions,1);
+ const sequence=await cli('query',root,...selectors,'1');
+ assert.deepEqual(sequence.actions,[{action:'reset',eventCount:1,firstSequence:1,lastSequence:1}]);
+});
+
 test('identity attestations reject overlapping, shifted and future-known mappings',async()=>{
  const {createMboIdentityRegistry} = await import('../lib/mbo-identity.mjs');
  const {manifest} = normalizePrivateMbo(fixture());
@@ -148,10 +204,11 @@ test('private import optionally verifies original source bytes before storing a 
  await assert.rejects(importPrivateMbo(root,path,{sourcePath:original}),/checksum mismatch/);
  assert.equal((await catalogPrivateMbo(root)).length,0);
  await writeFile(original,raw);
- const imported = await importPrivateMbo(root,path,{sourcePath:original});
+ const imported = await cli('import',root,path,original);
  assert.equal(imported.sourceAttestation.sourceBytes,String(raw.length));
  assert.equal(imported.sourceAttestation.datasetSha256,imported.manifest.datasetSha256);
  assert.deepEqual(await verifyPrivateMboSource(imported.manifest,original),imported.sourceAttestation);
+ assert.deepEqual(await cli('source',root,f.datasetId,original),imported.sourceAttestation);
  assert.equal(imported.manifest.entitlementStatus,'operator-declared-unverified');
 });
 

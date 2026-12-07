@@ -45,6 +45,7 @@ export async function inspectMboQuality({manifest,events}, cli = defaultMarketCo
   firstEventTimeNs:events[0].eventTimeNs,lastEventTimeNs:last.eventTimeNs,
   firstSequence:events[0].sequence,lastSequence:last.sequence,
   counts,gaps,readyEvents,awaitingResetEvents:events.length-readyEvents,longestReady,
+  ...(manifest.receiveCoverage ? {receiveCoverage:manifest.receiveCoverage} : {}),
   reconstruction
  };
 }

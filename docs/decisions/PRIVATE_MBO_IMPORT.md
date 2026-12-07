@@ -1,6 +1,6 @@
 # DataCore private MBO import increment
 
-Status: development, validation pending. Canonical Jira issues KAN-100, KAN-102, KAN-103 and KAN-104; cumulative PR #25.
+Status is in development under PR #25 and canonical Jira issues KAN-100, KAN-102, KAN-103 and KAN-104.
 
 The new local CLI imports an already normalized historical single-instrument, single-venue session into an operator-owned directory outside the repository. No HTTP endpoint, frontend route, vendor download, licensed sample, or provider credential is added. The public synthetic replay contract is unchanged.
 
@@ -24,7 +24,7 @@ Top level: schemaVersion (2), datasetId (lowercase slug), source, instrument, se
 Source fields (all required):
 - kind: operator-import
 - provider and dataset: operator-supplied bounded identifiers
-- sourceSha256: lower-case SHA-256 of original provider material, supplied by the operator (not independently verified here)
+- sourceSha256 is the lower-case SHA-256 of the original provider material. Pass the original file as the optional third import argument to verify the digest before publication.
 - capturedAt: UTC ISO timestamp with milliseconds, at or after session close
 - rightsReference: local entitlement reference, not a credential or confidential agreement text
 - permittedUse: private-offline-research
@@ -32,16 +32,29 @@ Source fields (all required):
 
 The importer reuses event validation; the persisted source retains operator-import identity and is explicitly operator-declared-unverified. The synthetic public fixture is not relabeled. The importer records event checksum, complete canonical dataset checksum, identity, session, gap ranges and rights declaration. The full hash includes metadata; same ID and content is idempotent, a conflicting ID is rejected. Catalog/read recomputes and checks the manifest. Private files are exclusively published via same-directory hard link; the directory and ACLs remain the operator's responsibility. No cryptographic signature or hostile-local-user security is claimed.
 
+## Receive-clock evidence in input version 3
+
+Version 3 adds a `receiveClock` record with an operator-supplied `id` and a `timestampsNs` array aligned to the ordered event rows. Each entry is a positive UTC nanosecond string or explicit `null` for missing evidence. The importer checks precision and capture bounds. It counts receipts that precede venue event times and regressions in venue sequence order. Clock synchronization remains unverified, so these timestamps do not establish exchange-to-receiver latency. The full dataset digest includes the receive clock and its values. The event digest and event reconstruction still use the original event contract.
+
+```sh
+node scripts/private-mbo.mjs import /absolute/private/store /path/to/normalized.json /path/to/original.raw
+node scripts/private-mbo.mjs source /absolute/private/store DATASET_ID /path/to/original.raw
+node scripts/private-mbo.mjs quality /absolute/private/store DATASET_ID
+node scripts/private-mbo.mjs received /absolute/private/store DATASET_ID VENUE INSTRUMENT_ID RECEIVE_NS
+```
+
+Version 3 archives write a nullable integer receive-time column with Parquet archive version 2. Existing version 2 JSON and version 1 Parquet files retain their original schema and digests. The `received` query requires an archived version 3 dataset and counts only recorded receipts at or before the inclusive cutoff. Its output includes missing-clock coverage and does not reconstruct an order book. Sequence queries continue to use venue sequence.
+
 ## Remaining gates
 
 - KAN-100: canonical cross-asset instrument and venue identity, source-specific event contracts.
-- KAN-102: entitled provider decoder, original source checksum verification and venue sequence/snapshot reconciliation.
-- KAN-103: append-only Parquet/Arrow archive, scalable storage and analytical query service.
+- KAN-102 needs an entitled provider decoder and reconciliation against documented venue sequence and snapshot rules.
+- KAN-103 needs large-scale partitioning and analytical load qualification.
 - KAN-104: authenticated dataset catalog and entitlement controls before server exposure.
 - KAN-110/111/113: bounded historical event-clock simulation, order lifecycle and cash/position ledger.
 - KAN-172/173: actual licensed market data and native reconstruction validation.
 
-This local storage increment is not full DataCore acceptance. All licensed data, redistribution, provider-specific semantics and real-market validation remain gated. The three unit tests are added for CI; no claim of executed tests is made in this document.
+Licensed ingestion and redistribution require authorized data and provider-specific validation. Fixture checks cover atomic import, byte attestation, receive-clock coverage, and legacy and current Parquet reads.
 
 ## Local Parquet and analytical queries
 

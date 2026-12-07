@@ -1,12 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Private operator-import market-by-order dataset v2",
+  "title": "Private operator-import market-by-order dataset",
   "description": "Single instrument and venue. Runtime validation enforces chronology and checks session and capture bounds.",
   "type": "object",
   "required": ["schemaVersion", "datasetId", "source", "instrument", "session", "events"],
   "additionalProperties": false,
+  "if": {"properties": {"schemaVersion": {"const": 3}}},
+  "then": {"required": ["receiveClock"]},
+  "else": {"not": {"required": ["receiveClock"]}},
   "properties": {
-    "schemaVersion": {"const": 2},
+    "schemaVersion": {"enum": [2, 3]},
     "datasetId": {"$ref": "mbo-dataset.schema.json#/properties/datasetId"},
     "instrument": {
       "allOf": [
@@ -16,6 +19,18 @@
     },
     "session": {"$ref": "mbo-dataset.schema.json#/properties/session"},
     "events": {"$ref": "mbo-dataset.schema.json#/properties/events"},
+    "receiveClock": {
+      "type": "object",
+      "required": ["id", "timestampsNs"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"allOf": [{"$ref": "#/$defs/label"}, {"maxLength": 80}]},
+        "timestampsNs": {
+          "type": "array", "minItems": 1, "maxItems": 4096,
+          "items": {"type": ["string", "null"], "pattern": "^[1-9][0-9]{0,18}$"}
+        }
+      }
+    },
     "source": {
       "type": "object",
       "required": ["kind", "provider", "dataset", "sourceSha256", "capturedAt", "rightsReference", "permittedUse", "redistribution"],

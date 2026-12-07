@@ -6,14 +6,21 @@ import {runPrivateMboArchive, queryPrivateMboSessions} from '../lib/private-mbo-
 
 const [command, root, ...args] = process.argv.slice(2);
 try {
- const arity = {import: 1, source: 2, quality: 1, catalog: 0, archive: 1, query: 4, identity: 3, sessions: 4};
+ const arity = {import: 1, source: 2, quality: 1, catalog: 0, archive: 1, query: 4, received: 4, identity: 3, sessions: 4};
  if (!root || !Object.hasOwn(arity, command) || (args.length !== arity[command] && !(command==='import' && args.length===2))) {
-  throw new Error('Usage: private-mbo.mjs import ROOT INPUT [RAW_SOURCE] | source ROOT ID RAW_SOURCE | quality ROOT ID | catalog ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | identity ROOT ID REGISTRY PROVIDER_SYMBOL | sessions ROOT VENUE INSTRUMENT FROM_DAY THROUGH_DAY');
+  throw new Error('Usage: private-mbo.mjs import ROOT INPUT [RAW_SOURCE] | source ROOT ID RAW_SOURCE | quality ROOT ID | catalog ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | received ROOT ID VENUE INSTRUMENT RECEIVE_NS | identity ROOT ID REGISTRY PROVIDER_SYMBOL | sessions ROOT VENUE INSTRUMENT FROM_DAY THROUGH_DAY');
  }
  const [input, venue, instrument, sequence] = args;
  let result;
- if (command === 'import') result = await importPrivateMbo(root, input);
+ if (command === 'import') result = await importPrivateMbo(root, input, {sourcePath:venue});
  else if (command === 'catalog') result = await catalogPrivateMbo(root);
+ else if (command === 'source') {
+  const {manifest} = await readPrivateMbo(root,input);
+  result = await verifyPrivateMboSource(manifest,venue);
+ } else if (command === 'quality') {
+  const {manifest,normalized} = await readPrivateMbo(root,input);
+  result = await inspectMboQuality({manifest,events:normalized.events});
+ }
  else if (command === 'sessions') {
   const [venue,instrument,fromDay,throughDay] = args;
   result = await queryPrivateMboSessions(root,{venue,instrument,fromDay,throughDay});
@@ -25,7 +32,7 @@ try {
  }
  else {
   if (command === 'query' && !/^[1-9][0-9]{0,9}$/.test(sequence)) throw new Error('Invalid sequence cutoff');
-  result = await runPrivateMboArchive(command, root, input, {venue, instrument, cutoff: Number(sequence)});
+  result = await runPrivateMboArchive(command, root, input, {venue, instrument, cutoff:Number(sequence),throughReceiveNs:sequence});
  }
  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
 } catch (error) {
