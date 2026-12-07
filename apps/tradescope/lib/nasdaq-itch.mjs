@@ -3,7 +3,7 @@
 const messageBytes=Object.freeze({S:12,R:39,H:25,Y:20,L:26,V:35,W:12,K:28,J:35,h:21,
  A:36,F:40,E:31,C:36,X:23,D:19,U:35,P:44,Q:40,B:19,I:50,N:20,O:48});
 const dayNanoseconds=86400000000000;
-const maxCaptureBytes=4*1024*1024;
+export const maxItchCaptureBytes=16*1024*1024;
 const character=(frame,index)=>String.fromCharCode(frame[index]);
 const reference=(frame,offset)=>frame.readBigUInt64BE(offset).toString();
 
@@ -14,8 +14,8 @@ function orderSide(frame,index) {
 }
 
 export function* readNasdaqItchFrames(bytes) {
- if(!Buffer.isBuffer(bytes)||bytes.length===0||bytes.length>maxCaptureBytes) {
-  throw new Error('Expected an uncompressed ITCH capture of at most 4 MiB');
+ if(!Buffer.isBuffer(bytes)||bytes.length===0||bytes.length>maxItchCaptureBytes) {
+  throw new Error('Expected an uncompressed ITCH capture of at most 16 MiB');
  }
  let offset=0,ordinal=0;
  while(offset<bytes.length) {

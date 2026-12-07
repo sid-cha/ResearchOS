@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,truncate,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -12,6 +12,7 @@ import {runPrivateMboArchive} from '../lib/private-mbo-archive.mjs';
 import {observeMboDataset} from '../lib/mbo-observations.mjs';
 import {runMboScenario} from '../lib/mbo-scenario.mjs';
 import {reconcileMboReference} from '../lib/mbo-reconciliation.mjs';
+import {publishPrivateItchPrefix,readPrivateItchCapture} from '../lib/private-itch-source.mjs';
 
 const settings={datasetId:'itch-fixture',instrumentId:'XNAS:EXAMPLE',symbol:'EXAMPLE',
  dayStartUtc:'2025-01-06T05:00:00.000Z',capturedAt:'2025-01-07T06:00:00.000Z',rightsReference:'FIXTURE'};
@@ -99,6 +100,22 @@ test('ITCH projection preserves exact order references and atomic framed replace
  const changed=structuredClone(normalized);
  changed.sourceFrames.ordinals[4]=changed.sourceFrames.ordinals[5];
  assert.throws(()=>normalizePrivateMbo(changed),/ordinal or replacement/);
+});
+
+test('bounded capture prefix extraction keeps the original bytes and refuses overwrite',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'researchos-itch-prefix-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const input=join(root,'large.binary'),output=join(root,'prefix.binary');
+ await writeFile(input,capture);
+ await truncate(input,18*1024*1024);
+ await assert.rejects(readPrivateItchCapture(input),/Extract a bounded/);
+ const extracted=await publishPrivateItchPrefix(input,output,7);
+ const exact=Buffer.concat([...prefix,replacement]);
+ assert.equal(extracted.bytes,exact.length);
+ assert.deepEqual(await readFile(output),exact);
+ assert.equal(decodeNasdaqItchDataset(exact,settings).normalized.sourceFrames.frameCount,7);
+ await assert.rejects(publishPrivateItchPrefix(input,output,6),{code:'EEXIST'});
+ assert.deepEqual(await readFile(output),exact);
 });
 
 test('ITCH archive and research only use complete source frames', {

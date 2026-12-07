@@ -1,4 +1,4 @@
-import {readNasdaqItchFrames} from './nasdaq-itch.mjs';
+import {maxItchCaptureBytes,readNasdaqItchFrames} from './nasdaq-itch.mjs';
 
 const headerSize=20;
 const endSession=65535;
@@ -7,7 +7,7 @@ const maxSequence=18446744073709551615n;
 // The local file retains complete downstream datagrams, each prefixed by its
 // two-byte big-endian datagram length. This outer framing belongs to ResearchOS.
 export function decodeMoldUdpCapture(bytes) {
- if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>4*1024*1024)throw new Error('Expected a bounded MoldUDP64 capture');
+ if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>maxItchCaptureBytes)throw new Error('Expected a bounded MoldUDP64 capture');
  let offset=0, packetCount=0, messageCount=0, sessionRaw=null, session=null;
  let firstSequence=null, expected=null, endOfSession=false;
  const payloads=[];

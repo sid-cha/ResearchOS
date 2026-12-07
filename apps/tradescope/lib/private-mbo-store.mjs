@@ -63,7 +63,7 @@ function normalizeSourceFrames(input,events) {
  const sequenced=input?.kind==='itch-moldudp64-v1';
  exactRecord(input,['kind','frameCount','ordinals','completeMessageDay',...(sequenced?['transport']:[])],'source frames');
  if(!['itch-file-ordinal-v1','itch-moldudp64-v1'].includes(input.kind)||!Number.isSafeInteger(input.frameCount)||
-    input.frameCount<1||input.frameCount>400000||typeof input.completeMessageDay!=='boolean'||
+    input.frameCount<1||input.frameCount>1500000||typeof input.completeMessageDay!=='boolean'||
     !Array.isArray(input.ordinals)||input.ordinals.length!==events.length) {
   throw new Error('Invalid ITCH source frame mapping');
  }
@@ -86,7 +86,7 @@ function normalizeSourceFrames(input,events) {
   const sequence=value=>typeof value==='string'&&/^[1-9][0-9]{0,19}$/.test(value)&&BigInt(value)<=18446744073709551615n;
   exactRecord(data,['session','packetCount','messageCount','firstSequence','lastSequence','endOfSession'],'source transport');
   if(typeof data.session!=='string'||!/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,9}$/.test(data.session)||
-     !Number.isSafeInteger(data.packetCount)||data.packetCount<1||data.packetCount>200000||
+     !Number.isSafeInteger(data.packetCount)||data.packetCount<1||data.packetCount>800000||
      data.messageCount!==input.frameCount||!sequence(data.firstSequence)||!sequence(data.lastSequence)||
      BigInt(data.lastSequence)-BigInt(data.firstSequence)+1n!==BigInt(input.frameCount)||typeof data.endOfSession!=='boolean') {
    throw new Error('Invalid ITCH MoldUDP64 sequence evidence');
