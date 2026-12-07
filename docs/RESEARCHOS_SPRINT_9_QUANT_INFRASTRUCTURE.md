@@ -21,20 +21,9 @@ Run `npm start` from `apps/tradescope`. Open **Markets → Intraday → Order Bo
 
 The fixture and API represent one synthetic instrument and venue. Nanoseconds and order IDs are decimal strings. Trade quantities and prices in native ticks are bounded integers. The native book processes add, replace, cancel, execute and reset records with strict chronology. A gap clears the state until a new reset. Explicit native errors prevent the browser from displaying reconstructed liquidity when the engine is unavailable. [Dataset contract](../contracts/market-data/mbo-dataset.schema.json) · [Event contract](../contracts/market-data/mbo-event.schema.json) · [Synthetic fixture](../apps/tradescope/data/synthetic-mbo-v1.json)
 
-## Cumulative development backlog
+## Current coverage
 
-| Epic | Current increment | Next tickets |
-| --- | --- | --- |
-| Architecture consolidation | Feature registry, proposed architecture decisions, versioned replay data | Shared provider and engine capability contracts. Shared experiment IDs and storage interface. |
-| DataCore | Validated synthetic dataset, event contract, event checksum and session metadata | Licensed venue adapter and rights metadata. Instrument aliases, session calendars, append-only manifests, Parquet persistence and local analytical queries. |
-| MarketCore | Native reconstruction at an exact cutoff, price-time queues, depth, and gap/reset handling | Venue-specific event semantics. Snapshot restore and journals. Multi-instrument orchestration and measured benchmarks. |
-| SimulationCore | Market or limit immediate-or-cancel sweep of displayed depth, fee calculation and unfilled quantity | Historical event clock with simulated order lifecycle. Latency, passive queue assumptions, cash and position ledger. |
-| QuantCore expansion | Existing OHLCV engine and parity checks, with separate spread and imbalance in the replay report | Reusable microstructure windows, execution-cost and risk calculations, independent reference comparison. |
-| StrategyCore | Maximum-spread execution rule at a chosen cutoff | Replay strategy across an event stream. Benchmarks, cost sensitivity, holdout periods and negative controls. |
-| TradeScope workspaces | Order Book Replay with event stepping, depth, execution form and report export | Dataset and saved-experiment selection, comparing runs, and linked results in existing research workspaces. |
-| Research agents | Existing TradeScope evidence tools | Dataset-scoped experiment execution, reproducibility report and adversarial checks. |
-
-The next integrated increment is to import one authorized venue dataset and run the same replay against it with a reproducible manifest. Then extend simulation across events with cash and position accounting. Comprehensive provider, load, browser, scientific and release validation remain separate from build and critical invariants.
+The [implementation register](RESEARCHOS_IMPLEMENTATION_REGISTER.md) records completed increments, source files, checks and remaining Jira scope across the eight epics. Engineering checks run throughout development. Authorized provider, large-scale, scientific, browser acceptance and release qualification follow in the consolidated validation phase.
 
 ## Stateful offline experiments
 
@@ -52,7 +41,7 @@ Cash and P&L use decimal strings in tick × quantity units. The journal records
 execution, skipped and expired orders, fees, cash and positions. Each order
 sweeps displayed liquidity once. Simulated consumption is reserved until reset
 without modifying historical depth. The model uses long-only positions and the
-final best bid as a mark. It provides no passive matching or liquidation model.
+final eligible best bid as a mark. A synthetic scenario can also include a single passive order. Open positions remain hypothetical at the cutoff.
 
 Pass `PRIVATE_ROOT DATASET_ID` to replay a verified local operator import. Use
 `--save EXPERIMENT_ROOT` before those arguments to save an immutable report in
@@ -67,8 +56,9 @@ canonical tickets, evidence and acceptance gaps.
 
 The Order Book Replay page also accepts queued synthetic orders through the
 selected event and exports the stateful report. Agent Desk adds a local
-synthetic review that repeats a reference experiment with higher fees and
-added latency. Private data and reports use the CLI.
+synthetic review with higher fees, added latency and an after-cutoff negative control.
+Local operators can reopen saved evidence and record an explicit research decision.
+Private market data and private market experiment reports use the CLI.
 
 The native QuantCore series API uses complete trailing windows, sample
 variance and covariance with denominator n − 1, linear quantiles, and
@@ -126,7 +116,7 @@ shares ahead. Only executions against later orders at the same price can
 produce a hypothetical fill once the shares ahead reach zero. A gap, reset or
 explicit cancellation stops the remainder, and the JSON export records event
 sequences, timestamps, fees and assumptions. This is an isolated study of the
-bundled synthetic feed with no account ledger for the passive order.
+bundled synthetic feed. Supply starting cash and any opening shares and basis to record its portfolio ledger.
 
 For immediate sweeps and stateful scenarios, select **Fill or kill** to require
 the entire quantity from available displayed depth at arrival. An incomplete
@@ -136,8 +126,8 @@ queue and fee calibration remain pending.
 
 ### Checkpoints, costs and evidence
 
-MarketCore supports versioned checkpoint restore with an authenticated source
-boundary at the caller. The synthetic replay API only resumes from frames
+MarketCore supports versioned checkpoint restore with a caller-controlled dataset
+boundary. The synthetic replay API only resumes from frames
 already reconstructed from the same bundled fixture. Restore preserves
 price-time priority and invalidates state at subsequent gaps. Use
 `bench_market_core 10000 1000` to measure a synthetic workload with 20,000
@@ -170,4 +160,19 @@ Retrospective markouts are separate from strategy inputs. A markout uses the
 midpoint a fixed number of events after a recorded execution, subject to the
 selected cutoff and uninterrupted book state. Positive values favor the
 historical resting side. Missing marks, gaps and resets leave samples
-ineligible. All browser analytics here use the synthetic fixture.
+ineligible. Browser replay uses bundled synthetic fixtures.
+
+
+### Volume schedules and inventory-target quoting
+
+The schedule can weight slices using a declared volume curve whose known sequence is at or before submission. A participation cap uses execution volume actually observed through each release and resets its available capacity at a gap or explicit reset. Outputs disclose held-back and unfilled shares separately and measure signed shortfall against the submission midpoint for filled shares plus net fees.
+
+The inventory-target study uses an eligible two-sided submission quote to post up to one buy or sell toward a specified share target. The quantity cap, latency and available funds or shares constrain admission. The study abstains when inventory already meets the target or the quote fails its eligibility rule. Fills follow the bounded synthetic passive model.
+
+### Benchmark-relative risk
+
+In **Market Hub → Watchlists → Portfolio risk**, choose an optional benchmark from the holdings and a 5–252 session window. The report includes the latest rolling beta, correlation, annualized volatility and annualized tracking error. Downloads contain up to 64 complete trailing windows. Both return series use the same eligible sessions and the declared price/total return basis. The report labels the C++ engine or NumPy reference fallback. A constant benchmark leaves beta and correlation unavailable.
+
+### Private source and partition audits
+
+The [private import decision](decisions/PRIVATE_MBO_IMPORT.md) covers source-byte verification, versioned receive clocks, Parquet queries and per-partition MarketCore audit. Private files and output remain operator-only. Receive-clock diagnostics preserve timestamps and identify coverage gaps without assuming the exchange and receiver clocks are synchronized.
