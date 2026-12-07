@@ -4,6 +4,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import http from 'node:http';
+import {createHash} from 'node:crypto';
 import {potashDossier} from '../lib/potash-case.mjs';
 import {createQuantRunStore} from '../lib/quant-runs.mjs';
 import {createQuantLabApi} from '../lib/quant-lab.mjs';
@@ -40,6 +41,31 @@ test('run persistence survives restart and preserves immutable strategy and stre
  assert.equal((await restarted.list('strategy'))[0].id,a.id);
  assert.equal((await restarted.get(b.id)).report.portfolioReturn,-.1);
  await assert.rejects(restarted.get('../../file'),{status:404});
+});
+test('saved-study transfer preserves IDs and rejects conflicting or damaged snapshots atomically',async t=>{
+ const dir=await workspace(t);
+ const source=createQuantRunStore(join(dir,'source.json'));
+ const target=createQuantRunStore(join(dir,'target.json'));
+ const strategy={study:'strategy',status:'available',methodVersion:'v1',inputs:{costBps:5},
+  net:{totalReturn:.02},inputSha256:'a'.repeat(64)};
+ const a=await source.append('Benchmark',strategy);
+ const b=await source.append('Shock',{...strategy,study:'stress',portfolioReturn:-.1});
+ const snapshot=await source.exportSnapshot();
+ await assert.rejects(target.importSnapshot({...snapshot,snapshotSha256:'0'.repeat(64)}),/checksum mismatch/);
+ const results=await Promise.all([target.importSnapshot(snapshot),target.importSnapshot(snapshot)]);
+ assert.deepEqual(results,[{imported:2,alreadyPresent:0},{imported:0,alreadyPresent:2}]);
+ assert.deepEqual(await target.get(a.id),await source.get(a.id));
+ assert.equal((await target.get(b.id)).report.inputSha256,strategy.inputSha256);
+ assert.deepEqual(await target.list('strategy'),await source.list('strategy'));
+ const other=createQuantRunStore(join(dir,'other.json'));
+ const c=await other.append('New study',strategy);
+ const {snapshotSha256,...altered}=structuredClone(snapshot);
+ altered.runs.push(await other.get(c.id));
+ altered.runs[0].name='Different record';
+ await assert.rejects(target.importSnapshot({...altered,
+  snapshotSha256:createHash('sha256').update(JSON.stringify(altered)).digest('hex')}),{status:409});
+ await assert.rejects(target.get(c.id),{status:404});
+ assert.deepEqual(await target.exportSnapshot(),snapshot);
 });
 test('quant requests send adjusted prices and FX and save only confirmed results',async t=>{
  const store=createQuantRunStore(join(await workspace(t),'runs.json'));

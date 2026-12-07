@@ -159,19 +159,19 @@ export async function privateRoot(root) {
  if (process.platform !== 'win32' && (info.mode & 0o077) !== 0) throw new Error('Private dataset directory must not grant group or other permissions');
  return actual;
 }
-export async function boundedRead(path) {
+export async function boundedRead(path,limit=maxBytes) {
  const f = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
  try {
   const info = await f.stat();
-  if (!info.isFile() || info.size > maxBytes) throw new Error('Expected a regular JSON file at most 4 MiB');
-  const buffer = Buffer.alloc(maxBytes+1);
+  if (!info.isFile() || info.size > limit) throw new Error('Expected a regular file within the input size limit');
+  const buffer = Buffer.alloc(limit+1);
   let pos=0;
   while(pos<buffer.length) {
    const {bytesRead}=await f.read(buffer,pos,buffer.length-pos,null);
    if(!bytesRead) break;
    pos+=bytesRead;
   }
-  if(pos>maxBytes) throw new Error('JSON exceeds 4 MiB');
+  if(pos>limit) throw new Error('File exceeds the input size limit');
   return buffer.subarray(0,pos);
  } finally {await f.close();}
 }
