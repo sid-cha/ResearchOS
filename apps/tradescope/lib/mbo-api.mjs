@@ -3,6 +3,7 @@ import {encodeMboEvents} from './mbo-dataset.mjs';
 import {DEFAULT_MBO_FIXTURE, listMboFixtures, loadMboFixture} from './mbo-fixtures.mjs';
 import {topOfBookMetrics, summarizeMboLiquidity, summarizeRetrospectiveMarkouts} from './mbo-liquidity.mjs';
 import {inspectMboQuality} from './mbo-quality.mjs';
+import {projectMboObservations} from './mbo-observations.mjs';
 import {runMboInventoryQuote} from './mbo-inventory-quote.mjs';
 import {runMboPassive} from './mbo-passive.mjs';
 import {runMboShockStudy} from './mbo-shock-study.mjs';
@@ -138,7 +139,7 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
     reply(res,200,{schemaVersion:1,defaultDatasetId:DEFAULT_MBO_FIXTURE,fixtures:listMboFixtures()});
     return true;
    }
-   const allowedByRoute = {dataset:[],quality:[],replay:replayParams,liquidity:['sequence','windowEvents','depthLevels'],
+   const allowedByRoute = {dataset:[],quality:[],replay:replayParams,observations:['sequence','depthLevels'],liquidity:['sequence','windowEvents','depthLevels'],
     markouts:['sequence','windowEvents','horizonEvents']};
    if (!Object.hasOwn(allowedByRoute,route)) throw fault('Unknown MarketCore endpoint', 404);
    const allowed = ['datasetId',...allowedByRoute[route]];
@@ -179,6 +180,7 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
    }
    const order = replayOrder(params);
    const maxSpreadTicks = params.has('maxSpreadTicks') ? integer(params.get('maxSpreadTicks'), 'Maximum spread', 0, 1000000000) : null;
+   const observationLevels=route==='observations'?integer(params.get('depthLevels')??'5','Depth levels',1,20):null;
    if (!snapshots.has(sequence)) {
     snapshots.set(sequence, replaySnapshot(cliPath, {dataset,input}, event, snapshots).catch(error => {
      snapshots.delete(sequence);
@@ -186,6 +188,10 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
     }));
    }
    const book = await snapshots.get(sequence);
+   if (observationLevels!==null) {
+    reply(res,200,projectMboObservations(dataset,book,observationLevels));
+    return true;
+   }
    const metrics = topOfBookMetrics(book);
    const decision = strategyDecision(metrics, maxSpreadTicks);
    const simulation = order && (!decision || decision.triggered) ? simulateMboSweep(book, order) : null;

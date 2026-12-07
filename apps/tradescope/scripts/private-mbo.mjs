@@ -2,15 +2,16 @@ import {resolve} from 'node:path';
 import {createMboIdentityRegistry} from '../lib/mbo-identity.mjs';
 import {boundedRead, importPrivateMbo, catalogPrivateMbo, readPrivateMbo, verifyPrivateMboSource} from '../lib/private-mbo-store.mjs';
 import {inspectMboQuality,inspectMboQualityBatch} from '../lib/mbo-quality.mjs';
+import {observeMboDataset} from '../lib/mbo-observations.mjs';
 import {runPrivateMboArchive, queryPrivateMboSessions} from '../lib/private-mbo-archive.mjs';
 
 const [command, root, ...args] = process.argv.slice(2);
 try {
- const arity = {import: 1, source: 2, quality: 1, catalog: 0, archive: 1, query: 4, received: 4, identity: 3, sessions: 4};
+ const arity = {import: 1, source: 2, quality: 1, observe: 3, catalog: 0, archive: 1, query: 4, received: 4, identity: 3, sessions: 4};
  const validArity = command==='quality-batch' ? args.length>=1&&args.length<=8 :
   Object.hasOwn(arity,command) && (args.length===arity[command] || command==='import'&&args.length===2);
  if (!root || !validArity) {
-  throw new Error('Usage: private-mbo.mjs import ROOT INPUT [RAW_SOURCE] | source ROOT ID RAW_SOURCE | quality ROOT ID | quality-batch ROOT ID [ID ...] | catalog ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | received ROOT ID VENUE INSTRUMENT RECEIVE_NS | identity ROOT ID REGISTRY PROVIDER_SYMBOL | sessions ROOT VENUE INSTRUMENT FROM_DAY THROUGH_DAY');
+  throw new Error('Usage: private-mbo.mjs import ROOT INPUT [RAW_SOURCE] | source ROOT ID RAW_SOURCE | quality ROOT ID | quality-batch ROOT ID [ID ...] | observe ROOT ID SEQUENCE DEPTH | catalog ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | received ROOT ID VENUE INSTRUMENT RECEIVE_NS | identity ROOT ID REGISTRY PROVIDER_SYMBOL | sessions ROOT VENUE INSTRUMENT FROM_DAY THROUGH_DAY');
  }
  const [input, venue, instrument, sequence] = args;
  let result;
@@ -29,6 +30,13 @@ try {
    return {manifest,events:normalized.events};
   }));
   result = await inspectMboQualityBatch(datasets);
+ } else if (command === 'observe') {
+  const [id,cutoff,depth]=args;
+  if (!/^[1-9][0-9]{0,9}$/.test(cutoff)||!/^([1-9]|1[0-9]|20)$/.test(depth)) {
+   throw new Error('Choose an observed sequence and 1 to 20 depth levels');
+  }
+  const {manifest,normalized}=await readPrivateMbo(root,id);
+  result=await observeMboDataset({manifest,events:normalized.events},Number(cutoff),Number(depth));
  }
  else if (command === 'sessions') {
   const [venue,instrument,fromDay,throughDay] = args;

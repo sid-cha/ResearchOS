@@ -299,6 +299,32 @@ test('native partition audit preserves independent books and identifies the firs
  await assert.rejects(inspectMboQualityBatch([good,good]),/unique MarketCore partitions/);
 });
 
+test('quote and market-by-price observations keep cutoff, provenance, and book types distinct', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async t=>{
+ const call=await withApi(t);
+ const observed=await call('observations?sequence=11&depthLevels=1');
+ assert.equal(observed.status,200);
+ const {quote,depth}=observed.body;
+ const {manifest}=await loadMboDataset();
+ assert.equal(quote.kind,'top-of-book-quote');
+ assert.equal(depth.kind,'market-by-price-snapshot');
+ assert.equal(quote.source.datasetSha256,manifest.sha256);
+ assert.equal(quote.source.kind,'derived-from-mbo');
+ assert.deepEqual(quote.bid,depth.bids[0]);
+ assert.equal(depth.bids.length,1);
+ assert.equal(depth.asks.length,1);
+ assert.equal(depth.truncated,true);
+ assert.deepEqual(Object.keys(depth.bids[0]),['priceTicks','quantity']);
+ const gap=(await call('observations?sequence=13')).body;
+ assert.equal(gap.depth.status,'awaiting-reset');
+ assert.deepEqual(gap.depth.bids,[]);
+ assert.equal(gap.quote.bid,null);
+ assert.equal((await call('observations?sequence=12')).status,404);
+ assert.equal((await call('observations?sequence=11&depthLevels=21')).status,400);
+ assert.equal((await call('observations?sequence=11&datasetId=private')).status,400);
+});
+
 test('passive queue consumes observed evidence once and stops at a gap or cancellation', {
  skip: process.env.REQUIRE_MARKET_CORE !== '1'
 }, async t => {

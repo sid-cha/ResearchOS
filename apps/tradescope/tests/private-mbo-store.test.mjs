@@ -137,6 +137,12 @@ test('receive cutoff CLI preserves clock coverage and legacy Parquet sequence se
  assert.equal(batch.partitions[0].datasetId,data.datasetId);
  assert.deepEqual(batch.partitions[0].instrument,data.instrument);
  await assert.rejects(cli('quality-batch',root,data.datasetId,data.datasetId),/unique dataset IDs/);
+ if(process.env.REQUIRE_MARKET_CORE==='1'){
+  const view=await cli('observe',root,data.datasetId,'3','1');
+  assert.equal(view.quote.status,'awaiting-reset');
+  assert.equal(view.depth.source.datasetSourceKind,'operator-import');
+  assert.equal(view.depth.source.datasetSha256,received.manifest.datasetSha256);
+ }
  const sequence=await cli('query',root,...selectors,'1');
  assert.deepEqual(sequence.actions,[{action:'reset',eventCount:1,firstSequence:1,lastSequence:1}]);
 });
