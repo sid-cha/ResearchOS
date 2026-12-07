@@ -304,7 +304,8 @@ const queued=[];
 const queuedList=byId('mboQueuedOrders');
 const scenarioStatus=byId('mboScenarioStatus'), scenarioOutput=byId('mboScenarioResults');
 const runScenario=byId('mboRunScenario'), exportScenario=byId('mboDownloadScenario');
-let scenarioReport;
+const reviewScenario=byId('mboReviewScenario');
+let scenarioReport, scenarioConfiguration;
 let executionSchedule, queuedPassive;
 const displayQueue=()=>queuedList.replaceChildren(...(executionSchedule?[
  element('li','Event '+executionSchedule.startSequence+' · '+executionSchedule.side+' '+executionSchedule.quantity+
@@ -389,8 +390,9 @@ function refreshSavedRuns(){
  }
  if(savedRuns.length>1)candidateSelect.selectedIndex=savedRuns.length-1;
 }
-function renderScenario(report){
+function renderScenario(report,configuration){
  scenarioReport=report;
+ scenarioConfiguration=configuration;
  scenarioStatus.textContent='Synthetic scenario through event '+report.throughSequence+
   (report.schedule?' · '+report.schedule.unreleasedQuantity+' shares remained unscheduled at the cutoff':'');
  scenarioOutput.replaceChildren(metrics([['Cash (tick × shares)',report.cashTicks],['Position (shares)',report.position],
@@ -427,6 +429,7 @@ function renderScenario(report){
   ])));
  }
  exportScenario.hidden=false;
+ reviewScenario.hidden=!configuration||Boolean(report.passive)||report.manifest.source.kind!=='synthetic'||!report.experiment;
  saveRun.disabled=false;
 }
 function storeRuns(proposed){
@@ -443,14 +446,14 @@ saveRun.addEventListener('click',()=>{
  if(savedRuns.length>=8){runStatus.textContent='This session holds up to eight runs. Export runs before clearing them.';return;}
  const name=byId('mboRunName').value.trim();
  if(!name){runStatus.textContent='Enter a run name.';return;}
- if(storeRuns([...savedRuns,{name,report:scenarioReport}]))runStatus.textContent='Run saved in this browser tab.';
+ if(storeRuns([...savedRuns,{name,report:scenarioReport,configuration:scenarioConfiguration}]))runStatus.textContent='Run saved in this browser tab.';
 });
 byId('mboClearRuns').addEventListener('click',()=>{
  if(storeRuns([]))runStatus.textContent='Saved runs cleared.';
 });
 byId('mboOpenRun').addEventListener('click',()=>{
  const selected=savedRuns[candidateSelect.selectedIndex];
- if(selected){renderScenario(selected.report);runStatus.textContent='Opened '+selected.name+'.';}
+ if(selected){renderScenario(selected.report,selected.configuration);runStatus.textContent='Opened '+selected.name+'.';}
 });
 byId('mboCompareRuns').addEventListener('click',async()=>{
  comparison.replaceChildren();
@@ -469,23 +472,33 @@ runScenario.addEventListener('click',async()=>{
  runScenario.disabled=true;
  saveRun.disabled=true;
  exportScenario.hidden=true;
+ reviewScenario.hidden=true;
  scenarioOutput.replaceChildren();
  scenarioStatus.textContent='Running synthetic scenario…';
  try{
-  const response=await fetch(endpoint+'scenario',{method:'POST',headers:{'Content-Type':'application/json'},
-   signal:AbortSignal.timeout(15000),body:JSON.stringify({
+  const configuration=structuredClone({
     datasetId:activeDataset, initialCashTicks:byId('mboScenarioCash').value, throughSequence:Number(sequence.value),
     ...(executionSchedule?{schedule:executionSchedule}:{orders:queued}),
     ...(queuedPassive?{passiveOrder:queuedPassive}:{})
-   })});
+  });
+  const response=await fetch(endpoint+'scenario',{method:'POST',headers:{'Content-Type':'application/json'},
+   signal:AbortSignal.timeout(15000),body:JSON.stringify(configuration)});
   const report=await response.json();
   if(!response.ok)throw Error(report.error||'Scenario unavailable');
-  renderScenario(report);
+  renderScenario(report,configuration);
  }catch(error){scenarioStatus.textContent=error.message;}
  finally{runScenario.disabled=false;}
 });
 exportScenario.addEventListener('click',()=>{
  if(scenarioReport)downloadReport(scenarioReport,'tradescope-scenario-'+scenarioReport.throughSequence+'.json');
+});
+reviewScenario.addEventListener('click',()=>{
+ if(!scenarioConfiguration||scenarioReport?.passive||!scenarioReport?.experiment)return;
+ try{
+  const draft={...scenarioConfiguration,expectedInputSha256:scenarioReport.experiment.inputSha256};
+  sessionStorage.setItem('tradescope.agent-scenario.v1',JSON.stringify(draft));
+  window.location.assign('/agent-desk.html#quant-review');
+ }catch{scenarioStatus.textContent='Browser session storage is unavailable. Export the scenario to keep its configuration.';}
 });
 const passiveForm=byId('mboPassiveForm'), passiveButton=byId('mboRunPassive');
 const passiveOutput=byId('mboPassiveResult'), passiveStatus=byId('mboPassiveStatus');

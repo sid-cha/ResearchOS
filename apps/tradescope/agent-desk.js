@@ -115,6 +115,18 @@ async function run(){
 }
 let quantitativeReview;
 const decisionForm=el('deskQuantDecision'), reviewId=el('deskQuantReviewId');
+const quantConfig=el('deskQuantConfig');
+if(window.location.hash==='#quant-review'){
+ try{
+  const key='tradescope.agent-scenario.v1';
+  const draft=sessionStorage.getItem(key);
+  if(draft){
+   sessionStorage.removeItem(key);
+   quantConfig.value=JSON.stringify(JSON.parse(draft),null,2);
+   text('deskQuantStatus','Scenario loaded from Order Book Replay. Start the review to verify its input fingerprint.');
+  }
+ }catch{}
+}
 function displayQuantReview(result){
  quantitativeReview=result;
  el('deskQuantExport').hidden=false;
@@ -176,7 +188,7 @@ el('deskQuantRun').addEventListener('click',async()=>{
  el('deskQuantExport').hidden=true;
  text('deskQuantStatus','Replaying the baseline, cost and latency challenges, and cutoff control…');
  try{
-  displayQuantReview(await api('quant-review',{method:'POST',body:JSON.parse(el('deskQuantConfig').value)}));
+  displayQuantReview(await api('quant-review',{method:'POST',body:JSON.parse(quantConfig.value)}));
  }catch(error){text('deskQuantStatus',error.message);}
  finally{button.disabled=false;}
 });

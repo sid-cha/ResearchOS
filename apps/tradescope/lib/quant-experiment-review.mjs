@@ -92,7 +92,10 @@ export async function reviewSyntheticExperiment(config) {
  const transitions = [];
  const stage = (name,status,details={}) => transitions.push({step:transitions.length+1,name,status,...details});
  stage('hypothesis','recorded',{question:'How does hypothetical execution change under higher commission or delayed arrival?'});
- const {datasetId=DEFAULT_MBO_FIXTURE,...scenario}=config;
+ const {datasetId=DEFAULT_MBO_FIXTURE,expectedInputSha256=null,...scenario}=config;
+ if (expectedInputSha256!==null && (typeof expectedInputSha256!=='string'||!/^[a-f0-9]{64}$/.test(expectedInputSha256))) {
+  throw new Error('Expected input fingerprint must be a SHA-256 hex digest');
+ }
  if (!listMboFixtures().some(fixture=>fixture.id===datasetId)) {
   const disposition='abstained-unsupported-dataset';
   stage('data-check','unsupported');
@@ -123,6 +126,13 @@ export async function reviewSyntheticExperiment(config) {
    requireNoExecution:true}
  ];
  const baselineAudit = auditMboScenario(baseline,dataset);
+ if (expectedInputSha256) {
+  baselineAudit.checks.push('Input fingerprint matches the supplied reference');
+  if (expectedInputSha256!==baseline.experiment.inputSha256) {
+   baselineAudit.status='failed';
+   baselineAudit.failures.push('reference-input-fingerprint-mismatch');
+  }
+ }
  stage('baseline','completed',{inputSha256:baseline.experiment.inputSha256});
  const challenges = [];
  if (baselineAudit.status === 'passed') {
@@ -149,7 +159,7 @@ export async function reviewSyntheticExperiment(config) {
  stage('report',disposition);
  return {
   schemaVersion:1, kind:'synthetic-experiment-review', disposition,
-  manifest:baseline.manifest, configuration:{datasetId,...sameInput},
+  manifest:baseline.manifest, configuration:{datasetId,...sameInput,...(expectedInputSha256?{expectedInputSha256}:{})},
   baseline:{...baselineEvidence,validation:baselineAudit}, challenges, transitions,
   limitations:['Bounded deterministic stress checks on a synthetic feed.',
    'Fees increase by up to five basis points and latency by up to one second. The negative control moves every arrival beyond the cutoff.',

@@ -214,6 +214,12 @@ test('Agent Desk runs bounded synthetic challenges behind its local-write guard'
  const {runMboScenario} = await import('../lib/mbo-scenario.mjs');
  const {auditMboScenario,reviewSyntheticExperiment} = await import('../lib/quant-experiment-review.mjs');
  const sample = await runMboScenario(dataset,JSON.parse(body));
+ const transferred=await reviewSyntheticExperiment({...JSON.parse(body),expectedInputSha256:sample.experiment.inputSha256});
+ assert.equal(transferred.baseline.validation.status,'passed');
+ const mismatched=await reviewSyntheticExperiment({...JSON.parse(body),expectedInputSha256:'a'.repeat(64)});
+ assert.equal(mismatched.disposition,'rejected-validation');
+ assert.deepEqual(mismatched.challenges,[]);
+ assert(mismatched.baseline.validation.failures.includes('reference-input-fingerprint-mismatch'));
  sample.journal[0].executionSequence=21;
  sample.journal[0].feeTicks=111;
  const audit=auditMboScenario(sample,dataset);
