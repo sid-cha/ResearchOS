@@ -54,7 +54,7 @@ export function evaluateWithPython(request,{
 }
 
 function checkedInputs(body,now){
- const {weights,asOf,horizon,confidence,blockLength}=body||{};
+ const {weights,asOf,horizon,confidence,blockLength,benchmarkSymbol,rollingWindow}=body||{};
  if(!weights||typeof weights!=='object'||Array.isArray(weights))throw issue('Enter weights for 1–10 US symbols');
  const entries=Object.entries(weights);
  if(entries.length<1||entries.length>10||
@@ -72,7 +72,13 @@ function checkedInputs(body,now){
  if(blockLength!==undefined&&(!Number.isInteger(blockLength)||blockLength<1||blockLength>horizon)){
   throw issue('Choose a bootstrap block length from 1 through the horizon');
  }
- return {weights,asOf,horizon,confidence,...(blockLength===undefined?{}:{blockLength})};
+ if(benchmarkSymbol!==undefined && (typeof benchmarkSymbol!=='string'||!Object.hasOwn(weights,benchmarkSymbol)||
+    !Number.isInteger(rollingWindow)||rollingWindow<5||rollingWindow>252) ||
+    benchmarkSymbol===undefined&&rollingWindow!==undefined){
+  throw issue('Choose a holding as the benchmark and a rolling window of 5–252 sessions');
+ }
+ return {weights,asOf,horizon,confidence,...(blockLength===undefined?{}:{blockLength}),
+  ...(benchmarkSymbol===undefined?{}:{benchmarkSymbol,rollingWindow})};
 }
 
 export function createPortfolioRiskApi({series,evaluate=evaluateWithPython,now=()=>new Date()}={}){

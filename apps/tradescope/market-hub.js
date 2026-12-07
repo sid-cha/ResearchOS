@@ -373,7 +373,13 @@ async function runRisk(event){
   status.textContent='Enter 1–10 symbols with weights totaling 100%.';
   return;
  }
- const request={weights,asOf:el('riskAsOf').value,horizon:Number(el('riskHorizon').value),confidence:Number(el('riskConfidence').value),blockLength:Number(el('riskBlockLength').value)};
+ const benchmarkSymbol=el('riskBenchmark').value.trim().toUpperCase();
+ if(benchmarkSymbol&&!Object.hasOwn(weights,benchmarkSymbol)){
+  status.textContent='Choose a benchmark from your holdings.';
+  return;
+ }
+ const request={weights,asOf:el('riskAsOf').value,horizon:Number(el('riskHorizon').value),confidence:Number(el('riskConfidence').value),blockLength:Number(el('riskBlockLength').value),
+  ...(benchmarkSymbol?{benchmarkSymbol,rollingWindow:Number(el('riskRollingWindow').value)}:{})};
  fields.disabled=true;
  status.textContent='Loading completed sessions and calculating scenario losses…';
  try{
@@ -403,6 +409,21 @@ async function runRisk(event){
    '.</p><p>Uses the latest contiguous common run and rebalances to fixed weights at zero cost. '+
    'The bootstrap samples '+request.blockLength+' consecutive session(s) per block and keeps same-day co-movement. '+
    'Prices exclude dividends and may reflect later split revisions.</p></details>';
+  if(benchmarkSymbol){
+   const relative=report.relativeRisk, latest=relative?.points?.at(-1);
+   el('riskResult').insertAdjacentHTML('beforeend',latest?
+    '<div class="table-panel"><table class="data-table"><caption>Relative to '+esc(benchmarkSymbol)+
+    ' over '+esc(relative.windowSessions)+' sessions ending '+esc(latest.lastSession)+'</caption><thead><tr>'+
+    '<th scope="col">Beta</th><th scope="col">Correlation</th><th scope="col">Annualized tracking error</th>'+
+    '<th scope="col">Annualized portfolio volatility</th></tr></thead><tbody><tr><td>'+
+    (validNum(latest.beta)?fmt(latest.beta):'—')+'</td><td>'+
+    (validNum(latest.correlation)?fmt(latest.correlation):'—')+'</td><td>'+
+    percent(latest.annualizedTrackingError)+'</td><td>'+percent(latest.annualizedPortfolioVolatility)+
+    '</td></tr></tbody></table></div><p class="micro">Engine '+esc(relative.engine.id)+
+    (relative.engine.version?' '+esc(relative.engine.version):'')+
+    ' · Download the report for the rolling series.</p>':
+    '<p class="micro">The selected benchmark window has too few aligned returns.</p>');
+  }
  }catch(error){
   status.textContent=error.message;
  }finally{

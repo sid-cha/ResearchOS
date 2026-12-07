@@ -27,7 +27,7 @@ std::optional<WindowStatistics> summarize_window(
             cross += delta * (paired[i] - paired_mean);
         }
     }
-    WindowStatistics result{static_cast<double>(mean), {}, {}, {}};
+    WindowStatistics result{static_cast<double>(mean), {}, {}, {}, {}};
     if (!std::isfinite(result.mean)) return std::nullopt;
     if (values.size() == 1) return result;
     const auto divisor = values.size() - 1;
@@ -35,7 +35,11 @@ std::optional<WindowStatistics> summarize_window(
     if (std::isfinite(sample_variance) && sample_variance >= 0) result.sample_variance = sample_variance;
     if (!paired.empty()) {
         const auto sample_covariance = static_cast<double>(cross / divisor);
+        const auto paired_sample_variance = static_cast<double>(paired_variance / divisor);
         if (std::isfinite(sample_covariance)) result.sample_covariance = sample_covariance;
+        if (std::isfinite(paired_sample_variance) && paired_sample_variance >= 0) {
+            result.paired_sample_variance = paired_sample_variance;
+        }
         if (variance > 0 && paired_variance > 0 && std::isfinite(variance) &&
             std::isfinite(paired_variance) && std::isfinite(cross)) {
             result.correlation = static_cast<double>(

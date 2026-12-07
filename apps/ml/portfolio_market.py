@@ -53,6 +53,9 @@ def evaluate_market_portfolio(request):
         "priceAdjustment": history["adjustment"], "currency": "USD",
     }
     options = {"as_of": cutoff, "horizon": request["horizon"], "confidence": request["confidence"]}
+    benchmark = request.get("benchmarkSymbol")
+    if benchmark is not None:
+        options.update(benchmark_symbol=benchmark, rolling_window=request.get("rollingWindow", 20))
     if len(observations) < request["horizon"]:
         report = {
             "schemaVersion": 1, "status": "insufficient-common-sessions",

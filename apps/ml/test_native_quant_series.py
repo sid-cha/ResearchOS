@@ -46,10 +46,12 @@ class NativeSeriesTest(TestCase):
         for index in (2, 3):
             stats = result["rollingStatistics"][index]
             self.assertAlmostEqual(stats["sampleCovariance"], covariance(x[index-2:index+1], y[index-2:index+1]))
+            self.assertAlmostEqual(stats["pairedSampleVariance"], variance(y[index-2:index+1]))
             self.assertAlmostEqual(stats["correlation"], correlation(x[index-2:index+1], y[index-2:index+1]))
         self.assertIsNone(result["rollingStatistics"][-1])
         constant = analyze_series(x, paired=[2]*len(x), window=3, alpha=.2, probability=.5)
         self.assertEqual(constant["rollingStatistics"][-1]["sampleCovariance"], 0)
+        self.assertEqual(constant["rollingStatistics"][-1]["pairedSampleVariance"], 0)
         self.assertIsNone(constant["rollingStatistics"][-1]["correlation"])
         with self.assertRaisesRegex(ValueError, "aligned"):
             analyze_series(x, paired=y[:-1], window=3, alpha=.2, probability=.5)

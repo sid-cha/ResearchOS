@@ -85,6 +85,8 @@
       <label>Horizon (sessions)<input id="riskHorizon" type="number" min="1" max="20" value="5" required></label>
       <label>Bootstrap block (sessions)<input id="riskBlockLength" type="number" min="1" max="5" value="1" required></label>
       <label>Confidence<select id="riskConfidence"><option value="0.95">95%</option><option value="0.975">97.5%</option><option value="0.99">99%</option></select></label>
+      <label>Benchmark holding (optional)<input id="riskBenchmark" maxlength="12" placeholder="SPY"></label>
+      <label>Rolling benchmark window (sessions)<input id="riskRollingWindow" type="number" min="5" max="252" value="20" required></label>
      </div>
     </div>
     <div class="form-actions">

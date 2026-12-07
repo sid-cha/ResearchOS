@@ -12,6 +12,7 @@ struct WindowStatistics {
     std::optional<double> sample_variance;
     std::optional<double> sample_covariance;
     std::optional<double> correlation;
+    std::optional<double> paired_sample_variance;
 };
 
 // Missing or non-finite values invalidate the window. A second series must

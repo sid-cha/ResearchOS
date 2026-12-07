@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
     constexpr std::size_t max_values = 100000;
     if (argc == 2 && std::string_view(argv[1]) == "--capabilities") {
         std::cout << R"({"schemaVersion":1,"engine":"quant-core-cpp","engineVersion":")" << QUANT_CORE_VERSION
-        << R"(","maxValues":100000,"maxWindow":4096,"maxWindowWork":10000000,"operations":["rollingStatistics","rollingPairedStatistics","ewma","simpleReturns","quantile","lastSampleZscore"]})" << '\n';
+        << R"(","maxValues":100000,"maxWindow":4096,"maxWindowWork":10000000,"operations":["rollingStatistics","rollingPairedStatistics","pairedSampleVariance","ewma","simpleReturns","quantile","lastSampleZscore"]})" << '\n';
         return 0;
     }
     try {
@@ -70,7 +70,8 @@ int main(int argc, char** argv) {
         const auto quantile = quant_core::linear_quantile(values, probability);
         const auto zscore = quant_core::last_sample_zscore(values);
         std::cout << std::setprecision(std::numeric_limits<double>::max_digits10)
-                  << R"({"schemaVersion":1,"engine":"quant-core-cpp","rollingStatistics":)";
+                  << R"({"schemaVersion":1,"engine":"quant-core-cpp","engineVersion":")"
+                  << QUANT_CORE_VERSION << R"(","rollingStatistics":)";
         array(rolling, [paired_mode](const auto& stats) {
             if (!stats) { std::cout << "null"; return; }
             std::cout << R"({"mean":)";
@@ -82,6 +83,8 @@ int main(int argc, char** argv) {
                 field(stats->sample_covariance);
                 std::cout << R"(,"correlation":)";
                 field(stats->correlation);
+                std::cout << R"(,"pairedSampleVariance":)";
+                field(stats->paired_sample_variance);
             }
             std::cout << '}';
         });

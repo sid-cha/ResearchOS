@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Aligned rolling benchmark risk report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "kind", "benchmarkSymbol", "windowSessions", "returnBasis", "periodsPerYear", "volatilityDegreesOfFreedom", "points", "status", "engine"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "kind": {"const": "rolling-benchmark-risk"},
+    "benchmarkSymbol": {"type": "string", "minLength": 1, "maxLength": 40},
+    "windowSessions": {"type": "integer", "minimum": 5, "maximum": 252},
+    "returnBasis": {"enum": ["price-return", "total-return", "synthetic"]},
+    "periodsPerYear": {"const": 252},
+    "volatilityDegreesOfFreedom": {"const": 1},
+    "status": {"enum": ["available", "insufficient-aligned-sessions"]},
+    "engine": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": {"enum": ["quant-core-cpp", "numpy-reference"]},
+        "version": {"type": ["string", "null"]}
+      }
+    },
+    "points": {
+      "type": "array", "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["firstSession", "lastSession", "sampleCovariance", "correlation", "beta", "annualizedTrackingError", "annualizedPortfolioVolatility"],
+        "properties": {
+          "firstSession": {"type": "string", "format": "date"},
+          "lastSession": {"type": "string", "format": "date"},
+          "sampleCovariance": {"type": "number"},
+          "correlation": {"type": ["number", "null"], "minimum": -1, "maximum": 1},
+          "beta": {"type": ["number", "null"]},
+          "annualizedTrackingError": {"type": "number", "minimum": 0},
+          "annualizedPortfolioVolatility": {"type": "number", "minimum": 0}
+        }
+      }
+    }
+  },
+  "if": {"properties": {"status": {"const": "available"}}},
+  "then": {"properties": {"engine": {"type": "object"}, "points": {"minItems": 1}}},
+  "else": {"properties": {"engine": {"type": "null"}, "points": {"maxItems": 0}}}
+}
