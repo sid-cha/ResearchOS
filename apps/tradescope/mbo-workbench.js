@@ -337,6 +337,18 @@ function clearPrivateReport(){
  privateStatus.textContent='';
  clearPrivate.hidden=true;
 }
+function renderPrivateCatalog(evidence){
+ if(!Array.isArray(evidence.datasets)||evidence.datasets.length>256)throw Error('Invalid private dataset catalog.');
+ privateStatus.textContent=evidence.selectionStatus==='missing'
+  ?'Dataset '+evidence.selectedId+' is missing from this catalog.'
+  :evidence.datasets.length+' private dataset(s). Source rights are operator-declared.';
+ if(!evidence.datasets.length)return;
+ privateOut.append(table(['Dataset','Venue','Sequences','Receive timestamps','Use'],evidence.datasets.map(row=>[
+  row.datasetId,row.instrument.venue,row.sequenceCoverage==='gaps-observed'?'Gaps observed':'No gaps observed',
+  row.receiveCoverage?row.receiveCoverage.recordedEvents+' recorded · '+row.receiveCoverage.missingEvents+' missing':'Unavailable',
+  row.permittedUse
+ ])));
+}
 clearPrivate.addEventListener('click',()=>{
  privateFile.value='';
  clearPrivateReport();
@@ -349,12 +361,19 @@ privateFile.addEventListener('change',async()=>{
  try{
   if(file.size>8*1024*1024)throw Error('Research report exceeds 8 MiB.');
   const {evidenceSha256,...evidence}=JSON.parse(await file.text());
+  if(evidence.schemaVersion!==1||!globalThis.crypto?.subtle||evidenceSha256!==await reportDigest(evidence)){
+   throw Error('Research report integrity or format check failed.');
+  }
+  if(generation!==privateGeneration)return;
+  if(evidence.kind==='private-mbo-catalog-status'){
+   renderPrivateCatalog(evidence);
+   return;
+  }
   const {datasetId,datasetSha256,quality,archive,run,report}=evidence;
-  if(evidence.schemaVersion!==1||evidence.kind!=='private-mbo-research-report'||
+  if(evidence.kind!=='private-mbo-research-report'||
      report?.kind!=='hypothetical-mbo-scenario'||report.manifest?.source?.kind!=='operator-import'||
      report.manifest.datasetId!==datasetId||report.manifest.datasetSha256!==datasetSha256||
-     quality?.datasetSha256!==datasetSha256||!archive?.parquetSha256||!globalThis.crypto?.subtle||
-     evidenceSha256!==await reportDigest(evidence)||run?.id!==await reportDigest(report)){
+     quality?.datasetSha256!==datasetSha256||!archive?.parquetSha256||run?.id!==await reportDigest(report)){
    throw Error('Research report integrity or format check failed.');
   }
   if(generation!==privateGeneration)return;

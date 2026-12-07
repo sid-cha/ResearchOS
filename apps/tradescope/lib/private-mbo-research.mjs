@@ -4,15 +4,21 @@ import {boundedRead, catalogPrivateMbo, importPrivateMbo, privateRoot, readPriva
 import {inspectMboQuality} from './mbo-quality.mjs';
 import {saveMboExperiment} from './mbo-experiments.mjs';
 
-export async function catalogPrivateMboResearch(root) {
+const evidenceDigest = evidence=>createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
+
+export async function catalogPrivateMboResearch(root, selectedId) {
+ if (selectedId!==undefined && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(selectedId)) throw new Error('Invalid dataset ID');
  const manifests = await catalogPrivateMbo(root);
- return {schemaVersion:1,kind:'private-mbo-catalog-status',
-  datasets:manifests.map(({datasetId,datasetSha256,instrument,session,eventCount,sequenceGaps,receiveCoverage,entitlementStatus,source})=>({
+ const selected=selectedId===undefined?manifests:manifests.filter(row=>row.datasetId===selectedId);
+ const evidence={schemaVersion:1,kind:'private-mbo-catalog-status',
+  ...(selectedId===undefined?{}:{selectedId,selectionStatus:selected.length?'available':'missing'}),
+  datasets:selected.map(({datasetId,datasetSha256,instrument,session,eventCount,sequenceGaps,receiveCoverage,entitlementStatus,source})=>({
    datasetId,datasetSha256,instrument,session,eventCount,sourceKind:source.kind,
    sequenceCoverage:sequenceGaps.length?'gaps-observed':'no-gaps-observed',
    receiveCoverage:receiveCoverage?{recordedEvents:receiveCoverage.recordedEvents,missingEvents:receiveCoverage.missingEvents}:null,
    entitlementStatus,permittedUse:source.permittedUse,redistribution:source.redistribution
   }))};
+ return {...evidence,evidenceSha256:evidenceDigest(evidence)};
 }
 
 export async function runPrivateMboResearch(root, {inputPath, configurationPath, runRoot, sourcePath}) {
@@ -40,5 +46,5 @@ export async function runPrivateMboResearch(root, {inputPath, configurationPath,
   import:{created:imported.created,sourceAttestation:imported.sourceAttestation??null},
   quality,archive:{version:archive.archiveVersion,created:archive.created,parquetSha256:archive.parquetSha256},
   run:{id,created},report};
- return {...evidence,evidenceSha256:createHash('sha256').update(JSON.stringify(evidence)).digest('hex')};
+ return {...evidence,evidenceSha256:evidenceDigest(evidence)};
 }

@@ -62,6 +62,11 @@ test('private research command links a reproducible run to archive and coverage 
  assert.equal(catalog.datasets[0].entitlementStatus,'operator-declared-unverified');
  assert.equal(catalog.datasets[0].sequenceCoverage,'no-gaps-observed');
  assert(!JSON.stringify(catalog).includes('TEST-ONLY'));
+ const missing=await cli('catalog-status',data,'missing');
+ assert.equal(missing.selectionStatus,'missing');
+ assert.deepEqual(missing.datasets,[]);
+ const {evidenceSha256:catalogSha,...catalogEvidence}=catalog;
+ assert.equal(createHash('sha256').update(JSON.stringify(catalogEvidence)).digest('hex'),catalogSha);
  const referencePath=join(directory,'checkpoints.json');
  const reference={schemaVersion:1,depthLevels:1,datasetSha256:first.datasetSha256,snapshots:[
   {sequence:1,status:'empty',bids:[],asks:[]},
