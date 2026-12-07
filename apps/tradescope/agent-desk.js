@@ -128,7 +128,7 @@ el('deskQuantRun').addEventListener('click',async()=>{
  button.disabled=true;
  report.hidden=true;
  el('deskQuantExport').hidden=true;
- text('deskQuantStatus','Replaying the baseline and two cost and latency challenges…');
+ text('deskQuantStatus','Replaying the baseline, cost and latency challenges, and cutoff control…');
  try{
   const result=await api('quant-review',{method:'POST',body:JSON.parse(el('deskQuantConfig').value)});
   quantitativeReview=result;

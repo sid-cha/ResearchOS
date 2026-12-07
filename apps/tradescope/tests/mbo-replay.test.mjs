@@ -175,6 +175,9 @@ test('Agent Desk runs bounded synthetic challenges behind its local-write guard'
  assert.equal(report.manifest.source.kind,'synthetic');
  assert.equal(report.baseline.fills,10);
  assert.equal(report.challenges[1].fills,0);
+ assert.equal(report.challenges[2].name,'After-cutoff negative control');
+ assert.equal(report.challenges[2].validation.status,'passed');
+ assert.equal(report.challenges[2].fills,0);
  assert.equal(report.baseline.validation.status,'passed');
  assert.match(report.baseline.inputSha256,/^[a-f0-9]{64}$/);
  assert.equal(report.transitions.at(-1).status,'human-review-required');
@@ -190,6 +193,16 @@ test('Agent Desk runs bounded synthetic challenges behind its local-write guard'
  assert(audit.failures.includes('fee-reconciliation-failed'));
  const abstained=await reviewSyntheticExperiment({initialCashTicks:'0',orders:[{sequence:11,side:'buy',quantity:1}]});
  assert.equal(abstained.disposition,'abstained-no-baseline-fills');
+ const schedule={startSequence:5,side:'buy',quantity:100,slices:4,intervalNs:'1000000000',
+  volumeProfile:{knownSequence:4,weights:[1,1,1,7]},maxParticipationBps:1000};
+ const sliced=await reviewSyntheticExperiment({initialCashTicks:'10000000',throughSequence:8,schedule});
+ assert.deepEqual(sliced.configuration.schedule,schedule);
+ assert.equal(sliced.baseline.fills,5);
+ assert(sliced.challenges.every(row=>row.schedule.withheldByParticipation===95 && row.validation.status==='passed'));
+ assert.equal(sliced.challenges.at(-1).scheduleBenchmark.filledQuantity,0);
+ const altered=await runMboScenario(dataset,{initialCashTicks:'10000000',throughSequence:8,schedule});
+ altered.schedule.releasedQuantity++;
+ assert(auditMboScenario(altered,dataset).failures.includes('schedule-quantity-reconciliation-failed'));
 });
 
 test('a fixed-time schedule releases bounded slices and reports quantities beyond the cutoff', {

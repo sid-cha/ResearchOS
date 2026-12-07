@@ -1,13 +1,13 @@
 import {loadMboDataset} from './mbo-dataset.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
-import {mboExecutionCosts} from './mbo-simulation.mjs';
 
 function evidence(report) {
  return {
   inputSha256:report.experiment.inputSha256, engineVersion:report.experiment.engine?.version ?? null,
   pnlTicks:report.pnlTicks, realizedPnlTicks:report.realizedPnlTicks,
   position:report.position, markedAtSequence:report.throughSequence,
-  fills:report.journal.flatMap(row => row.fills).reduce((sum,row) => sum+row.quantity,0)
+  fills:report.journal.flatMap(row => row.fills).reduce((sum,row) => sum+row.quantity,0),
+  ...(report.schedule ? {schedule:report.schedule,scheduleBenchmark:report.scheduleBenchmark} : {})
  };
 }
 
@@ -54,9 +54,12 @@ export function auditMboScenario(report, dataset) {
    errors.add('invalid-notional');
    continue;
   }
-  const fees = mboExecutionCosts(notional,order.feeBps,order.rebateBps);
-  if (fees.feeTicks !== row.feeTicks) errors.add('fee-reconciliation-failed');
-  cash -= BigInt(sign)*BigInt(notional)+BigInt(fees.feeTicks);
+  const gross = BigInt(notional);
+  const commission = (gross*BigInt(order.feeBps)+9999n)/10000n;
+  const rebate = gross*BigInt(order.rebateBps??0)/10000n;
+  const fee = commission-rebate;
+  if (fee !== BigInt(row.feeTicks)) errors.add('fee-reconciliation-failed');
+  cash -= BigInt(sign)*gross+fee;
   position += sign*total;
   if (String(cash) !== row.cashTicks || position !== row.position || cash < 0n || position < 0) {
    errors.add('portfolio-reconciliation-failed');
@@ -64,9 +67,20 @@ export function auditMboScenario(report, dataset) {
  }
  if (seen.size !== orders.size) errors.add('incomplete-order-journal');
  if (String(cash) !== report.cashTicks || position !== report.position) errors.add('closing-balance-mismatch');
+ if (report.schedule) {
+  const {quantity,releasedQuantity,unreleasedQuantity,releasedSlices} = report.schedule;
+  const {filledQuantity,unfilledQuantity,plannedQuantity} = report.scheduleBenchmark;
+  const journalQuantity = report.journal.flatMap(row=>row.fills).reduce((sum,fill)=>sum+fill.quantity,0);
+  if (releasedSlices !== report.orders.length || releasedQuantity !== report.orders.reduce((sum,order)=>sum+order.quantity,0) ||
+      releasedQuantity+unreleasedQuantity !== quantity || filledQuantity !== journalQuantity ||
+      filledQuantity > releasedQuantity || filledQuantity+unfilledQuantity !== quantity || plannedQuantity !== quantity) {
+   errors.add('schedule-quantity-reconciliation-failed');
+  }
+ }
  return {status:errors.size ? 'failed' : 'passed',checks:[
   'Synthetic dataset binding','Submission and arrival cutoff','Execution and quantity invariants',
-  'Limit and fee reconciliation','Cash and position reconciliation'
+  'Limit and fee reconciliation','Cash and position reconciliation',
+  ...(report.schedule ? ['Schedule release and completion reconciliation'] : [])
  ],failures:[...errors]};
 }
 
@@ -79,24 +93,41 @@ export async function reviewSyntheticExperiment(config) {
  stage('hypothesis','recorded',{question:'How does hypothetical execution change under higher commission or delayed arrival?'});
  const dataset = await loadMboDataset();
  stage('data-check','passed',{datasetId:dataset.manifest.datasetId,datasetSha256:dataset.manifest.sha256,source:'synthetic'});
- stage('specification','bounded',{maxEngineRuns:3,retryLimit:0});
+ stage('specification','bounded',{maxEngineRuns:4,retryLimit:0,negativeControl:'Arrivals after the observation cutoff'});
  const baseline = await runMboScenario(dataset,config);
  const {initialCashTicks, throughSequence} = baseline;
  const orders = baseline.orders.map(({id, ...order}) => order);
+ const schedule = baseline.schedule ? config.schedule : null;
+ const sameInput = {initialCashTicks,throughSequence,...(schedule ? {schedule} : {orders})};
+ const changeOrder = edit => schedule ? {...sameInput,schedule:edit(schedule)} :
+  {...sameInput,orders:orders.map(edit)};
+ const deadline = BigInt(dataset.events.find(event=>event.sequence===throughSequence).eventTimeNs) -
+  BigInt(dataset.events[0].eventTimeNs)+1n;
  const variants = [
-  {name:'Higher fees',orders:orders.map(order=>({...order,feeBps:Math.min(10000,order.feeBps+5)}))},
-  {name:'Added execution latency',orders:orders.map(order=>{
-   const delayed=BigInt(order.latencyNs)+1000000000n;
+  {name:'Higher fees',configuration:changeOrder(order=>({...order,feeBps:Math.min(10000,(order.feeBps??0)+5)}))},
+  {name:'Added execution latency',configuration:changeOrder(order=>{
+   const delayed=BigInt(order.latencyNs??'0')+1000000000n;
    return {...order,latencyNs:String(delayed>9999999999999999999n?9999999999999999999n:delayed)};
-  })}
+  })},
+  {name:'After-cutoff negative control',configuration:changeOrder(order=>({...order,latencyNs:String(deadline)})),
+   requireNoExecution:true}
  ];
  const baselineAudit = auditMboScenario(baseline,dataset);
  stage('baseline','completed',{inputSha256:baseline.experiment.inputSha256});
  const challenges = [];
  if (baselineAudit.status === 'passed') {
   for (const variant of variants) {
-   const report = await runMboScenario(dataset,{initialCashTicks,throughSequence,orders:variant.orders});
-   challenges.push({name:variant.name,...evidence(report),validation:auditMboScenario(report,dataset)});
+   const report = await runMboScenario(dataset,variant.configuration);
+   const validation = auditMboScenario(report,dataset);
+   if (variant.requireNoExecution) {
+    validation.checks.push('No execution or ledger change after cutoff');
+    if (report.position !== 0 || report.cashTicks !== initialCashTicks ||
+        report.journal.some(row=>row.executionSequence !== null || row.fills.length)) {
+     validation.status='failed';
+     validation.failures.push('after-cutoff-control-executed');
+    }
+   }
+   challenges.push({name:variant.name,...evidence(report),validation});
   }
  }
  stage('challenges',challenges.length ? 'completed' : 'skipped',{runs:challenges.length});
@@ -108,10 +139,10 @@ export async function reviewSyntheticExperiment(config) {
  stage('report',disposition);
  return {
   schemaVersion:1, kind:'synthetic-experiment-review', disposition,
-  manifest:baseline.manifest, configuration:{initialCashTicks,throughSequence,orders},
+  manifest:baseline.manifest, configuration:sameInput,
   baseline:{...baselineEvidence,validation:baselineAudit}, challenges, transitions,
   limitations:['Bounded deterministic stress checks on a synthetic feed.',
-   'Fees increase by up to five basis points and latency by up to one second.',
-   'The challenges test execution assumptions on one input. They do not test generalization or predictive performance.']
+   'Fees increase by up to five basis points and latency by up to one second. The negative control moves every arrival beyond the cutoff.',
+   'The challenges exercise execution assumptions on one synthetic dataset. Generalization and predictive performance remain unverified.']
  };
 }
