@@ -114,3 +114,22 @@ configurable momentum, a prior-window z-score mean-reversion rule, buy and hold,
 and no trade. Fixed rules start flat and use the same holdout dates and assumed
 one-way costs. Signals at one close execute at the next close. The analysis
 uses the price-return basis identified in the report.
+
+### Passive orders and fill-or-kill
+
+In **Order Book Replay**, open **Study a synthetic passive order**. Choose an
+observed submission event, use the replay selector as the cutoff, and enter a
+limit at a displayed level. Latency is applied before admission. A marketable
+limit is rejected. The queue study starts behind all displayed orders at that
+price. Quantity reductions and unchanged-priority replacements adjust the
+shares ahead. Only executions against later orders at the same price can
+produce a hypothetical fill once the shares ahead reach zero. A gap, reset or
+explicit cancellation stops the remainder, and the JSON export records event
+sequences, timestamps, fees and assumptions. This is an isolated study of the
+bundled synthetic feed with no account ledger for the passive order.
+
+For immediate sweeps and stateful scenarios, select **Fill or kill** to require
+the entire quantity from available displayed depth at arrival. An incomplete
+fill carries no fee, cash change or reserved depth. IOC remains the default.
+The simulation uses observed prices and an explicit estimated fee. Venue-specific
+queue and fee calibration remain pending.
