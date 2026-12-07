@@ -24,18 +24,19 @@ std::int64_t integer(std::string_view field) {
     return number;
 }
 
-std::array<std::string_view, 7> fields(std::string_view line) {
-    std::array<std::string_view, 7> result;
+template<std::size_t Count>
+std::array<std::string_view, Count> fields(std::string_view line) {
+    std::array<std::string_view, Count> result;
     for (std::size_t index = 0; index < result.size() - 1; ++index) {
         auto delimiter = line.find('\t');
         if (delimiter == std::string_view::npos) {
-            throw std::invalid_argument("Expected seven tab-separated fields");
+            throw std::invalid_argument("Unexpected number of tab-separated fields");
         }
         result[index] = line.substr(0, delimiter);
         line.remove_prefix(delimiter + 1);
     }
     if (line.find('\t') != std::string_view::npos || line.empty()) {
-        throw std::invalid_argument("Expected seven tab-separated fields");
+        throw std::invalid_argument("Unexpected number of tab-separated fields");
     }
     result.back() = line;
     return result;
@@ -103,14 +104,53 @@ void print_snapshot(const Snapshot& snapshot) {
     std::cout << "}\n";
 }
 
+using Line = std::array<char, max_event_bytes + 2>;
+
+std::string_view read_line(Line& buffer) {
+    if (!std::cin.getline(buffer.data(), buffer.size())) {
+        if (std::cin.bad() || (std::cin.fail() && !std::cin.eof())) {
+            throw std::invalid_argument("Market input exceeds line limit or stream failed");
+        }
+        return {};
+    }
+    const auto bytes = static_cast<std::size_t>(std::cin.gcount());
+    std::string_view line(buffer.data(), bytes - (std::cin.eof() ? 0 : 1));
+    if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+    if (line.empty() || line.size() > max_event_bytes) throw std::invalid_argument("Invalid market input line");
+    return line;
+}
+
+Snapshot read_checkpoint(Line& buffer) {
+    const auto header = fields<5>(read_line(buffer));
+    if (header[0] != "MBO-CHECKPOINT-1" || (header[3] != "ready" && header[3] != "awaiting_reset")) {
+        throw std::invalid_argument("Unknown checkpoint format");
+    }
+    const auto count = header[4] == "0" ? 0 : integer(header[4]);
+    if (count > static_cast<std::int64_t>(max_events)) throw std::invalid_argument("Checkpoint order limit exceeded");
+    Snapshot snapshot{integer(header[1]),integer(header[2]),header[3] == "ready",{},{}};
+    for (std::int64_t i = 0; i < count; ++i) {
+        const auto row = fields<4>(read_line(buffer));
+        auto& levels = side_for(row[0]) == Side::bid ? snapshot.bids : snapshot.asks;
+        const auto price = integer(row[1]);
+        const auto quantity = integer(row[3]);
+        if (quantity > max_sequence) throw std::invalid_argument("Checkpoint quantity out of range");
+        if (levels.empty() || levels.back().price_ticks != price) levels.push_back({price,0,{}});
+        levels.back().orders.push_back({std::string(row[2]),quantity});
+        levels.back().quantity += quantity;
+    }
+    return snapshot;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     try {
-        const bool batch = argc >= 2 && std::string_view(argv[1]) == "--frames";
+        const auto mode = argc >= 2 ? std::string_view(argv[1]) : std::string_view{};
+        const bool resume = mode == "--resume";
+        const bool batch = mode == "--frames" || resume;
         const int first = batch ? 2 : 1;
         if (argc <= first || (!batch && argc != 2) || argc - first > 128) {
-            throw std::invalid_argument("Usage: market_core_cli CUTOFF or --frames CUTOFF...");
+            throw std::invalid_argument("Usage: market_core_cli CUTOFF or --frames/--resume CUTOFF...");
         }
         std::vector<std::int64_t> cutoffs;
         for (int i = first; i < argc; ++i) {
@@ -122,16 +162,20 @@ int main(int argc, char** argv) {
         }
         std::size_t frame = 0;
         OrderBook book;
-        std::array<char, max_event_bytes + 2> buffer;
-        std::size_t event_count = 0;
-        while (std::cin.getline(buffer.data(), buffer.size())) {
-            auto bytes = static_cast<std::size_t>(std::cin.gcount());
-            std::string_view line(buffer.data(), bytes - (std::cin.eof() ? 0 : 1));
-            if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-            if (++event_count > max_events || line.size() > max_event_bytes) {
-                throw std::invalid_argument("Market dataset exceeds CLI limits");
+        Line buffer;
+        if (resume) {
+            auto state = read_checkpoint(buffer);
+            book.restore(state);
+            if (cutoffs.front() < state.sequence) throw std::invalid_argument("Cutoff precedes checkpoint");
+            if (cutoffs.front() == state.sequence) {
+                print_snapshot(state);
+                if (++frame == cutoffs.size()) return 0;
             }
-            auto row = fields(line);
+        }
+        std::size_t event_count = 0;
+        for (auto line = read_line(buffer); !line.empty(); line = read_line(buffer)) {
+            if (++event_count > max_events) throw std::invalid_argument("Market dataset exceeds CLI limits");
+            auto row = fields<7>(line);
             auto sequence = integer(row[0]);
             if (sequence > cutoffs[frame]) break;
             book.apply(parse_event(row, sequence));

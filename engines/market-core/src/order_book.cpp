@@ -141,6 +141,46 @@ void OrderBook::apply(const Event& event) {
     event_time_ns_ = event.event_time_ns;
 }
 
+void OrderBook::restore(const Snapshot& checkpoint) {
+    if (checkpoint.sequence <= 0 || checkpoint.sequence > max_field_value || checkpoint.event_time_ns <= 0 ||
+        (!checkpoint.ready && (!checkpoint.bids.empty() || !checkpoint.asks.empty()))) {
+        throw std::invalid_argument("Invalid checkpoint clock or readiness");
+    }
+    OrderBook restored;
+    std::size_t order_count = 0;
+    const auto restore_side = [&](const std::vector<PriceLevel>& levels, Side side) {
+        std::int64_t previous = 0;
+        for (const auto& level : levels) {
+            if (level.orders.empty() || (previous &&
+                (side == Side::bid ? level.price_ticks >= previous : level.price_ticks <= previous))) {
+                throw std::invalid_argument("Invalid checkpoint price level order");
+            }
+            previous = level.price_ticks;
+            std::int64_t quantity = 0;
+            for (const auto& order : level.orders) {
+                Event event{checkpoint.sequence, checkpoint.event_time_ns, Action::add,
+                    order.id, side, level.price_ticks, order.quantity};
+                validate(event);
+                if (++order_count > 4096 || restored.locations_.contains(order.id)) {
+                    throw std::invalid_argument("Duplicate or excessive checkpoint orders");
+                }
+                restored.add(event);
+                quantity += order.quantity;
+            }
+            if (quantity != level.quantity) throw std::invalid_argument("Invalid checkpoint level quantity");
+        }
+    };
+    restore_side(checkpoint.bids, Side::bid);
+    restore_side(checkpoint.asks, Side::ask);
+    // The locations retain iterators into the list nodes as the maps are swapped.
+    bids_.swap(restored.bids_);
+    asks_.swap(restored.asks_);
+    locations_.swap(restored.locations_);
+    sequence_ = checkpoint.sequence;
+    event_time_ns_ = checkpoint.event_time_ns;
+    ready_ = checkpoint.ready;
+}
+
 Snapshot OrderBook::snapshot() const {
     Snapshot result{sequence_, event_time_ns_, ready_, {}, {}};
     result.bids.reserve(bids_.size());

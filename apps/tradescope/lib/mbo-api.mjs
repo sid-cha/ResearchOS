@@ -66,6 +66,22 @@ async function scenarioConfiguration(req) {
  catch { throw fault('Invalid scenario JSON'); }
 }
 
+async function replaySnapshot(cliPath, {dataset,input}, event, snapshots) {
+ // The resume state always comes from the same immutable fixture.
+ const previous = dataset.events.findLast(row => row.sequence < event.sequence && snapshots.has(row.sequence));
+ if (previous) {
+  try {
+   const checkpoint = await snapshots.get(previous.sequence);
+   const suffix = dataset.events.filter(row => row.sequence > previous.sequence && row.sequence <= event.sequence);
+   return (await reconstructMbo(cliPath, encodeMboEvents(suffix), [event], checkpoint))[0];
+  } catch (error) {
+   if (error.status === 503) throw error;
+   // Older installed binaries and invalid resume frames can use cold replay.
+  }
+ }
+ return (await reconstructMbo(cliPath, input, [event]))[0];
+}
+
 export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
  let fixture;
  let scenarioRunning = false;
@@ -120,7 +136,7 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
    const order = replayOrder(params);
    const maxSpreadTicks = params.has('maxSpreadTicks') ? integer(params.get('maxSpreadTicks'), 'Maximum spread', 0, 1000000000) : null;
    if (!snapshots.has(sequence)) {
-    snapshots.set(sequence, reconstructMbo(cliPath, input, [event]).then(([book]) => book).catch(error => {
+    snapshots.set(sequence, replaySnapshot(cliPath, {dataset,input}, event, snapshots).catch(error => {
      snapshots.delete(sequence);
      throw error;
     }));

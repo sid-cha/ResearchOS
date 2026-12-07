@@ -49,6 +49,7 @@ public:
 
     void apply(const Event& event);
     Snapshot snapshot() const;
+    void restore(const Snapshot& checkpoint);
 
 private:
     struct Level {

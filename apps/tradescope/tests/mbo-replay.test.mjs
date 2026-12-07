@@ -262,3 +262,21 @@ test('execution costs preserve depth identity and reject adverse prices beyond t
  assert.equal(reserved.fills.length,0);
  assert.equal(report.cashTicks,'7747974');
 });
+
+test('native checkpoint resume preserves full replay across exact, gap and reset cutoffs', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async () => {
+ const {defaultMarketCoreBinary,reconstructMbo} = await import('../lib/market-core.mjs');
+ const {encodeMboEvents} = await import('../lib/mbo-dataset.mjs');
+ const {events} = await loadMboDataset();
+ const selected = [9,11,13,15,21].map(seq=>events.find(event=>event.sequence===seq));
+ const cli = defaultMarketCoreBinary();
+ const cold = await reconstructMbo(cli,encodeMboEvents(events),selected);
+ const resumed = await reconstructMbo(cli,encodeMboEvents(events.filter(event=>event.sequence>9)),selected,cold[0]);
+ assert.deepEqual(resumed,cold);
+ const stale = await reconstructMbo(cli,encodeMboEvents(events.filter(event=>event.sequence>13)),selected.slice(2),cold[2]);
+ assert.deepEqual(stale,cold.slice(2));
+ const corrupt = structuredClone(cold[0]);
+ corrupt.bids[0].orders[0].orderId = corrupt.asks[0].orders[0].orderId;
+ await assert.rejects(reconstructMbo(cli,'',[selected[0]],corrupt),/reconstruct/);
+});

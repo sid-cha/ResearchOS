@@ -58,6 +58,29 @@ void reconstruct() {
             "A fill should remove an empty price level");
 }
 
+void restore_checkpoint() {
+    OrderBook source;
+    source.apply({1, 10, Action::reset, {}, Side::bid, 0, 0});
+    source.apply({2, 11, Action::add, "1", Side::bid, 100, 3});
+    source.apply({3, 12, Action::add, "2", Side::bid, 100, 5});
+    OrderBook resumed;
+    resumed.restore(source.snapshot());
+    auto corrupt = source.snapshot();
+    corrupt.bids[0].quantity = 9;
+    bool rejected = false;
+    try {
+        resumed.restore(corrupt);
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    require(rejected && resumed.snapshot().bids[0].quantity == 8,
+            "Malformed restore must leave the prior book intact");
+    resumed.apply({4, 13, Action::execute, "1", Side::bid, 0, 3});
+    require(resumed.snapshot().bids[0].orders[0].id == "2", "Restored order iterators should support reductions");
+    resumed.apply({6, 14, Action::add, "3", Side::ask, 102, 1});
+    require(!resumed.snapshot().ready, "Resumed replay must still detect gaps");
+}
+
 void recover_after_gap() {
     OrderBook book;
     book.apply({8, 11, Action::add, "1", Side::bid, 100, 20});
@@ -83,6 +106,7 @@ void recover_after_gap() {
 int main() {
     try {
         reconstruct();
+        restore_checkpoint();
         recover_after_gap();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
