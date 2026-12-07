@@ -26,6 +26,8 @@ test('synthetic replay advertises its versioned data and reports a missing nativ
  assert.deepEqual(body, dataset);
  assert.equal(body.manifest.source.kind, 'synthetic');
  assert.match(body.manifest.sha256, /^[a-f0-9]{64}$/);
+ const capability = await call('capabilities');
+ assert.deepEqual(capability.body,{schemaVersion:1,engine:'market-core-cpp',status:'unavailable',reason:'binary-unavailable'});
  const unavailable = await call('replay?sequence=' + body.manifest.firstSequence);
  assert.equal(unavailable.status, 503);
  assert.match(unavailable.body.error, /Build the MarketCore CLI/);
@@ -37,6 +39,10 @@ test('native replay keeps sequence gaps and hypothetical executions distinct', {
 }, async t => {
  const call = await withApi(t);
  const {body: dataset} = await call('dataset');
+ const capability = await call('capabilities');
+ assert.equal(capability.body.status,'available');
+ assert.match(capability.body.engineVersion,/^\d+\.\d+\.\d+$/);
+ assert.equal(capability.body.checkpointVersion,1);
  const scenario = 'replay?sequence=11&side=buy&quantity=200&feeBps=5';
  const {status, body: replay} = await call(scenario);
  assert.equal(status, 200);

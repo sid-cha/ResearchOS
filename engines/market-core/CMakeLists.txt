@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(market_core VERSION 0.1.0 LANGUAGES CXX)
+project(market_core VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,6 +10,12 @@ target_include_directories(market_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/includ
 
 add_executable(market_core_cli src/market_core_cli.cpp)
 target_link_libraries(market_core_cli PRIVATE market_core)
+target_compile_definitions(market_core_cli PRIVATE MARKET_CORE_VERSION="${PROJECT_VERSION}")
+
+add_executable(bench_market_core benchmarks/bench_market_core.cpp)
+target_link_libraries(bench_market_core PRIVATE market_core)
+target_compile_definitions(bench_market_core PRIVATE MARKET_CORE_VERSION="${PROJECT_VERSION}"
+  MARKET_CORE_COMPILER="${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}")
 
 include(CTest)
 if(BUILD_TESTING)

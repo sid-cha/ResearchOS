@@ -146,6 +146,13 @@ Snapshot read_checkpoint(Line& buffer) {
 int main(int argc, char** argv) {
     try {
         const auto mode = argc >= 2 ? std::string_view(argv[1]) : std::string_view{};
+        if (mode == "--capabilities" && argc == 2) {
+            std::cout << R"({"schemaVersion":1,"engine":"market-core-cpp","engineVersion":")"
+                      << MARKET_CORE_VERSION
+                      << R"(","protocolVersion":1,"checkpointVersion":1,"maxEvents":4096,"maxFrames":128})"
+                      << '\n';
+            return 0;
+        }
         const bool resume = mode == "--resume";
         const bool batch = mode == "--frames" || resume;
         const int first = batch ? 2 : 1;

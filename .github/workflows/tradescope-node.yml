@@ -74,6 +74,7 @@ jobs:
           cmake -S engines/market-core -B engines/market-core/build -DCMAKE_BUILD_TYPE=Debug
           cmake --build engines/market-core/build --parallel 2
           ctest --test-dir engines/market-core/build --output-on-failure
+          engines/market-core/build/bench_market_core 200 64
       - name: Check synthetic replay through the TradeScope API
         env:
           REQUIRE_MARKET_CORE: '1'

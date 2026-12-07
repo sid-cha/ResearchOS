@@ -1,4 +1,4 @@
-import {reconstructMbo, defaultMarketCoreBinary} from './market-core.mjs';
+import {reconstructMbo, defaultMarketCoreBinary, createMarketCoreCapabilityProbe} from './market-core.mjs';
 import {encodeMboEvents, loadMboDataset} from './mbo-dataset.mjs';
 import {runMboPassive} from './mbo-passive.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
@@ -83,6 +83,7 @@ async function replaySnapshot(cliPath, {dataset,input}, event, snapshots) {
 }
 
 export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
+ const marketCoreCapability = createMarketCoreCapabilityProbe(cliPath);
  let fixture;
  let scenarioRunning = false;
  const snapshots = new Map();
@@ -116,6 +117,11 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
     return true;
    }
    if (req.method !== 'GET') throw fault('MarketCore endpoints are read only', 405);
+   if (route === 'capabilities') {
+    if (params.size) throw fault('Unsupported MarketCore capability query');
+    reply(res,200,{schemaVersion:1,...await marketCoreCapability()});
+    return true;
+   }
    if (route !== 'dataset' && route !== 'replay') throw fault('Unknown MarketCore endpoint', 404);
    const allowed = route === 'dataset' ? [] : replayParams;
    if ([...params.keys()].some(key => !allowed.includes(key) || params.getAll(key).length !== 1)) {
