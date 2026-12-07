@@ -1,13 +1,13 @@
 import {resolve} from 'node:path';
 import {createMboIdentityRegistry} from '../lib/mbo-identity.mjs';
-import {boundedRead, importPrivateMbo, catalogPrivateMbo, readPrivateMbo} from '../lib/private-mbo-store.mjs';
+import {boundedRead, importPrivateMbo, catalogPrivateMbo, readPrivateMbo, verifyPrivateMboSource} from '../lib/private-mbo-store.mjs';
 import {runPrivateMboArchive, queryPrivateMboSessions} from '../lib/private-mbo-archive.mjs';
 
 const [command, root, ...args] = process.argv.slice(2);
 try {
- const arity = {import: 1, catalog: 0, archive: 1, query: 4, identity: 3, sessions: 4};
- if (!root || !Object.hasOwn(arity, command) || args.length !== arity[command]) {
-  throw new Error('Usage: private-mbo.mjs import ROOT INPUT | catalog ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | identity ROOT ID REGISTRY PROVIDER_SYMBOL | sessions ROOT VENUE INSTRUMENT FROM_DAY THROUGH_DAY');
+ const arity = {import: 1, source: 2, catalog: 0, archive: 1, query: 4, identity: 3, sessions: 4};
+ if (!root || !Object.hasOwn(arity, command) || (args.length !== arity[command] && !(command==='import' && args.length===2))) {
+  throw new Error('Usage: private-mbo.mjs import ROOT INPUT [RAW_SOURCE] | source ROOT ID RAW_SOURCE | catalog ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | identity ROOT ID REGISTRY PROVIDER_SYMBOL | sessions ROOT VENUE INSTRUMENT FROM_DAY THROUGH_DAY');
  }
  const [input, venue, instrument, sequence] = args;
  let result;

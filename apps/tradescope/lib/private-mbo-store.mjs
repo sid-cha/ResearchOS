@@ -91,6 +91,34 @@ export async function boundedRead(path) {
   return buffer.subarray(0,pos);
  } finally {await f.close();}
 }
+export async function verifyPrivateMboSource(manifest, sourcePath) {
+ const file = await open(resolve(sourcePath),constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+ try {
+  const before = await file.stat({bigint:true});
+  if (!before.isFile() || before.size <= 0n || before.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+   throw new Error('Expected a nonempty regular provider source file');
+  }
+  const hash = createHash('sha256');
+  const chunk = Buffer.alloc(256*1024);
+  const limit = Number(before.size);
+  let offset = 0;
+  while (offset < limit) {
+   const {bytesRead} = await file.read(chunk,0,Math.min(chunk.length,limit-offset),offset);
+   if (!bytesRead) throw new Error('Provider source changed during verification');
+   hash.update(chunk.subarray(0,bytesRead));
+   offset += bytesRead;
+  }
+  const after = await file.stat({bigint:true});
+  if (after.size !== before.size || after.mtimeNs !== before.mtimeNs || after.ctimeNs !== before.ctimeNs) {
+   throw new Error('Provider source changed during verification');
+  }
+  const sourceSha256 = hash.digest('hex');
+  if (sourceSha256 !== manifest.source.sourceSha256) throw new Error('Provider source checksum mismatch');
+  return {schemaVersion:1,kind:'operator-source-byte-match',datasetSha256:manifest.datasetSha256,
+   sourceSha256,sourceBytes:String(before.size)};
+ } finally {await file.close();}
+}
+
 function fileName(id) {
  if (typeof id !== 'string' || !idPattern.test(id)) throw new Error('Invalid dataset ID');
  return id+'.json';
@@ -104,9 +132,10 @@ async function readStored(root,id) {
  }
  return checked;
 }
-export async function importPrivateMbo(root,inputPath) {
+export async function importPrivateMbo(root,inputPath,{sourcePath} = {}) {
  const dir=await privateRoot(root);
  const data=normalizePrivateMbo(JSON.parse((await boundedRead(resolve(inputPath))).toString('utf8')));
+ const sourceAttestation=sourcePath === undefined ? {} : {sourceAttestation:await verifyPrivateMboSource(data.manifest,sourcePath)};
  const id=data.manifest.datasetId;
  const target=join(dir,fileName(id));
  const tmp=join(dir,'.import-'+randomUUID());
@@ -121,9 +150,9 @@ export async function importPrivateMbo(root,inputPath) {
    if(err.code!=='EEXIST') throw err;
    const existing=await readStored(dir,id);
    if(existing.manifest.datasetSha256!==data.manifest.datasetSha256) throw new Error('Dataset ID already exists with different content');
-   return {created:false,manifest:existing.manifest};
+   return {created:false,manifest:existing.manifest,...sourceAttestation};
   }
-  return {created:true,manifest:data.manifest};
+  return {created:true,manifest:data.manifest,...sourceAttestation};
  } finally {await unlink(tmp);}
 }
 export async function catalogPrivateMbo(root) {

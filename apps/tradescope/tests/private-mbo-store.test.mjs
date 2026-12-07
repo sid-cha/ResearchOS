@@ -133,3 +133,24 @@ test('private archive session queries report incomplete coverage and reject over
  await importPrivateMbo(root,input);
  await assert.rejects(queryPrivateMboSessions(root,filter),/Overlapping/);
 });
+
+test('private import optionally verifies original source bytes before storing a dataset',async t=>{
+ const {createHash} = await import('node:crypto');
+ const {verifyPrivateMboSource} = await import('../lib/private-mbo-store.mjs');
+ const root = await mkdtemp(join(tmpdir(),'researchos-private-source-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const path = join(root,'input.data'), original = join(root,'original.raw');
+ const raw = Buffer.concat([Buffer.alloc(256*1024,0xff),Buffer.from([0,1,2,3,4])]);
+ const f = fixture();
+ f.source.sourceSha256 = createHash('sha256').update(raw).digest('hex');
+ await writeFile(path,JSON.stringify(f));
+ await writeFile(original,Buffer.from('wrong bytes'));
+ await assert.rejects(importPrivateMbo(root,path,{sourcePath:original}),/checksum mismatch/);
+ assert.equal((await catalogPrivateMbo(root)).length,0);
+ await writeFile(original,raw);
+ const imported = await importPrivateMbo(root,path,{sourcePath:original});
+ assert.equal(imported.sourceAttestation.sourceBytes,String(raw.length));
+ assert.equal(imported.sourceAttestation.datasetSha256,imported.manifest.datasetSha256);
+ assert.deepEqual(await verifyPrivateMboSource(imported.manifest,original),imported.sourceAttestation);
+ assert.equal(imported.manifest.entitlementStatus,'operator-declared-unverified');
+});
