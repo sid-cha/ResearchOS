@@ -37,6 +37,7 @@ import {createResearchDataApi} from './lib/research-data.mjs';
 import {createMacroReleases} from './lib/macro-releases.mjs';
 import {addDays as researchDayOffset,createFredResearchObservations} from './lib/research-provider.mjs';
 import {createQuantLabApi} from './lib/quant-lab.mjs';
+import {createResearchEngineCatalog} from './lib/research-engine-catalog.mjs';
 import {createMboApi} from './lib/mbo-api.mjs';
 import {createMarketHub,createMarketHubApi} from './lib/market-hub.mjs';
 import {createPortfolioRiskApi} from './lib/portfolio-risk-api.mjs';
@@ -146,7 +147,7 @@ const defaultProviderControl=createProviderControl({probes:{
  'federal-register':async()=>{const r=await defaultCommodityWorkbench.feed('potash');
   return {count:r.results.length};}
 }});
-const defaultProviderControlApi=createProviderControlApi({service:defaultProviderControl});
+const defaultProviderControlApi=createProviderControlApi({service:defaultProviderControl,engineCatalog:createResearchEngineCatalog()});
 const sharedMacroVintage=createMacroVintage();
 const defaultMacroVintageApi=createMacroVintageApi({service:sharedMacroVintage});
 const sharedLongHistoryMarket=createLongHistoryMarket();

@@ -39,7 +39,15 @@ async function refresh(){
   by('status').textContent='Local configuration inventory. Live checks are manual and can be rate-limited by external providers.';
  }catch(e){by('status').textContent=e.message;by('sourceRows').innerHTML='<tr><td colspan="7">'+esc(e.message)+'</td></tr>';}
 }
-by('refresh').addEventListener('click',()=>{void refresh();});
+async function refreshEngines(){
+ try{
+  const {engines}=await api('engines');
+  by('engineRows').innerHTML=engines.map(engine=>'<tr><td>'+esc(engine.label)+'</td><td>'+
+   (engine.status==='available'?'Available':'Unavailable')+'</td><td>'+esc(engine.engineVersion??'—')+
+   '</td><td>'+(engine.fallbackAvailable?'JavaScript reference':'—')+'</td></tr>').join('');
+ }catch(error){by('engineRows').innerHTML='<tr><td colspan="4">'+esc(error.message)+'</td></tr>';}
+}
+by('refresh').addEventListener('click',()=>{void refresh();void refreshEngines();});
 by('sourceRows').addEventListener('click',async e=>{
  const button=e.target.closest('[data-probe]');if(!button||pending)return;
  const id=button.dataset.probe;pending=id;
@@ -54,4 +62,5 @@ by('sourceRows').addEventListener('click',async e=>{
  finally{pending=null;await refresh();}
 });
 void refresh();
+void refreshEngines();
 })();

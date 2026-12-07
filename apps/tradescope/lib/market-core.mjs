@@ -1,5 +1,6 @@
 import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {createNativeCapabilityProbe} from './native-capability.mjs';
 import {fault} from './research-provider.mjs';
 
 export function defaultMarketCoreBinary() {
@@ -48,26 +49,11 @@ function encodeCheckpoint(checkpoint) {
 }
 
 export function createMarketCoreCapabilityProbe(cli = defaultMarketCoreBinary()) {
- let pending;
- let expiresAt = 0;
- return () => {
-  if (pending && Date.now() < expiresAt) return pending;
-  expiresAt = Date.now() + 30000;
-  pending = new Promise(resolve => {
-   execFile(cli,['--capabilities'],{timeout:2000,maxBuffer:16384,windowsHide:true},(error, stdout) => {
-    const unavailable = reason => resolve({engine:'market-core-cpp',status:'unavailable',reason});
-    if (error) return unavailable(error.code === 'ENOENT' || error.code === 'EACCES' ? 'binary-unavailable' : 'probe-failed');
-    try {
-     const output = JSON.parse(stdout);
-     if (output.schemaVersion !== 1 || output.engine !== 'market-core-cpp' || output.protocolVersion !== 1 ||
-         output.checkpointVersion !== 1 || !/^\d+\.\d+\.\d+$/.test(output.engineVersion ?? '') ||
-         !Number.isSafeInteger(output.maxEvents) || output.maxEvents < 1 ||
-         !Number.isSafeInteger(output.maxFrames) || output.maxFrames < 1) return unavailable('unsupported-protocol');
-     const {engine,engineVersion,protocolVersion,checkpointVersion,maxEvents,maxFrames} = output;
-     resolve({engine,status:'available',engineVersion,protocolVersion,checkpointVersion,maxEvents,maxFrames});
-    } catch { unavailable('unsupported-protocol'); }
-   });
-  });
-  return pending;
- };
+ return createNativeCapabilityProbe({cli,engine:'market-core-cpp',decode(output){
+  const {protocolVersion,checkpointVersion,maxEvents,maxFrames} = output;
+  if (protocolVersion !== 1 || checkpointVersion !== 1 ||
+      !Number.isSafeInteger(maxEvents) || maxEvents < 1 ||
+      !Number.isSafeInteger(maxFrames) || maxFrames < 1) return null;
+  return {protocolVersion,checkpointVersion,maxEvents,maxFrames};
+ }});
 }

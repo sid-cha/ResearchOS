@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createResearchEngineCatalog} from '../lib/research-engine-catalog.mjs';
 import {createProviderControl,createProviderControlApi} from '../lib/provider-control.mjs';
 
 const date=()=>new Date('2026-11-13T20:00:00Z');
@@ -82,13 +83,26 @@ test('duplicate source checks cannot run concurrently and in-memory status histo
 });
 test('provider control HTTP API requires explicit POST, rejects cross-origin writes and never exposes credentials',async t=>{
  const svc=createProviderControl({env,now:date,probes:{alpaca:async()=>({count:5,observationDate:'2026-11-12'})}});
- const handler=createProviderControlApi({service:svc});
+ const missing='/not-a-researchos-binary';
+ const engineCatalog=createResearchEngineCatalog({env:{
+  MARKET_CORE_CLI_PATH:missing,QUANT_CORE_CLI_PATH:missing,QUANT_SERIES_CLI_PATH:missing,
+  ...env
+ }});
+ const handler=createProviderControlApi({service:svc,engineCatalog});
  const server=http.createServer((req,res)=>void handler(req,res,new URL(req.url,'http://localhost')));
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
  const root='http://127.0.0.1:'+server.address().port+'/api/provider-control/';
  const c=await fetch(root+'catalog');assert.equal(c.status,200);
  assert(!JSON.stringify(await c.json()).includes('demo-secret'));
+ const engines=await (await fetch(root+'engines')).json();
+ assert.equal(engines.schemaVersion,1);
+ assert.equal(engines.engines.length,3);
+ assert(engines.engines.every(engine=>engine.status==='unavailable'));
+ assert.equal(engines.engines.find(engine=>engine.id==='ohlcv-predictive-baseline').fallbackAvailable,true);
+ assert(!JSON.stringify(engines).includes(missing));
+ assert(!JSON.stringify(engines).includes('demo-secret'));
+ assert.equal((await fetch(root+'engines?path=anything')).status,404);
  assert.equal((await fetch(root+'probe')).status,404);
  const probe=async(headers,body={id:'alpaca'})=>fetch(root+'probe',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
  assert.equal((await probe({Origin:'https://malicious.invalid'})).status,403);
@@ -106,7 +120,7 @@ test('source control frontend assets are syntax valid, controls exist, no client
  const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
  const [html,js,css]=await Promise.all(['source-control.html','source-control.js','source-control.css'].map(name=>fs.readFile(path.join(root,name),'utf8')));
  assert.doesNotThrow(()=>new vm.Script(js,{filename:'source-control.js'}));
- for(const id of ['sourceRows','sourceCount','configuredCount','successCount','failedCount','status','refresh','history'])
+ for(const id of ['sourceRows','sourceCount','configuredCount','successCount','failedCount','status','refresh','history','engineRows'])
   assert(html.includes('id="'+id+'"'),'Missing '+id);
  assert(html.includes('href="/source-control.css"'));
  assert(html.includes('src="/source-control.js"'));

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(quant_core VERSION 0.1.0 LANGUAGES CXX)
+project(quant_core VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,6 +20,7 @@ endif()
 
 add_executable(quant_core_cli src/quant_core_cli.cpp)
 target_link_libraries(quant_core_cli PRIVATE quant_core)
+target_compile_definitions(quant_core_cli PRIVATE QUANT_CORE_VERSION="${PROJECT_VERSION}")
 
 enable_testing()
 add_executable(quant_core_test tests/quant_core_test.cpp)
@@ -31,3 +32,4 @@ target_link_libraries(bench_quant_core PRIVATE quant_core)
 
 add_executable(quant_series_cli src/quant_series_cli.cpp)
 target_link_libraries(quant_series_cli PRIVATE quant_core)
+target_compile_definitions(quant_series_cli PRIVATE QUANT_CORE_VERSION="${PROJECT_VERSION}")

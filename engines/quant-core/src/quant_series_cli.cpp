@@ -37,7 +37,8 @@ void array(const std::vector<std::optional<T>>& values, Printer print) {
 int main(int argc, char** argv) {
     constexpr std::size_t max_values = 100000;
     if (argc == 2 && std::string_view(argv[1]) == "--capabilities") {
-        std::cout << R"({"schemaVersion":1,"engine":"quant-core-cpp","maxValues":100000,"maxWindow":4096,"maxWindowWork":10000000,"operations":["rollingStatistics","ewma","simpleReturns","quantile","lastSampleZscore"]})" << '\n';
+        std::cout << R"({"schemaVersion":1,"engine":"quant-core-cpp","engineVersion":")" << QUANT_CORE_VERSION
+        << R"(","maxValues":100000,"maxWindow":4096,"maxWindowWork":10000000,"operations":["rollingStatistics","ewma","simpleReturns","quantile","lastSampleZscore"]})" << '\n';
         return 0;
     }
     try {
