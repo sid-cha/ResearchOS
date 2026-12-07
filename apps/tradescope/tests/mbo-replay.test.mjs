@@ -156,8 +156,15 @@ test('workbench scenarios accept bounded JSON and use only the bundled dataset',
 test('Agent Desk runs bounded synthetic challenges behind its local-write guard', {
  skip: process.env.REQUIRE_MARKET_CORE !== '1'
 }, async t => {
- const {createResearchAgentDeskApi} = await import('../lib/research-agent-desk.mjs');
- const api = createResearchAgentDeskApi({host:'127.0.0.1'});
+ const {createResearchAgentDesk,createResearchAgentDeskApi} = await import('../lib/research-agent-desk.mjs');
+ const {mkdtemp,rm} = await import('node:fs/promises');
+ const {tmpdir} = await import('node:os');
+ const {join} = await import('node:path');
+ const root=await mkdtemp(join(tmpdir(),'researchos-agent-quant-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const settings={collector:{list:async()=>({events:[]})},filename:join(root,'desk.json')};
+ const desk=createResearchAgentDesk(settings);
+ const api = createResearchAgentDeskApi({desk,host:'127.0.0.1'});
  const server = createServer((req,res) => api(req,res,new URL(req.url,'http://localhost')));
  server.listen(0,'127.0.0.1');
  await once(server,'listening');
@@ -168,6 +175,11 @@ test('Agent Desk runs bounded synthetic challenges behind its local-write guard'
  const headers = {'Content-Type':'application/json'};
  assert.equal((await fetch(url,{method:'POST',headers,body})).status,403);
  headers['X-ResearchOS-Agent-Run']='1';
+ const unsupported=await fetch(url,{method:'POST',headers,body:JSON.stringify({...JSON.parse(body),datasetId:'private'})});
+ const refusal=await unsupported.json();
+ assert.equal(refusal.disposition,'abstained-unsupported-dataset');
+ assert.equal(refusal.reviewId,undefined);
+ assert.equal(refusal.manifest,null);
  const result = await fetch(url,{method:'POST',headers,body});
  assert.equal(result.status,200);
  const report = await result.json();
@@ -181,6 +193,23 @@ test('Agent Desk runs bounded synthetic challenges behind its local-write guard'
  assert.equal(report.baseline.validation.status,'passed');
  assert.match(report.baseline.inputSha256,/^[a-f0-9]{64}$/);
  assert.equal(report.transitions.at(-1).status,'human-review-required');
+ assert.match(report.reviewId,/^[a-f0-9]{64}$/);
+ assert.equal(report.humanDecision,null);
+ const evidenceUrl=url.replace('quant-review','quant-evidence')+'?id='+report.reviewId;
+ assert.equal((await fetch(evidenceUrl,{headers:{'Sec-Fetch-Site':'cross-site'}})).status,403);
+ assert.equal((await (await fetch(evidenceUrl)).json()).id,report.reviewId);
+ const decisionUrl=url.replace('quant-review','quant-decision');
+ const postDecision=(decision,postHeaders=headers)=>fetch(decisionUrl,{method:'POST',headers:postHeaders,
+  body:JSON.stringify(decision)});
+ const action={id:report.reviewId,disposition:'accept-for-research',note:'Reviewed synthetic cutoff and fees.'};
+ assert.equal((await postDecision(action,{'Content-Type':'application/json'})).status,403);
+ const published=await postDecision(action);
+ assert.equal(published.status,200);
+ const resolved=await published.json();
+ assert.equal(resolved.decision.disposition,'accept-for-research');
+ assert.equal((await postDecision({...action,disposition:'reject'})).status,409);
+ assert.deepEqual(await (await postDecision(action)).json(),resolved);
+ assert.deepEqual(await createResearchAgentDesk(settings).getQuantReview(report.reviewId),resolved);
  const dataset = await loadMboDataset();
  const {runMboScenario} = await import('../lib/mbo-scenario.mjs');
  const {auditMboScenario,reviewSyntheticExperiment} = await import('../lib/quant-experiment-review.mjs');
@@ -193,6 +222,8 @@ test('Agent Desk runs bounded synthetic challenges behind its local-write guard'
  assert(audit.failures.includes('fee-reconciliation-failed'));
  const abstained=await reviewSyntheticExperiment({initialCashTicks:'0',orders:[{sequence:11,side:'buy',quantity:1}]});
  assert.equal(abstained.disposition,'abstained-no-baseline-fills');
+ const abstention=await desk.saveQuantReview(abstained);
+ assert.equal((await postDecision({...action,id:abstention.id})).status,409);
  const schedule={startSequence:5,side:'buy',quantity:100,slices:4,intervalNs:'1000000000',
   volumeProfile:{knownSequence:4,weights:[1,1,1,7]},maxParticipationBps:1000};
  const sliced=await reviewSyntheticExperiment({initialCashTicks:'10000000',throughSequence:8,schedule});

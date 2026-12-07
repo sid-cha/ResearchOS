@@ -1,4 +1,4 @@
-import {loadMboDataset} from './mbo-dataset.mjs';
+import {DEFAULT_MBO_FIXTURE,listMboFixtures,loadMboFixture} from './mbo-fixtures.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
 
 function evidence(report) {
@@ -85,19 +85,29 @@ export function auditMboScenario(report, dataset) {
 }
 
 export async function reviewSyntheticExperiment(config) {
- if (config && Object.hasOwn(config,'passiveOrder')) {
+ if (!config || typeof config!=='object'||Array.isArray(config)) throw new Error('Expected a scenario configuration object');
+ if (Object.hasOwn(config,'passiveOrder')) {
   throw new Error('Agent Desk reviews snapshot-only scenarios. Export mixed scenario evidence from Order Book Replay.');
  }
  const transitions = [];
  const stage = (name,status,details={}) => transitions.push({step:transitions.length+1,name,status,...details});
  stage('hypothesis','recorded',{question:'How does hypothetical execution change under higher commission or delayed arrival?'});
- const dataset = await loadMboDataset();
+ const {datasetId=DEFAULT_MBO_FIXTURE,...scenario}=config;
+ if (!listMboFixtures().some(fixture=>fixture.id===datasetId)) {
+  const disposition='abstained-unsupported-dataset';
+  stage('data-check','unsupported');
+  stage('report',disposition);
+  return {schemaVersion:1,kind:'synthetic-experiment-review',disposition,manifest:null,
+   configuration:null,baseline:null,challenges:[],transitions,
+   limitations:['Choose an allowlisted synthetic dataset for quantitative review.']};
+ }
+ const dataset = await loadMboFixture(datasetId);
  stage('data-check','passed',{datasetId:dataset.manifest.datasetId,datasetSha256:dataset.manifest.sha256,source:'synthetic'});
  stage('specification','bounded',{maxEngineRuns:4,retryLimit:0,negativeControl:'Arrivals after the observation cutoff'});
- const baseline = await runMboScenario(dataset,config);
+ const baseline = await runMboScenario(dataset,scenario);
  const {initialCashTicks, throughSequence} = baseline;
  const orders = baseline.orders.map(({id, ...order}) => order);
- const schedule = baseline.schedule ? config.schedule : null;
+ const schedule = baseline.schedule ? scenario.schedule : null;
  const sameInput = {initialCashTicks,throughSequence,...(schedule ? {schedule} : {orders})};
  const changeOrder = edit => schedule ? {...sameInput,schedule:edit(schedule)} :
   {...sameInput,orders:orders.map(edit)};
@@ -139,7 +149,7 @@ export async function reviewSyntheticExperiment(config) {
  stage('report',disposition);
  return {
   schemaVersion:1, kind:'synthetic-experiment-review', disposition,
-  manifest:baseline.manifest, configuration:sameInput,
+  manifest:baseline.manifest, configuration:{datasetId,...sameInput},
   baseline:{...baselineEvidence,validation:baselineAudit}, challenges, transitions,
   limitations:['Bounded deterministic stress checks on a synthetic feed.',
    'Fees increase by up to five basis points and latency by up to one second. The negative control moves every arrival beyond the cutoff.',

@@ -114,6 +114,51 @@ async function run(){
  finally{active=false;el('deskRun').disabled=!ready||!el('deskEvent').value;}
 }
 let quantitativeReview;
+const decisionForm=el('deskQuantDecision'), reviewId=el('deskQuantReviewId');
+function displayQuantReview(result){
+ quantitativeReview=result;
+ el('deskQuantExport').hidden=false;
+ const report=el('deskQuantReport');
+ report.textContent=JSON.stringify(result,null,2);
+ report.hidden=false;
+ if(result.reviewId)reviewId.value=result.reviewId;
+ const {humanDecision,disposition}=result;
+ decisionForm.hidden=!result.reviewId||Boolean(humanDecision);
+ const accept=el('deskQuantDisposition').options[0];
+ accept.disabled=disposition!=='human-review-required';
+ el('deskQuantDisposition').value=accept.disabled?'reject':'accept-for-research';
+ el('deskQuantNote').value='';
+ const dispositions={
+  'human-review-required':'Synthetic checks passed. The evidence is ready for human review.',
+  'rejected-validation':'Synthetic reconciliation failed. Review the recorded checks.',
+  'abstained-no-baseline-fills':'The baseline had no fills. The review abstained.',
+  'abstained-unsupported-dataset':'The review abstained because the dataset is unavailable here.'
+ };
+ text('deskQuantStatus',humanDecision
+  ?'Research decision recorded · '+humanDecision.disposition.replaceAll('-',' ')
+  :dispositions[disposition]??'Synthetic review complete.');
+}
+function openQuantRecord(record){
+ displayQuantReview({...record.report,reviewId:record.id,humanDecision:record.decision,
+  archiveIntegrity:record.integrity});
+}
+el('deskQuantLookup').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button=event.currentTarget.querySelector('button');
+ button.disabled=true;
+ try{openQuantRecord(await api('quant-evidence?'+new URLSearchParams({id:reviewId.value})));}
+ catch(error){text('deskQuantStatus',error.message);}
+ finally{button.disabled=false;}
+});
+decisionForm.addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button=decisionForm.querySelector('button');
+ button.disabled=true;
+ try{openQuantRecord(await api('quant-decision',{method:'POST',body:{id:quantitativeReview.reviewId,
+  disposition:el('deskQuantDisposition').value,note:el('deskQuantNote').value}}));}
+ catch(error){text('deskQuantStatus',error.message);}
+ finally{button.disabled=false;}
+});
 el('deskQuantExport').addEventListener('click',()=>{
  if(!quantitativeReview)return;
  const url=URL.createObjectURL(new Blob([JSON.stringify(quantitativeReview,null,2)],{type:'application/json'}));
@@ -127,20 +172,11 @@ el('deskQuantRun').addEventListener('click',async()=>{
  const button=el('deskQuantRun'), report=el('deskQuantReport');
  button.disabled=true;
  report.hidden=true;
+ decisionForm.hidden=true;
  el('deskQuantExport').hidden=true;
  text('deskQuantStatus','Replaying the baseline, cost and latency challenges, and cutoff control…');
  try{
-  const result=await api('quant-review',{method:'POST',body:JSON.parse(el('deskQuantConfig').value)});
-  quantitativeReview=result;
-  el('deskQuantExport').hidden=false;
-  report.textContent=JSON.stringify(result,null,2);
-  report.hidden=false;
-  const dispositions={
-   'human-review-required':'Synthetic checks passed. The evidence is ready for human review.',
-   'rejected-validation':'Synthetic reconciliation failed. Review the recorded checks.',
-   'abstained-no-baseline-fills':'The baseline had no fills. The review abstained.'
-  };
-  text('deskQuantStatus',dispositions[result.disposition]??'Synthetic review complete.');
+  displayQuantReview(await api('quant-review',{method:'POST',body:JSON.parse(el('deskQuantConfig').value)}));
  }catch(error){text('deskQuantStatus',error.message);}
  finally{button.disabled=false;}
 });
