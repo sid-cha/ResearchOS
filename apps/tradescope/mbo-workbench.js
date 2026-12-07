@@ -307,6 +307,7 @@ function renderScenario(report){
  scenarioOutput.append(table(['Order','Submission','Execution','Status','Shares filled'],report.journal.map(row=>[
   row.id,row.submissionSequence,row.executionSequence??'—',row.status,row.fills.reduce((n,fill)=>n+fill.quantity,0)
  ])));
+ if(report.experiment)scenarioOutput.append(element('p','Input fingerprint '+report.experiment.inputSha256,'lab-muted'));
  if(Array.isArray(report.equityCheckpoints)){
   const equity=element('details');
   equity.append(element('summary','Checkpoint equity and drawdown'),metrics([
@@ -405,6 +406,7 @@ passiveForm.addEventListener('submit',async event=>{
    report.journal.map(row=>[row.sequence,row.action,row.quantityAhead])));
   if(report.fills.length)passiveOutput.append(table(['Event','Price (ticks)','Hypothetical shares'],
    report.fills.map(row=>[row.sequence,row.priceTicks,row.quantity])));
+  if(report.experiment)passiveOutput.append(element('p','Input fingerprint '+report.experiment.inputSha256,'lab-muted'));
   if(report.portfolio)passiveOutput.append(metrics([
    ['Closing cash',report.portfolio.cashTicks],['Position (shares)',report.portfolio.position],
    ['Realized P&L',report.portfolio.realizedPnlTicks],['Unrealized P&L',report.portfolio.unrealizedPnlTicks??'Unavailable']

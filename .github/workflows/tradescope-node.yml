@@ -79,6 +79,12 @@ jobs:
         env:
           REQUIRE_MARKET_CORE: '1'
         run: node --test apps/tradescope/tests/mbo-replay.test.mjs
+      - name: Verify exported experiment inputs in Python
+        run: |
+          export MARKET_CORE_CLI_PATH="$PWD/engines/market-core/build/market_core_cli"
+          printf '%s\n' '{"initialCashTicks":"10000000","orders":[{"sequence":11,"side":"buy","quantity":2}]}' |
+            node apps/tradescope/scripts/mbo-scenario.mjs |
+            python3 apps/ml/verify_mbo_experiment.py
   python-research:
     runs-on: ubuntu-latest
     timeout-minutes: 10

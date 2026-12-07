@@ -286,3 +286,19 @@ test('native checkpoint resume preserves full replay across exact, gap and reset
  corrupt.bids[0].orders[0].orderId = corrupt.asks[0].orders[0].orderId;
  await assert.rejects(reconstructMbo(cli,'',[selected[0]],corrupt),/reconstruct/);
 });
+
+test('experiment input fingerprint binds evidence, assumptions and the engine version', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async () => {
+ const {runMboScenario} = await import('../lib/mbo-scenario.mjs');
+ const {compareMboReports} = await import('../mbo-compare.js');
+ const dataset = await loadMboDataset();
+ const config = {initialCashTicks:'10000000', orders:[{sequence:11,side:'buy',quantity:2}]};
+ const run = await runMboScenario(dataset,config);
+ const same = await runMboScenario(dataset,{orders:[{quantity:2,side:'buy',sequence:11}],initialCashTicks:'10000000'});
+ assert.match(run.experiment.engine.version,/^\d+\.\d+\.\d+$/);
+ assert.equal(run.experiment.inputSha256,same.experiment.inputSha256);
+ const fee = await runMboScenario(dataset,{...config,orders:[{...config.orders[0],feeBps:5}]});
+ assert.notEqual(run.experiment.inputSha256,fee.experiment.inputSha256);
+ assert.throws(()=>compareMboReports(run,{...fee,experiment:{...fee.experiment,engine:{version:'9.0.0'}}}),/versions/);
+});

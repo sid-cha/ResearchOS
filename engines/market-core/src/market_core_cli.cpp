@@ -97,7 +97,8 @@ void print_levels(const std::vector<PriceLevel>& levels) {
 void print_snapshot(const Snapshot& snapshot) {
     std::cout << "{\"sequence\":" << snapshot.sequence << ",\"eventTimeNs\":\""
               << snapshot.event_time_ns << "\",\"status\":\""
-              << (snapshot.ready ? "ready" : "awaiting_reset") << "\",\"bids\":";
+              << (snapshot.ready ? "ready" : "awaiting_reset")
+              << "\",\"engineVersion\":\"" << MARKET_CORE_VERSION << "\",\"bids\":";
     print_levels(snapshot.bids);
     std::cout << ",\"asks\":";
     print_levels(snapshot.asks);

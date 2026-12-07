@@ -1,5 +1,6 @@
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
+import {mboExperimentIdentity} from './mbo-experiment-contract.mjs';
 import {createMboLedger, mboBidMark} from './mbo-ledger.mjs';
 import {mboExecutionCosts, normalizeMboOrder} from './mbo-simulation.mjs';
 
@@ -38,9 +39,12 @@ export async function runMboPassive({manifest, events}, input, cli = defaultMark
  const frames = indices.length ? await reconstructMbo(cli, encodeMboEvents(events), indices.map(index => events[index])) : [];
  const book = willAttemptAdmission ? frames[0] : null;
  const closingBook = frames.at(-1);
+ const kind = 'hypothetical-mbo-passive';
+ const experiment = mboExperimentIdentity({kind,manifest,throughSequence,methodVersion:'displayed-queue-v1',
+  inputs:{sequence,latencyNs,cancelSequence,order,...(ledger ? {opening} : {})},frame:closingBook});
  const result = {
-  schemaVersion:1, kind:'hypothetical-mbo-passive', manifest, throughSequence,
-  submissionSequence:sequence, arrivalTimeNs:String(arrival), cancelSequence, order,
+  schemaVersion:1, kind, manifest, throughSequence, experiment,
+  submissionSequence:sequence, latencyNs, arrivalTimeNs:String(arrival), cancelSequence, order,
   status:'expired-before-arrival', admissionSequence:null, initialQuantityAhead:null, fills:[], journal:[],
   assumptions:['One independent synthetic post-only order queues behind displayed orders at its limit.',
    'Only recorded executions against later orders at the same price can fill the hypothesis after visible quantity ahead reaches zero.',

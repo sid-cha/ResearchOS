@@ -1,5 +1,6 @@
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
+import {mboExperimentIdentity} from './mbo-experiment-contract.mjs';
 import {createMboLedger, mboBidMark} from './mbo-ledger.mjs';
 import {maxSpreadDecision, scheduleMboSlices} from './mbo-strategy.mjs';
 import {normalizeMboOrder, simulateMboSweep} from './mbo-simulation.mjs';
@@ -132,10 +133,15 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
  const {equityTicks, ...finalMark} = ledger.mark(mboBidMark(end));
  checkpoints.set(end.sequence, {sequence:end.sequence, markPriceTicks:finalMark.markPriceTicks, equityTicks});
  const equityCheckpoints = [...checkpoints.values()];
+ const kind = 'hypothetical-mbo-scenario';
+ const normalizedOrders = submitted.map(({id, sequence, latencyNs, maxSpreadTicks, order}) =>
+  ({id, sequence, latencyNs, maxSpreadTicks, ...order}));
+ const experiment = mboExperimentIdentity({kind,manifest,throughSequence,methodVersion:'snapshot-ledger-v1',
+  inputs:{initialCashTicks,orders:normalizedOrders,...(scheduledInput ? {schedule:scheduledInput.schedule} : {})},frame:end});
  return {
-  schemaVersion:1, kind:'hypothetical-mbo-scenario', manifest, throughSequence, initialCashTicks,
+  schemaVersion:1, kind, manifest, throughSequence, initialCashTicks, experiment,
   ...(scheduledInput ? {schedule:scheduledInput.schedule} : {}),
-  orders:submitted.map(({id, sequence, latencyNs, maxSpreadTicks, order}) => ({id, sequence, latencyNs, maxSpreadTicks, ...order})),
+  orders:normalizedOrders,
   journal, ...finalMark,
   equityCheckpoints, maxCheckpointDrawdownBps:checkpointDrawdown(initialCashTicks, equityCheckpoints),
   checkpointDrawdownMethod:'Observed execution and final checkpoints, rounded down to whole basis points.',

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MBO experiment input identity v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion","kind","dataset","throughSequence","methodVersion","inputs","engine","runStatus","inputSha256"],
+  "properties": {
+    "schemaVersion": {"const":1},
+    "kind": {"enum":["hypothetical-mbo-scenario","hypothetical-mbo-passive"]},
+    "dataset": {
+      "type":"object","additionalProperties":false,"required":["id","manifestSha256"],
+      "properties":{"id":{"type":"string","minLength":1},"manifestSha256":{"$ref":"#/$defs/sha256"}}
+    },
+    "throughSequence": {"type":"integer","minimum":1,"maximum":1000000000},
+    "methodVersion": {"enum":["snapshot-ledger-v1","displayed-queue-v1"]},
+    "inputs": {"type":"object"},
+    "engine": {
+      "type":["object","null"],"additionalProperties":false,"required":["id","version"],
+      "properties":{"id":{"const":"market-core-cpp"},"version":{"type":["string","null"],"pattern":"^[0-9]+\\.[0-9]+\\.[0-9]+$"}}
+    },
+    "runStatus":{"const":"completed"},
+    "inputSha256":{"$ref":"#/$defs/sha256"}
+  },
+  "$defs":{"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}
+}
