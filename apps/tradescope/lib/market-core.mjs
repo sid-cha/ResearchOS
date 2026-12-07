@@ -1,5 +1,6 @@
 import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {encodeMboEvents} from './mbo-dataset.mjs';
 import {createNativeCapabilityProbe} from './native-capability.mjs';
 import {fault} from './research-provider.mjs';
 
@@ -13,6 +14,39 @@ export function reconstructMbo(cliPath, input, events, checkpoint = null) {
  const cutoffs = events.map(event => String(event.sequence));
  const args = checkpoint ? ['--resume', ...cutoffs] : cutoffs.length === 1 ? cutoffs : ['--frames', ...cutoffs];
  const payload = checkpoint ? encodeCheckpoint(checkpoint) + input : input;
+ return runMarketCore(cliPath,args,payload,books=>books.length === events.length && books.every((book,index)=>
+  book.sequence === events[index].sequence && book.eventTimeNs === events[index].eventTimeNs &&
+  ['ready','awaiting_reset'].includes(book.status) && Array.isArray(book.bids) && Array.isArray(book.asks)
+ ));
+}
+
+export function auditMboPartitions(cliPath,datasets) {
+ if (!Array.isArray(datasets) || !datasets.length || datasets.length > 8 ||
+     new Set(datasets.map(row=>row.manifest.datasetId)).size !== datasets.length) {
+  throw new Error('Select 1 to 8 unique MarketCore partitions');
+ }
+ const payload = ['MBO-PARTITION-AUDIT-1\t'+datasets.length+'\n'];
+ for (const {manifest,events} of datasets) {
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(manifest.datasetId) || !events.length || events.length > 4096) {
+   throw new Error('Invalid MarketCore partition');
+  }
+  payload.push(manifest.datasetId+'\t'+events.length+'\n',encodeMboEvents(events));
+ }
+ return runMarketCore(cliPath,['--audit-partitions'],payload.join(''),rows=>
+  rows.length===datasets.length && rows.every((row,index)=>{
+   const {manifest,events} = datasets[index];
+   if (row.datasetId!==manifest.datasetId || !/^\d+\.\d+\.\d+$/.test(row.engineVersion??'')) return false;
+   if (row.status==='model-check-failed') {
+    return Number.isInteger(row.failedEventIndex) && row.failedEventIndex>=0 && row.failedEventIndex<events.length;
+   }
+   const cutoff=events.at(-1);
+   return row.status==='model-checked' && row.sequence===cutoff.sequence && row.eventTimeNs===cutoff.eventTimeNs &&
+    ['awaiting-reset','empty','one-sided','crossed','locked','two-sided'].includes(row.finalQuoteStatus);
+  })
+ );
+}
+
+function runMarketCore(cliPath,args,payload,validate) {
  return new Promise((resolve, reject) => {
   const child = execFile(cliPath, args, {timeout: 5000, maxBuffer: 8 * 1024 * 1024, windowsHide:true}, (error, stdout) => {
    if (error?.code === 'ENOENT' || error?.code === 'EACCES') {
@@ -21,10 +55,7 @@ export function reconstructMbo(cliPath, input, events, checkpoint = null) {
    try {
     if (error) throw error;
     const books = stdout.trim().split('\n').map(line => JSON.parse(line));
-    if (books.length !== events.length || books.some((book, index) =>
-     book.sequence !== events[index].sequence || book.eventTimeNs !== events[index].eventTimeNs ||
-     !['ready', 'awaiting_reset'].includes(book.status) || !Array.isArray(book.bids) || !Array.isArray(book.asks)
-    )) throw new Error('Unexpected MarketCore output');
+    if (!validate(books)) throw new Error('Unexpected MarketCore output');
     resolve(books);
    } catch {
     reject(fault('MarketCore could not reconstruct the selected snapshot.', 502));
@@ -54,6 +85,9 @@ export function createMarketCoreCapabilityProbe(cli = defaultMarketCoreBinary())
   if (protocolVersion !== 1 || checkpointVersion !== 1 ||
       !Number.isSafeInteger(maxEvents) || maxEvents < 1 ||
       !Number.isSafeInteger(maxFrames) || maxFrames < 1) return null;
-  return {protocolVersion,checkpointVersion,maxEvents,maxFrames};
+  const {partitionAuditVersion,maxAuditPartitions} = output;
+  const audit = partitionAuditVersion===1 && Number.isSafeInteger(maxAuditPartitions) && maxAuditPartitions>0
+   ? {partitionAuditVersion,maxAuditPartitions} : {};
+  return {protocolVersion,checkpointVersion,maxEvents,maxFrames,...audit};
  }});
 }

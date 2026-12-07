@@ -40,10 +40,13 @@ Version 3 adds a `receiveClock` record with an operator-supplied `id` and a `tim
 node scripts/private-mbo.mjs import /absolute/private/store /path/to/normalized.json /path/to/original.raw
 node scripts/private-mbo.mjs source /absolute/private/store DATASET_ID /path/to/original.raw
 node scripts/private-mbo.mjs quality /absolute/private/store DATASET_ID
+node scripts/private-mbo.mjs quality-batch /absolute/private/store DATASET_ID OTHER_DATASET_ID
 node scripts/private-mbo.mjs received /absolute/private/store DATASET_ID VENUE INSTRUMENT_ID RECEIVE_NS
 ```
 
 Version 3 archives write a nullable integer receive-time column with Parquet archive version 2. Existing version 2 JSON and version 1 Parquet files retain their original schema and digests. The `received` query requires an archived version 3 dataset and counts only recorded receipts at or before the inclusive cutoff. Its output includes missing-clock coverage and does not reconstruct an order book. Sequence queries continue to use venue sequence.
+
+Use `quality-batch` to check up to eight verified datasets in one MarketCore process. Each dataset keeps its own book and sequence. The report identifies the first invalid event within each failed partition and continues auditing the rest. Older engines use the individual-check fallback with its more limited diagnostics.
 
 ## Remaining gates
 

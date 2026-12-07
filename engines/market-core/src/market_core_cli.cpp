@@ -1,10 +1,12 @@
 #include "market_core/order_book.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_set>
 
 namespace {
 
@@ -13,6 +15,7 @@ using namespace market_core;
 constexpr std::int64_t max_sequence = 1'000'000'000;
 constexpr std::size_t max_events = 4096;
 constexpr std::size_t max_event_bytes = 128;
+constexpr std::size_t max_partitions = 8;
 constexpr std::string_view absent = "-";
 
 std::int64_t integer(std::string_view field) {
@@ -142,6 +145,62 @@ Snapshot read_checkpoint(Line& buffer) {
     return snapshot;
 }
 
+std::string_view quote_state(const Snapshot& snapshot) {
+    if (!snapshot.ready) return "awaiting-reset";
+    if (snapshot.bids.empty() && snapshot.asks.empty()) return "empty";
+    if (snapshot.bids.empty() || snapshot.asks.empty()) return "one-sided";
+    const auto bid = snapshot.bids.front().price_ticks;
+    const auto ask = snapshot.asks.front().price_ticks;
+    if (bid > ask) return "crossed";
+    if (bid == ask) return "locked";
+    return "two-sided";
+}
+
+void audit_partitions() {
+    Line buffer;
+    const auto header = fields<2>(read_line(buffer));
+    const auto count = integer(header[1]);
+    if (header[0] != "MBO-PARTITION-AUDIT-1" || count > max_partitions) {
+        throw std::invalid_argument("Invalid market partition audit header");
+    }
+    std::unordered_set<std::string> seen;
+    for (std::int64_t partition = 0; partition < count; ++partition) {
+        const auto row = fields<2>(read_line(buffer));
+        std::string id(row[0]);
+        const auto length = integer(row[1]);
+        const auto lower = [](char value) { return (value >= 'a' && value <= 'z') || (value >= '0' && value <= '9'); };
+        if (id.empty() || id.size() > 64 || !lower(id.front()) ||
+            !std::all_of(id.begin(), id.end(), [lower](char value) { return lower(value) || value == '-'; }) ||
+            !seen.insert(id).second || length > max_events) {
+            throw std::invalid_argument("Invalid or duplicate market partition");
+        }
+        OrderBook book;
+        std::int64_t failed_at = 0;
+        for (std::int64_t event_index = 1; event_index <= length; ++event_index) {
+            const auto event_line = read_line(buffer);
+            if (event_line.empty()) throw std::invalid_argument("Missing market partition events");
+            if (failed_at) continue;
+            try {
+                const auto event = fields<7>(event_line);
+                book.apply(parse_event(event, integer(event[0])));
+            } catch (const std::invalid_argument&) {
+                failed_at = event_index;
+            }
+        }
+        const auto final = book.snapshot();
+        std::cout << "{\"datasetId\":\"" << id << "\",\"engineVersion\":\"" << MARKET_CORE_VERSION << "\"";
+        if (failed_at) {
+            std::cout << ",\"status\":\"model-check-failed\",\"failedEventIndex\":" << failed_at - 1;
+        } else {
+            std::cout << ",\"status\":\"model-checked\",\"sequence\":" << final.sequence
+                      << ",\"eventTimeNs\":\"" << final.event_time_ns << "\""
+                      << ",\"finalQuoteStatus\":\"" << quote_state(final) << "\"";
+        }
+        std::cout << "}\n";
+    }
+    if (!read_line(buffer).empty()) throw std::invalid_argument("Unexpected events after final market partition");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -150,8 +209,12 @@ int main(int argc, char** argv) {
         if (mode == "--capabilities" && argc == 2) {
             std::cout << R"({"schemaVersion":1,"engine":"market-core-cpp","engineVersion":")"
                       << MARKET_CORE_VERSION
-                      << R"(","protocolVersion":1,"checkpointVersion":1,"maxEvents":4096,"maxFrames":128})"
+                      << R"(","protocolVersion":1,"checkpointVersion":1,"partitionAuditVersion":1,"maxAuditPartitions":8,"maxEvents":4096,"maxFrames":128})"
                       << '\n';
+            return 0;
+        }
+        if (mode == "--audit-partitions" && argc == 2) {
+            audit_partitions();
             return 0;
         }
         const bool resume = mode == "--resume";

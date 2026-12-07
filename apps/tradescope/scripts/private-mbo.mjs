@@ -1,14 +1,16 @@
 import {resolve} from 'node:path';
 import {createMboIdentityRegistry} from '../lib/mbo-identity.mjs';
 import {boundedRead, importPrivateMbo, catalogPrivateMbo, readPrivateMbo, verifyPrivateMboSource} from '../lib/private-mbo-store.mjs';
-import {inspectMboQuality} from '../lib/mbo-quality.mjs';
+import {inspectMboQuality,inspectMboQualityBatch} from '../lib/mbo-quality.mjs';
 import {runPrivateMboArchive, queryPrivateMboSessions} from '../lib/private-mbo-archive.mjs';
 
 const [command, root, ...args] = process.argv.slice(2);
 try {
  const arity = {import: 1, source: 2, quality: 1, catalog: 0, archive: 1, query: 4, received: 4, identity: 3, sessions: 4};
- if (!root || !Object.hasOwn(arity, command) || (args.length !== arity[command] && !(command==='import' && args.length===2))) {
-  throw new Error('Usage: private-mbo.mjs import ROOT INPUT [RAW_SOURCE] | source ROOT ID RAW_SOURCE | quality ROOT ID | catalog ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | received ROOT ID VENUE INSTRUMENT RECEIVE_NS | identity ROOT ID REGISTRY PROVIDER_SYMBOL | sessions ROOT VENUE INSTRUMENT FROM_DAY THROUGH_DAY');
+ const validArity = command==='quality-batch' ? args.length>=1&&args.length<=8 :
+  Object.hasOwn(arity,command) && (args.length===arity[command] || command==='import'&&args.length===2);
+ if (!root || !validArity) {
+  throw new Error('Usage: private-mbo.mjs import ROOT INPUT [RAW_SOURCE] | source ROOT ID RAW_SOURCE | quality ROOT ID | quality-batch ROOT ID [ID ...] | catalog ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | received ROOT ID VENUE INSTRUMENT RECEIVE_NS | identity ROOT ID REGISTRY PROVIDER_SYMBOL | sessions ROOT VENUE INSTRUMENT FROM_DAY THROUGH_DAY');
  }
  const [input, venue, instrument, sequence] = args;
  let result;
@@ -20,6 +22,13 @@ try {
  } else if (command === 'quality') {
   const {manifest,normalized} = await readPrivateMbo(root,input);
   result = await inspectMboQuality({manifest,events:normalized.events});
+ } else if (command === 'quality-batch') {
+  if (new Set(args).size !== args.length) throw new Error('Choose unique dataset IDs');
+  const datasets = await Promise.all(args.map(async id=>{
+   const {manifest,normalized} = await readPrivateMbo(root,id);
+   return {manifest,events:normalized.events};
+  }));
+  result = await inspectMboQualityBatch(datasets);
  }
  else if (command === 'sessions') {
   const [venue,instrument,fromDay,throughDay] = args;

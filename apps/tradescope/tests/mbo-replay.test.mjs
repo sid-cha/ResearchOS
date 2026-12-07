@@ -237,6 +237,31 @@ test('a declared volume curve respects publication timing and the observed parti
   schedule:{...schedule,volumeProfile:{...schedule.volumeProfile,knownSequence:8}}}),/at or before/);
 });
 
+test('native partition audit preserves independent books and identifies the first invalid event', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async ()=>{
+ const {createMboDataset} = await import('../lib/mbo-dataset.mjs');
+ const {inspectMboQuality,inspectMboQualityBatch} = await import('../lib/mbo-quality.mjs');
+ const good = await loadMboDataset();
+ const {source,instrument,session} = good.manifest;
+ const events = good.events.slice(0,3);
+ const duplicate = {...events[1],sequence:events[2].sequence,eventTimeNs:events[2].eventTimeNs};
+ const invalid = createMboDataset({schemaVersion:1,source,instrument,session,datasetId:'bad-partition',
+  events:[...events.slice(0,2),duplicate]});
+ const overlapping = createMboDataset({schemaVersion:1,source,instrument,session,datasetId:'other-partition',
+  events});
+ const report = await inspectMboQualityBatch([invalid,good,overlapping]);
+ assert.equal(report.engineMode,'native-batch');
+ assert.equal(report.partitions[0].reconstruction.status,'model-check-failed');
+ assert.equal(report.partitions[0].reconstruction.failedSequence,duplicate.sequence);
+ assert.deepEqual(report.partitions[1],await inspectMboQuality(good));
+ assert.deepEqual(report.partitions[2],await inspectMboQuality(overlapping));
+ const fallback = await inspectMboQualityBatch([good],'/market-core-missing');
+ assert.equal(fallback.engineMode,'individual-check-fallback');
+ assert.equal(fallback.partitions[0].reconstruction.status,'engine-unavailable');
+ await assert.rejects(inspectMboQualityBatch([good,good]),/unique MarketCore partitions/);
+});
+
 test('passive queue consumes observed evidence once and stops at a gap or cancellation', {
  skip: process.env.REQUIRE_MARKET_CORE !== '1'
 }, async t => {
