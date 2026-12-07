@@ -1,7 +1,8 @@
 import {basename,dirname,join,resolve} from 'node:path';
 import {boundedRead,privateRoot,readPrivateMbo} from '../lib/private-mbo-store.mjs';
-import {decodeNasdaqItchDataset} from '../lib/nasdaq-itch-import.mjs';
+import {decodeNasdaqItchDataset,verifyNasdaqItchSource} from '../lib/nasdaq-itch-import.mjs';
 import {publishPrivateItchPrefix,readPrivateItchCapture} from '../lib/private-itch-source.mjs';
+import {validatePrivateItchResearch} from '../lib/private-itch-validation.mjs';
 
 async function readLocal(filename) {
  const path=resolve(filename);
@@ -10,21 +11,22 @@ async function readLocal(filename) {
 
 try {
  const args=process.argv.slice(2);
- const usage='Usage: private-itch.mjs [--moldudp64] CAPTURE_BINARY METADATA_JSON | --verify STORE ID CAPTURE_BINARY METADATA_JSON | --prefix SOURCE FRAME_COUNT OUTPUT';
+ const usage='Usage: private-itch.mjs [--moldudp64] CAPTURE_BINARY METADATA_JSON | --verify STORE ID CAPTURE_BINARY METADATA_JSON | --validate STORE ID CAPTURE_BINARY METADATA_JSON REFERENCE_JSON | --prefix SOURCE FRAME_COUNT OUTPUT';
  let result;
  if(args[0]==='--verify') {
   if(args.length!==5)throw new Error(usage);
   const [,root,id,capture,metadata]=args;
   const [stored,bytes,settings]=await Promise.all([readPrivateMbo(root,id),readPrivateItchCapture(capture),readLocal(metadata)]);
-  const source=stored.normalized.sourceFrames;
-  if(!source)throw new Error('The stored dataset does not contain ITCH source evidence');
-  const {manifest}=decodeNasdaqItchDataset(bytes,JSON.parse(settings.toString('utf8')),
-   {format:source.transport?'moldudp64':'payload'});
-  const matched=manifest.datasetSha256===stored.manifest.datasetSha256;
-  result={schemaVersion:1,kind:'private-itch-source-verification',datasetId:id,
-   datasetSha256:stored.manifest.datasetSha256,decodedDatasetSha256:manifest.datasetSha256,matched,
-   transportContinuity:matched&&source.transport?'checked-in-supplied-capture':'unverified'};
-  if(!matched)process.exitCode=1;
+  result=verifyNasdaqItchSource(stored,bytes,JSON.parse(settings.toString('utf8')));
+  if(!result.matched)process.exitCode=1;
+ } else if(args[0]==='--validate') {
+  if(args.length!==6)throw new Error(usage);
+  const [,root,id,capture,metadata,reference]=args;
+  const [stored,bytes,settings,checkpoints]=await Promise.all([
+   readPrivateMbo(root,id),readPrivateItchCapture(capture),readLocal(metadata),readLocal(reference)
+  ]);
+  result=await validatePrivateItchResearch(root,stored,bytes,JSON.parse(settings.toString('utf8')),checkpoints);
+  if(result.status!=='supplied-evidence-matched')process.exitCode=1;
  } else if(args[0]==='--prefix') {
   if(args.length!==4||!/^[1-9][0-9]{0,6}$/.test(args[2]))throw new Error(usage);
   result=await publishPrivateItchPrefix(args[1],args[3],Number(args[2]));

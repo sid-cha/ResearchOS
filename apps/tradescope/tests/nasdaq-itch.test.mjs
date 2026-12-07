@@ -174,7 +174,25 @@ test('ITCH archive and research only use complete source frames', {
  ]};
  const match=await reconcileMboReference(queueDataset,Buffer.from(JSON.stringify(reference)));
  assert.equal(match.matched,true);
+ const referencePath=join(root,'reference.input');
+ await Promise.all([writeFile(input,JSON.stringify(queue.normalized)),writeFile(raw,queueCapture),
+  writeFile(metadata,JSON.stringify({...settings,datasetId:'queue-fixture'})),writeFile(referencePath,JSON.stringify(reference))]);
+ await importPrivateMbo(root,input,{sourcePath:raw});
+ await runPrivateMboArchive('archive',root,'queue-fixture');
+ const validate=['--validate',root,'queue-fixture',raw,metadata,referencePath];
+ const validation=JSON.parse((await promisify(execFile)(process.execPath,[cli,...validate])).stdout);
+ assert.equal(validation.status,'supplied-evidence-matched');
+ assert.equal(validation.archive.version,3);
+ assert.equal(validation.source.transportContinuity,'unverified');
+ assert.match(validation.evidenceSha256,/^[0-9a-f]{64}$/);
  reference.snapshots[0].bids[0].orders.reverse();
  const priorityMismatch=await reconcileMboReference(queueDataset,Buffer.from(JSON.stringify(reference)));
  assert.deepEqual(priorityMismatch.checkpoints[0].differences,['bid-orders']);
+ await writeFile(referencePath,JSON.stringify(reference));
+ await assert.rejects(promisify(execFile)(process.execPath,[cli,...validate]),error=>{
+  const report=JSON.parse(error.stdout);
+  assert.equal(report.status,'checkpoint-mismatch');
+  assert.equal(report.archive,null);
+  return error.code===1;
+ });
 });

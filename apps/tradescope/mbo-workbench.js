@@ -351,6 +351,21 @@ function renderPrivateCatalog(evidence){
   row.permittedUse
  ])));
 }
+function renderPrivateValidation(evidence){
+ if(!['source-mismatch','checkpoint-mismatch','supplied-evidence-matched'].includes(evidence.status)){
+  throw Error('Invalid ITCH validation report.');
+ }
+ privateStatus.textContent=evidence.status==='supplied-evidence-matched'
+  ?'Source, queue checkpoints and archive matched.':'Validation found a mismatch in the supplied evidence.';
+ privateOut.append(metrics([
+  ['Dataset',evidence.datasetId],['Source bytes re-decoded',evidence.source?.matched?'Matched':'Mismatch'],
+  ['Transport continuity',evidence.source?.transportContinuity==='checked-in-supplied-capture'?'Checked within capture':'Unverified'],
+  ['Ordered checkpoints',evidence.reference?evidence.reference.checkpoints.length:'Unavailable'],
+  ['Archive version',evidence.archive?.version??'Unavailable']
+ ]),element('p','Dataset fingerprint '+evidence.datasetSha256,'lab-muted'));
+ if(evidence.reference)privateOut.append(table(['Sequence','Comparison','Differences'],
+  evidence.reference.checkpoints.map(row=>[row.sequence,row.matched?'Matched':'Mismatch',row.differences.join(', ')||'—'])));
+}
 clearPrivate.addEventListener('click',()=>{
  privateFile.value='';
  clearPrivateReport();
@@ -369,6 +384,10 @@ privateFile.addEventListener('change',async()=>{
   if(generation!==privateGeneration)return;
   if(evidence.kind==='private-mbo-catalog-status'){
    renderPrivateCatalog(evidence);
+   return;
+  }
+  if(evidence.kind==='private-itch-validation'){
+   renderPrivateValidation(evidence);
    return;
   }
   const {datasetId,datasetSha256,quality,archive,run,report}=evidence;

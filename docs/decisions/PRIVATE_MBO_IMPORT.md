@@ -106,6 +106,8 @@ For a captured MoldUDP64 stream, use `private-itch.mjs --moldudp64 CAPTURE_BINAR
 
 Use `private-mbo.mjs source-cutoff ROOT ID VENUE INSTRUMENT SOURCE_SEQUENCE` to query a verified archive through an inclusive original frame ordinal or MoldUDP64 sequence. The response identifies the source axis and the last projected book sequence included. A replacement shares one source cutoff across its two internal steps.
 
+Once an operator has the authorized capture, independently obtained version 2 queue checkpoints and a published archive, run `private-itch.mjs --validate STORE ID CAPTURE_BINARY METADATA_JSON REFERENCE_JSON`. The command re-decodes the source, checks order-priority checkpoints, and verifies the archive against the stored dataset before emitting a checksum-bound evidence report. Open the report from a local file in Quant Lab to inspect matching and mismatched checkpoints. Its result covers only the supplied files and checkpoints. Source or priority mismatches return a nonzero status.
+
 ### Optional workspace read API
 
 The Node service enables private reads only when `RESEARCHOS_PRIVATE_WORKSPACE_POLICY` names an absolute policy file in an operator-only directory outside Git. Keep the backend on loopback behind an HTTPS proxy when clients connect remotely. Use a distinct, cryptographically random 32-byte base64url bearer token per credential. Store its lowercase SHA-256 digest in the policy and send the token only in the Authorization header.

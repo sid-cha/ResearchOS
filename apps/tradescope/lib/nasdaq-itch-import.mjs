@@ -103,3 +103,13 @@ export function decodeNasdaqItchDataset(bytes,settings,{format='payload'}={}) {
   sourceFrames:{kind:capture.transport?'itch-moldudp64-v1':'itch-file-ordinal-v1',frameCount,ordinals,completeMessageDay,
    ...(capture.transport?{transport:capture.transport}:{})}});
 }
+
+export function verifyNasdaqItchSource(stored,bytes,settings) {
+ const source=stored.normalized.sourceFrames;
+ if(!source)throw new Error('The stored dataset does not contain ITCH source evidence');
+ const {manifest}=decodeNasdaqItchDataset(bytes,settings,{format:source.transport?'moldudp64':'payload'});
+ const matched=manifest.datasetSha256===stored.manifest.datasetSha256;
+ return {schemaVersion:1,kind:'private-itch-source-verification',datasetId:stored.manifest.datasetId,
+  datasetSha256:stored.manifest.datasetSha256,decodedDatasetSha256:manifest.datasetSha256,matched,
+  transportContinuity:matched&&source.transport?'checked-in-supplied-capture':'unverified'};
+}
