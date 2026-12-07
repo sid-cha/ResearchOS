@@ -28,3 +28,6 @@ add_test(NAME quant_core_unit COMMAND quant_core_test)
 
 add_executable(bench_quant_core benchmarks/bench_quant_core.cpp)
 target_link_libraries(bench_quant_core PRIVATE quant_core)
+
+add_executable(quant_series_cli src/quant_series_cli.cpp)
+target_link_libraries(quant_series_cli PRIVATE quant_core)
