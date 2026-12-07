@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Private MBO instrument identity registry v1",
+  "description": "Operator-supplied effective and publication clocks. Runtime excludes ambiguous intervals and future-known mappings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "entries"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "provider",
+          "dataset",
+          "providerSymbol",
+          "instrument",
+          "assetClass",
+          "validFrom",
+          "validTo",
+          "knownAt",
+          "evidenceRef"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "dataset": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "providerSymbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "instrument": {
+            "$ref": "private-mbo-dataset.schema.json#/properties/instrument"
+          },
+          "assetClass": {
+            "enum": [
+              "equity",
+              "etf",
+              "future",
+              "option",
+              "fx",
+              "fixed-income",
+              "crypto"
+            ]
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{3})?Z$"
+          },
+          "validTo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{3})?Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "knownAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{3})?Z$"
+          },
+          "evidenceRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        }
+      }
+    }
+  }
+}

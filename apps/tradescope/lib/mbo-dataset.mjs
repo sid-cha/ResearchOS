@@ -69,6 +69,16 @@ function canonicalEvent(event) {
  }
 }
 
+export function validateMboInstrument(instrument) {
+ expectRecord(instrument, ['id', 'symbol', 'venue', 'currency', 'tickSize'], 'MBO instrument');
+ if (![instrument.id, instrument.symbol, instrument.venue].every(value => typeof value === 'string' && instrumentId.test(value)) ||
+     typeof instrument.currency !== 'string' || !/^[A-Z]{3}$/.test(instrument.currency) ||
+     typeof instrument.tickSize !== 'string' || !tickSizeDecimal.test(instrument.tickSize) || Number(instrument.tickSize) <= 0) {
+  throw new Error('Invalid MBO instrument identity, currency or tick size');
+ }
+ return {...instrument};
+}
+
 export function createMboDataset(input) {
  expectRecord(input, ['schemaVersion', 'datasetId', 'source', 'instrument', 'session', 'events'], 'MBO dataset');
  const {schemaVersion, datasetId, source, instrument, session} = input;
@@ -80,12 +90,7 @@ export function createMboDataset(input) {
      typeof source.description !== 'string' || !source.description.trim() || source.description.length > 240) {
   throw new Error('Expected an explicitly labeled synthetic MBO source and permitted use');
  }
- expectRecord(instrument, ['id', 'symbol', 'venue', 'currency', 'tickSize'], 'MBO instrument');
- if (![instrument.id, instrument.symbol, instrument.venue].every(value => typeof value === 'string' && instrumentId.test(value)) ||
-     typeof instrument.currency !== 'string' || !/^[A-Z]{3}$/.test(instrument.currency) ||
-     typeof instrument.tickSize !== 'string' || !tickSizeDecimal.test(instrument.tickSize) || Number(instrument.tickSize) <= 0) {
-  throw new Error('Invalid MBO instrument identity, currency or tick size');
- }
+ const identity = validateMboInstrument(instrument);
  expectRecord(session, ['startsAt', 'endsAt'], 'MBO session');
  const startsAtNs = sessionTime(session.startsAt);
  const endsAtNs = sessionTime(session.endsAt);
@@ -110,7 +115,7 @@ export function createMboDataset(input) {
  const sha256 = createHash('sha256').update(JSON.stringify(events)).digest('hex');
  return {
   manifest: {
-   schemaVersion, datasetId, source: {...source}, instrument: {...instrument}, session: {...session},
+   schemaVersion, datasetId, source: {...source}, instrument: identity, session: {...session},
    eventCount: events.length, firstSequence: events[0].sequence, lastSequence, sha256
   },
   events

@@ -80,3 +80,23 @@ test('private Parquet publication and cutoff query preserve the verified dataset
  await writeFile(join(root, f.datasetId + '-' + manifest.datasetSha256 + '.parquet'), 'corrupt');
  await assert.rejects(runPrivateMboArchive('query', root, f.datasetId, filter), /operation failed/);
 });
+
+test('identity attestations reject overlapping, shifted and future-known mappings',async()=>{
+ const {createMboIdentityRegistry} = await import('../lib/mbo-identity.mjs');
+ const {manifest} = normalizePrivateMbo(fixture());
+ const entry={provider:manifest.source.provider,dataset:manifest.source.dataset,
+  providerSymbol:'DEMO.RAW',instrument:manifest.instrument,assetClass:'equity',
+  validFrom:'2025-01-01T00:00:00Z',validTo:'2025-01-07T00:00:00Z',
+  knownAt:'2024-12-31T00:00:00Z',evidenceRef:'fixture-reference'};
+ const later={...entry,validFrom:'2025-01-07T00:00:00.000Z',validTo:null,
+  instrument:{...entry.instrument,id:'TEST:NEW'}};
+ const make=entries=>createMboIdentityRegistry({schemaVersion:1,entries});
+ const attestation=make([entry,later]).attest(manifest,'DEMO.RAW');
+ assert.equal(attestation.datasetSha256,manifest.datasetSha256);
+ assert.equal(attestation.identity.instrument.id,'TEST:DEMO');
+ assert.deepEqual(make([later,entry]).attest(manifest,'DEMO.RAW'),attestation);
+ assert.throws(()=>make([entry,{...later,validFrom:'2025-01-06T00:00:00Z'}]),/Overlapping/);
+ assert.throws(()=>make([{...entry,knownAt:'2025-01-06T14:31:00Z'}]).attest(manifest,'DEMO.RAW'),/point-in-time/);
+ assert.throws(()=>make([{...entry,validTo:'2025-01-06T14:30:30Z'}]).attest(manifest,'DEMO.RAW'),/point-in-time/);
+ assert.throws(()=>make([{...entry,instrument:{...entry.instrument,tickSize:'0.02'}}]).attest(manifest,'DEMO.RAW'),/differs/);
+});
