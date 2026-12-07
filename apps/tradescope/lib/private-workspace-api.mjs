@@ -1,6 +1,7 @@
 import {loadMboExperiment} from './mbo-experiments.mjs';
 import {readPrivateMbo} from './private-mbo-store.mjs';
 import {bearerTokenHash,loadPrivateWorkspacePolicy} from './private-workspace-policy.mjs';
+import {createPrivateWorkspaceAudit} from './private-workspace-audit.mjs';
 
 const prefix='/api/private-research/';
 const loopback=new Set(['127.0.0.1','::1','::ffff:127.0.0.1']);
@@ -46,8 +47,12 @@ async function runSummary(principal,id) {
   pnlTicks:report.pnlTicks,position:report.position,maxCheckpointDrawdownBps:report.maxCheckpointDrawdownBps};
 }
 
-export function createPrivateWorkspaceApi({policyPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_POLICY}={}) {
+export function createPrivateWorkspaceApi({
+ policyPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_POLICY,
+ auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT
+}={}) {
  let activeReads=0;
+ const audit=auditPath?createPrivateWorkspaceAudit(auditPath):null;
  return async(req,res,url)=>{
   if(!url.pathname.startsWith(prefix)||!policyPath)return false;
   if(!req.socket.encrypted&&!loopback.has(req.socket.remoteAddress)) {
@@ -64,12 +69,17 @@ export function createPrivateWorkspaceApi({policyPath=process.env.RESEARCHOS_PRI
    if(req.method!=='GET'){reply(res,405,{error:'Unsupported private workspace method'},{Allow:'GET'});return true;}
    const route=url.pathname.slice(prefix.length);
    if(route==='catalog'&&url.searchParams.size===0&&principal.scopes.has('catalog')) {
-    reply(res,200,await catalog(principal));return true;
+    const result=await catalog(principal);
+    if(audit)await audit({workspaceId:principal.workspaceId,operation:route,runId:null});
+    reply(res,200,result);return true;
    }
    const id=url.searchParams.get('id');
    if(route==='run-summary'&&url.searchParams.size===1&&id&&summaryId.test(id)&&principal.scopes.has('report-summary')) {
     const summary=await runSummary(principal,id);
-    if(summary){reply(res,200,summary);return true;}
+    if(summary){
+     if(audit)await audit({workspaceId:principal.workspaceId,operation:route,runId:id});
+     reply(res,200,summary);return true;
+    }
    }
    reply(res,404,{error:'Private workspace resource unavailable'});
   } catch {

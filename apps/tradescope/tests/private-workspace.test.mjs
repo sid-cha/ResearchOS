@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash,randomBytes} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdir,mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -9,6 +9,7 @@ import {test} from 'node:test';
 import {createPrivateWorkspaceApi} from '../lib/private-workspace-api.mjs';
 import {parsePrivateWorkspacePolicy} from '../lib/private-workspace-policy.mjs';
 import {importPrivateMbo} from '../lib/private-mbo-store.mjs';
+import {verifyPrivateWorkspaceAudit} from '../lib/private-workspace-audit.mjs';
 
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const token=()=>randomBytes(32).toString('base64url');
@@ -52,7 +53,8 @@ test('private workspace checks exact grants and credential scope on each read', 
   await rename(stage,policyPath);
  }
  await publishPolicy();
- const api=createPrivateWorkspaceApi({policyPath});
+ const auditPath=join(root,'access.jsonl');
+ const api=createPrivateWorkspaceApi({policyPath,auditPath});
  const server=createServer(async(req,res)=>{
   if(!await api(req,res,new URL(req.url,'http://localhost')))res.writeHead(404).end();
  });
@@ -80,10 +82,22 @@ test('private workspace checks exact grants and credential scope on each read', 
  assert.equal(summary.id,runId);
  assert.equal(summary.pnlTicks,'0');
  assert.equal(summary.journal,undefined);
+ const audited=await verifyPrivateWorkspaceAudit(auditPath);
+ assert.equal(audited.entries,2);
+ assert.match(audited.head,/^[a-f0-9]{64}$/);
+ const concurrent=await Promise.all([get('catalog',owner),get('catalog',owner),get('catalog',owner)]);
+ assert(concurrent.every(reply=>reply.status===200));
+ assert.equal((await verifyPrivateWorkspaceAudit(auditPath)).entries,5);
  policy.workspaces[0].credentials.shift();
  await publishPolicy();
  assert.equal((await get(location,owner)).status,401);
  policy.workspaces[0].grants[0].datasetSha256='f'.repeat(64);
  await publishPolicy();
  assert.deepEqual((await (await get('catalog',catalogOnly)).json()).datasets,[]);
+ const records=await readFile(auditPath,'utf8');
+ assert(!records.includes(owner));
+ assert(!records.includes(sha(owner)));
+ await writeFile(auditPath,records.replace('"workspaceId":"alpha"','"workspaceId":"beta"'));
+ await assert.rejects(verifyPrivateWorkspaceAudit(auditPath),/integrity check/);
+ assert.equal((await get('catalog',catalogOnly)).status,503);
 });

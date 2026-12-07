@@ -112,7 +112,9 @@ The Node service enables private reads only when `RESEARCHOS_PRIVATE_WORKSPACE_P
 
 The version 1 JSON policy has a `workspaces` array. Each entry contains `id`, private absolute `dataRoot` and `runRoot` directories, `grants` with exact `datasetId` and `datasetSha256` pairs, and `credentials` with `tokenSha256` and `scopes`. The allowed scopes are `catalog` and `report-summary`. Duplicate workspace IDs, dataset grants and token digests are rejected. Publish policy changes atomically so the next request sees the entire new policy.
 
-Authorized clients can request `GET /api/private-research/catalog` and `GET /api/private-research/run-summary?id=RUN_SHA256`. Catalog rows contain verified dataset identity and coverage metadata. Run summaries return selected scenario metrics and fingerprints. Raw events, quotes, full reports and rights references stay on the operator system. Grant access only where the provider agreement permits it. This is an operator-managed service credential boundary. Hosted interactive identity and a production audit trail remain separate.
+Authorized clients can request `GET /api/private-research/catalog` and `GET /api/private-research/run-summary?id=RUN_SHA256`. Catalog rows contain verified dataset identity and coverage metadata. Run summaries return selected scenario metrics and fingerprints. Raw events, quotes, full reports and rights references stay on the operator system. Grant access only where the provider agreement permits it. This is an operator-managed service credential boundary. Hosted interactive identity remains separate.
+
+Set `RESEARCHOS_PRIVATE_WORKSPACE_AUDIT` to an absolute private JSONL path to record successful reads before data is returned. The journal stores the workspace, operation, timestamp and optional run ID. Credentials and payloads stay out of it. Use `node scripts/private-workspace-audit.mjs AUDIT_JSONL [EXPECTED_HEAD_SHA256]` to verify the chain and compare with an independently retained head. Keep one writer process per journal and rotate before its 4,096-record limit. When configured, an unavailable or damaged journal blocks private reads.
 
 ## Local Parquet and analytical queries
 
