@@ -169,6 +169,26 @@
     <div id="mboPassiveResult"></div>
    </details>
    <details>
+    <summary>Study an inventory-target quote</summary>
+    <p class="lab-muted">Submit one hypothetical post-only order to move toward a share target. The selected event sets the replay cutoff.</p>
+    <form id="mboInventoryForm">
+     <label>Submission sequence <input name="sequence" type="number" min="1" step="1" value="5" required></label>
+     <label>Starting cash (tick × shares) <input name="initialCashTicks" inputmode="numeric" pattern="[0-9]{1,19}" value="10000000" required></label>
+     <label>Starting shares <input name="initialPosition" type="number" min="0" max="1000000" step="1" value="0" required></label>
+     <label>Starting total cost basis (tick × shares) <input name="initialBasisTicks" inputmode="numeric" pattern="[0-9]{1,19}" value="0" required></label>
+     <label>Target shares <input name="targetPosition" type="number" min="0" max="1000000" step="1" value="10" required></label>
+     <label>Maximum quote size (shares) <input name="maximumQuoteQuantity" type="number" min="1" max="1000000" step="1" value="5" required></label>
+     <label>Maximum spread (ticks, optional) <input name="maxSpreadTicks" type="number" min="0" max="1000000000" step="1"></label>
+     <label>Latency (ns) <input name="latencyNs" inputmode="numeric" pattern="[0-9]{1,19}" value="0" required></label>
+     <div class="mbo-step">
+      <button class="lab-button" type="submit">Run inventory quote</button>
+      <button class="lab-button" type="button" id="mboExportInventory" hidden>Download inventory study</button>
+     </div>
+    </form>
+    <p id="mboInventoryStatus" class="lab-muted" role="status"></p>
+    <div id="mboInventoryResult"></div>
+   </details>
+   <details>
     <summary>Liquidity and order flow</summary>
     <form id="mboLiquidityForm">
      <label>Event transitions <input name="windowEvents" type="number" min="1" max="64" step="1" value="8" required></label>

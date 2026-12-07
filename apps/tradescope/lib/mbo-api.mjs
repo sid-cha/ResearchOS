@@ -3,6 +3,7 @@ import {encodeMboEvents} from './mbo-dataset.mjs';
 import {DEFAULT_MBO_FIXTURE, listMboFixtures, loadMboFixture} from './mbo-fixtures.mjs';
 import {topOfBookMetrics, summarizeMboLiquidity, summarizeRetrospectiveMarkouts} from './mbo-liquidity.mjs';
 import {inspectMboQuality} from './mbo-quality.mjs';
+import {runMboInventoryQuote} from './mbo-inventory-quote.mjs';
 import {runMboPassive} from './mbo-passive.mjs';
 import {runMboShockStudy} from './mbo-shock-study.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
@@ -103,7 +104,7 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
   const route = url.pathname.slice(prefix.length);
   const params = url.searchParams;
   try {
-   if (['scenario','passive','shock-study'].includes(route)) {
+   if (['scenario','passive','shock-study','inventory-quote'].includes(route)) {
     if (req.method !== 'POST') throw fault('Submit a synthetic scenario via POST', 405);
     if (params.size) throw fault('Unsupported scenario query');
     const configuration = await scenarioConfiguration(req);
@@ -118,7 +119,7 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
        }
        const {datasetId,...inputs} = configuration;
        const {dataset} = await fixtureFor(datasetId);
-       const run = route === 'passive' ? runMboPassive : runMboScenario;
+       const run = {passive:runMboPassive,scenario:runMboScenario,'inventory-quote':runMboInventoryQuote}[route];
        reply(res,200,await run(dataset,inputs,cliPath));
       }
      }

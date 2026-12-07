@@ -545,6 +545,42 @@ passiveForm.addEventListener('submit',async event=>{
 passiveExport.addEventListener('click',()=>{
  if(passiveReport)downloadReport(passiveReport,'tradescope-passive-'+passiveReport.throughSequence+'.json');
 });
+const inventoryForm=byId('mboInventoryForm'), inventoryExport=byId('mboExportInventory');
+const inventoryStatus=byId('mboInventoryStatus'), inventoryOutput=byId('mboInventoryResult');
+let inventoryReport;
+inventoryForm.addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(!manifest)return;
+ const button=inventoryForm.querySelector('button[type=submit]');
+ const textFields=['initialCashTicks','initialBasisTicks','latencyNs'];
+ const inputs=Object.fromEntries([...new FormData(inventoryForm)].filter(([,value])=>value!=='')
+  .map(([key,value])=>[key,textFields.includes(key)?value:Number(value)]));
+ const configuration={datasetId:activeDataset,throughSequence:Number(sequence.value),...inputs};
+ button.disabled=true;
+ inventoryExport.hidden=true;
+ inventoryOutput.replaceChildren();
+ inventoryStatus.textContent='Running synthetic inventory quote…';
+ try{
+  const response=await fetch(endpoint+'inventory-quote',{method:'POST',headers:{'Content-Type':'application/json'},
+   signal:AbortSignal.timeout(15000),body:JSON.stringify(configuration)});
+  const report=await response.json();
+  if(!response.ok)throw Error(report.error||'Inventory quote study unavailable');
+  inventoryReport=report;
+  const {decision,portfolio}=report;
+  inventoryStatus.textContent='Synthetic study through event '+report.throughSequence+' · '+
+   (decision.reason??report.status).replaceAll('-',' ');
+  inventoryOutput.append(metrics([
+   ['Hypothetical quote',decision.order?decision.order.side+' '+decision.order.quantity+' @ '+decision.order.limitPriceTicks:'No order'],
+   ['Filled shares',report.filledQuantity],['Ending shares',portfolio.position],['Target shares',decision.targetPosition],
+   ['Closing cash (tick × shares)',portfolio.cashTicks],['P&L (tick × shares)',portfolio.pnlTicks??'Unavailable']
+  ]),element('p','Input fingerprint '+report.experiment.inputSha256,'lab-muted'));
+  inventoryExport.hidden=false;
+ }catch(error){inventoryStatus.textContent=error.message;}
+ finally{button.disabled=false;}
+});
+inventoryExport.addEventListener('click',()=>{
+ if(inventoryReport)downloadReport(inventoryReport,'tradescope-inventory-'+inventoryReport.throughSequence+'.json');
+});
 function wireAnalysis(formId, statusId, reportId, route, display) {
  const form=byId(formId), message=byId(statusId), output=byId(reportId);
  form.addEventListener('submit',async event=>{

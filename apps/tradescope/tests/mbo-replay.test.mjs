@@ -139,6 +139,13 @@ test('workbench scenarios accept bounded JSON and use only the bundled dataset',
  assert.equal((await call('scenario')).status, 405);
  assert.equal((await post({...body,datasetId:'private'})).status, 400);
  assert.equal((await post({...body,padding:'x'.repeat(16385)})).status, 413);
+ const postQuote = input => call('inventory-quote',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(input)});
+ const inventory = {sequence:5,throughSequence:8,initialCashTicks:'1000000',targetPosition:10,maximumQuoteQuantity:2};
+ assert.equal((await postQuote({...inventory,datasetId:'private'})).status,400);
+ const quoted = await postQuote(inventory);
+ assert.equal(quoted.status,200);
+ assert.equal(quoted.body.decision.order.quantity,2);
  const reply = await post(body);
  assert.equal(reply.status, 200);
  assert.equal(reply.body.manifest.source.kind, 'synthetic');
@@ -265,6 +272,29 @@ test('passive queue consumes observed evidence once and stops at a gap or cancel
  assert.equal(sold.portfolio.cashTicks,'499');
  assert.equal(sold.portfolio.realizedPnlTicks,'-1');
  assert.equal(sold.portfolio.unrealizedPnlTicks,'-50');
+ const {runMboInventoryQuote} = await import('../lib/mbo-inventory-quote.mjs');
+ const quoteInputs = {sequence:3,throughSequence:8,initialCashTicks:'1001',targetPosition:7,maximumQuoteQuantity:4};
+ const quote = await runMboInventoryQuote(fixture,quoteInputs);
+ assert.deepEqual(quote.decision.order,{side:'buy',quantity:4,limitPriceTicks:100});
+ assert.equal(quote.portfolio.position,4);
+ assert.equal(quote.portfolio.cashTicks,'601');
+ const nextCutoff = await runMboInventoryQuote(fixture,{...quoteInputs,throughSequence:6});
+ assert.deepEqual(nextCutoff.decision,quote.decision);
+ assert.notEqual(nextCutoff.experiment.inputSha256,quote.experiment.inputSha256);
+ assert.equal(nextCutoff.filledQuantity,0);
+ const quoteSell = await runMboInventoryQuote(mirror,{...quoteInputs,initialPosition:10,
+  initialBasisTicks:'1000',targetPosition:8});
+ assert.deepEqual(quoteSell.decision.order,{side:'sell',quantity:2,limitPriceTicks:100});
+ assert.equal(quoteSell.portfolio.position,8);
+ const noQuote = await runMboInventoryQuote(fixture,{...quoteInputs,targetPosition:0});
+ assert.equal(noQuote.decision.reason,'already-at-target');
+ assert.equal(noQuote.passive,null);
+ assert.equal(noQuote.portfolio.cashTicks,'1001');
+ assert.equal((await runMboInventoryQuote(fixture,{...quoteInputs,maxSpreadTicks:5})).decision.reason,'spread-exceeds-limit');
+ assert.equal((await runMboInventoryQuote(fixture,{...quoteInputs,sequence:2})).decision.reason,
+  'two-sided-unlocked-quote-required');
+ await assert.rejects(runMboInventoryQuote(fixture,{...quoteInputs,feeBps:10001,targetPosition:0}),/Fee/i);
+ await assert.rejects(runMboInventoryQuote(fixture,{...quoteInputs,maximumQuoteQuantity:0}),/quote size/);
  const {runMboScenario} = await import('../lib/mbo-scenario.mjs');
  const mixed = await runMboScenario(fixture,{initialCashTicks:'1100',throughSequence:8,
   passiveOrder:{...input,quantity:8,feeBps:0},
