@@ -60,8 +60,9 @@ function normalizeReceiveClock(input, events, capturedAt) {
 }
 
 function normalizeSourceFrames(input,events) {
- exactRecord(input,['kind','frameCount','ordinals','completeMessageDay'],'source frames');
- if(input.kind!=='itch-file-ordinal-v1'||!Number.isSafeInteger(input.frameCount)||
+ const sequenced=input?.kind==='itch-moldudp64-v1';
+ exactRecord(input,['kind','frameCount','ordinals','completeMessageDay',...(sequenced?['transport']:[])],'source frames');
+ if(!['itch-file-ordinal-v1','itch-moldudp64-v1'].includes(input.kind)||!Number.isSafeInteger(input.frameCount)||
     input.frameCount<1||input.frameCount>400000||typeof input.completeMessageDay!=='boolean'||
     !Array.isArray(input.ordinals)||input.ordinals.length!==events.length) {
   throw new Error('Invalid ITCH source frame mapping');
@@ -79,7 +80,22 @@ function normalizeSourceFrames(input,events) {
   prior=ordinal;
   return ordinal;
  });
- return {kind:input.kind,frameCount:input.frameCount,ordinals,completeMessageDay:input.completeMessageDay};
+ let transport;
+ if(sequenced) {
+  const data=input.transport;
+  const sequence=value=>typeof value==='string'&&/^[1-9][0-9]{0,19}$/.test(value)&&BigInt(value)<=18446744073709551615n;
+  exactRecord(data,['session','packetCount','messageCount','firstSequence','lastSequence','endOfSession'],'source transport');
+  if(typeof data.session!=='string'||!/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,9}$/.test(data.session)||
+     !Number.isSafeInteger(data.packetCount)||data.packetCount<1||data.packetCount>200000||
+     data.messageCount!==input.frameCount||!sequence(data.firstSequence)||!sequence(data.lastSequence)||
+     BigInt(data.lastSequence)-BigInt(data.firstSequence)+1n!==BigInt(input.frameCount)||typeof data.endOfSession!=='boolean') {
+   throw new Error('Invalid ITCH MoldUDP64 sequence evidence');
+  }
+  transport={session:data.session,packetCount:data.packetCount,messageCount:data.messageCount,
+   firstSequence:data.firstSequence,lastSequence:data.lastSequence,endOfSession:data.endOfSession};
+ }
+ return {kind:input.kind,frameCount:input.frameCount,ordinals,completeMessageDay:input.completeMessageDay,
+  ...(transport?{transport}:{})};
 }
 
 // Operator-supplied rights declarations are not independent evidence of entitlement.
@@ -124,7 +140,9 @@ export function normalizePrivateMbo(input) {
   datasetSha256:sha(JSON.stringify(normalized)),sequenceGaps:gaps,entitlementStatus:'operator-declared-unverified',
   ...(receive ? {receiveCoverage:receive.summary} : {}),
   ...(sourceFrames?{sourceFrameCoverage:{kind:sourceFrames.kind,frameCount:sourceFrames.frameCount,
-   completeMessageDay:sourceFrames.completeMessageDay,transportContinuity:'unverified',
+   completeMessageDay:sourceFrames.completeMessageDay,
+   transportContinuity:sourceFrames.transport?'operator-declared-contiguous':'unverified',
+   ...(sourceFrames.transport?{transport:sourceFrames.transport}:{}),
    atomicSequenceCutoffs:events.filter((event,i)=>sourceFrames.ordinals[i]!==sourceFrames.ordinals[i+1]).map(event=>event.sequence)}}:{})};
  return {manifest,normalized};
 }

@@ -94,7 +94,7 @@ test('private archive readiness checks the installed runtime without opening a d
 },async()=>{
  const {createPrivateArchiveCapabilityProbe}=await import('../lib/private-mbo-archive.mjs');
  assert.deepEqual(await createPrivateArchiveCapabilityProbe()(),{
-  engine:'private-mbo-archive',status:'available',engineVersion:'1.1.0',archiveVersions:[1,2,3]
+  engine:'private-mbo-archive',status:'available',engineVersion:'1.2.0',archiveVersions:[1,2,3,4]
  });
 });
 

@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readNasdaqItchFrames} from './nasdaq-itch.mjs';
 import {normalizePrivateMbo} from './private-mbo-store.mjs';
+import {decodeMoldUdpCapture} from './nasdaq-moldudp64.mjs';
 
 const orderChanges=new Set(['A','F','E','C','X','D','U']);
 const systemCodes=new Set(['O','S','Q','M','E','C']);
@@ -19,13 +20,15 @@ function localClock(settings) {
  return {origin:BigInt(day.valueOf())*1000000n,session:{startsAt:day.toISOString(),endsAt:end.toISOString()}};
 }
 
-export function decodeNasdaqItchDataset(bytes,settings) {
+export function decodeNasdaqItchDataset(bytes,settings,{format='payload'}={}) {
  const fields=['datasetId','instrumentId','symbol','dayStartUtc','capturedAt','rightsReference'];
  if(!settings||typeof settings!=='object'||Array.isArray(settings)||Object.keys(settings).length!==fields.length||
     !fields.every(key=>typeof settings[key]==='string')||!/^[A-Z0-9][A-Z0-9.:-]{0,7}$/.test(settings.symbol)) {
   throw new Error('Expected ITCH dataset identity, capture day and private source metadata');
  }
  const {origin,session}=localClock(settings);
+ if(!['payload','moldudp64'].includes(format))throw new Error('Choose a supported ITCH capture framing');
+ const capture=format==='moldudp64'?decodeMoldUdpCapture(bytes):{bytes};
  const active=new Map(), directory=new Map(), events=[], ordinals=[];
  let locate=null, frameCount=0, completeMessageDay=false, priorTime=0;
  function emit(frame,order) {
@@ -44,7 +47,7 @@ export function decodeNasdaqItchDataset(bytes,settings) {
   active.set(orderId,{quantity:frame.quantity,side});
   emit(frame,{action:'add',orderId,side,priceTicks:frame.price,quantity:frame.quantity});
  }
- for(const frame of readNasdaqItchFrames(bytes)){
+ for(const frame of readNasdaqItchFrames(capture.bytes)){
   frameCount=frame.ordinal;
   if(completeMessageDay)throw new Error('ITCH input contains records after end of messages');
   if(frame.ordinal===1&&(frame.type!=='S'||frame.systemEvent!=='O'))throw new Error('ITCH capture must begin at start of messages');
@@ -97,5 +100,6 @@ export function decodeNasdaqItchDataset(bytes,settings) {
    sourceSha256:createHash('sha256').update(bytes).digest('hex'),capturedAt:settings.capturedAt,
    rightsReference:settings.rightsReference,permittedUse:'private-offline-research',redistribution:false},
   instrument:{id:settings.instrumentId,symbol:settings.symbol,venue:'XNAS',currency:'USD',tickSize:'0.0001'},session,events,
-  sourceFrames:{kind:'itch-file-ordinal-v1',frameCount,ordinals,completeMessageDay}});
+  sourceFrames:{kind:capture.transport?'itch-moldudp64-v1':'itch-file-ordinal-v1',frameCount,ordinals,completeMessageDay,
+   ...(capture.transport?{transport:capture.transport}:{})}});
 }

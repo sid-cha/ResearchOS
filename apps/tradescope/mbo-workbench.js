@@ -345,6 +345,7 @@ function renderPrivateCatalog(evidence){
  if(!evidence.datasets.length)return;
  privateOut.append(table(['Dataset','Venue','Sequences','Receive timestamps','Use'],evidence.datasets.map(row=>[
   row.datasetId,row.instrument.venue,row.transportContinuity==='unverified'?'Transport unverified':
+   row.transportContinuity==='operator-declared-contiguous'?'Contiguous packets declared':
    row.sequenceCoverage==='gaps-observed'?'Gaps observed':'No gaps observed',
   row.receiveCoverage?row.receiveCoverage.recordedEvents+' recorded · '+row.receiveCoverage.missingEvents+' missing':'Unavailable',
   row.permittedUse
@@ -383,7 +384,8 @@ privateFile.addEventListener('change',async()=>{
   privateOut.append(metrics([
    ['Dataset',datasetId],['Venue',report.manifest.instrument.venue],['Cutoff sequence',report.throughSequence],
    ['Sequence gaps in capture',quality.gaps.length],['Source bytes checked',evidence.import.sourceAttestation?'Yes':'Unavailable'],
-   ...(quality.sourceFrameCoverage?[['Transport continuity','Unverified']]:[]),
+   ...(quality.sourceFrameCoverage?[['Transport continuity',quality.sourceFrameCoverage.transport?
+    'Contiguous packets declared':'Unverified']]:[]),
    ['MarketCore version',quality.reconstruction.engineVersion??'Unavailable'],
    ['Net fees (tick × shares)',String(fees)],['Closing position (shares)',report.position],
    ['P&L (tick × shares)',report.pnlTicks??'Unavailable'],

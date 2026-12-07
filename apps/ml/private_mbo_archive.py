@@ -32,6 +32,11 @@ def expected_table(dataset):
         schema, version = SCHEMA.append(pa.field("sourceFrameOrdinal", pa.int64())), b"3"
         for row, ordinal in zip(rows, source["ordinals"], strict=True):
             row["sourceFrameOrdinal"] = ordinal
+        if transport := source.get("transport"):
+            schema, version = schema.append(pa.field("sourceMessageSequence", pa.uint64())), b"4"
+            first = int(transport["firstSequence"])
+            for row in rows:
+                row["sourceMessageSequence"] = first + row["sourceFrameOrdinal"] - 1
     metadata = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode()
     return pa.Table.from_pylist(rows, schema=schema.with_metadata({
         b"researchos.archiveVersion": version,
@@ -140,8 +145,8 @@ def main():
             db.register("fixture", recovered)
             if db.execute("SELECT sum(value) FROM fixture").fetchone() != (1,):
                 raise ValueError("Archive capability check failed")
-        print(json.dumps({"schemaVersion": 1, "engine": "private-mbo-archive", "engineVersion": "1.1.0",
-                          "archiveVersions": [1, 2, 3]}))
+        print(json.dumps({"schemaVersion": 1, "engine": "private-mbo-archive", "engineVersion": "1.2.0",
+                          "archiveVersions": [1, 2, 3, 4]}))
         return
     request = json.load(sys.stdin)
     if request["command"] == "query-sessions":

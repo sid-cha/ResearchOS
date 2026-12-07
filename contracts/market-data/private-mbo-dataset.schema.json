@@ -28,12 +28,27 @@
       "type": "object", "additionalProperties": false,
       "required": ["kind", "frameCount", "ordinals", "completeMessageDay"],
       "properties": {
-        "kind": {"const": "itch-file-ordinal-v1"},
+        "kind": {"enum": ["itch-file-ordinal-v1", "itch-moldudp64-v1"]},
         "frameCount": {"type": "integer", "minimum": 1, "maximum": 400000},
         "ordinals": {"type": "array", "minItems": 1, "maxItems": 4096,
           "items": {"type": "integer", "minimum": 1, "maximum": 400000}},
-        "completeMessageDay": {"type": "boolean"}
-      }
+        "completeMessageDay": {"type": "boolean"},
+        "transport": {
+          "type": "object", "additionalProperties": false,
+          "required": ["session", "packetCount", "messageCount", "firstSequence", "lastSequence", "endOfSession"],
+          "properties": {
+            "session": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,9}$"},
+            "packetCount": {"type": "integer", "minimum": 1, "maximum": 200000},
+            "messageCount": {"type": "integer", "minimum": 1, "maximum": 400000},
+            "firstSequence": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"},
+            "lastSequence": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"},
+            "endOfSession": {"type": "boolean"}
+          }
+        }
+      },
+      "if": {"properties": {"kind": {"const": "itch-moldudp64-v1"}}},
+      "then": {"required": ["transport"]},
+      "else": {"not": {"required": ["transport"]}}
     },
     "receiveClock": {
       "type": "object",

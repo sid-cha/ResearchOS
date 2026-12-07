@@ -3,6 +3,9 @@ import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
 import {decodeNasdaqItchDataset} from '../lib/nasdaq-itch-import.mjs';
 import {importPrivateMbo,normalizePrivateMbo} from '../lib/private-mbo-store.mjs';
 import {runPrivateMboArchive} from '../lib/private-mbo-archive.mjs';
@@ -41,6 +44,39 @@ const execution=frame('C',36,8,1,row=>{
  row.write('N',31);row.writeUInt32BE(1004000,32);
 });
 const capture=Buffer.concat([...prefix,replacement,execution,system(9,'C')]);
+const sequences=9007199254740999n;
+function datagram(sequence, messages, count=messages.length, session='T20250106') {
+ const payload=Buffer.concat(messages);
+ const packet=Buffer.alloc(22+payload.length);
+ packet.writeUInt16BE(packet.length-2);
+ packet.write(session.padEnd(10),2);
+ packet.writeBigUInt64BE(sequence,12);
+ packet.writeUInt16BE(count,20);
+ payload.copy(packet,22);
+ return packet;
+}
+const sequencedCapture=Buffer.concat([
+ datagram(sequences,prefix),
+ datagram(sequences+6n,[]),
+ datagram(sequences+6n,[replacement,execution,system(9,'C')]),
+ datagram(sequences+9n,[],65535)
+]);
+
+test('MoldUDP64 verifies captured packet order and exact 64-bit transport sequence',()=>{
+ const {manifest,normalized}=decodeNasdaqItchDataset(sequencedCapture,settings,{format:'moldudp64'});
+ assert.equal(manifest.sourceFrameCoverage.transportContinuity,'operator-declared-contiguous');
+ assert.deepEqual(normalized.sourceFrames.transport,{
+  session:'T20250106',packetCount:4,messageCount:9,firstSequence:'9007199254740999',lastSequence:'9007199254741007',endOfSession:true
+ });
+ assert.deepEqual(normalized.sourceFrames.ordinals,[1,5,6,7,7,8]);
+ assert.throws(()=>decodeNasdaqItchDataset(Buffer.concat([
+  datagram(sequences,prefix),datagram(sequences+7n,[replacement])
+ ]),settings,{format:'moldudp64'}),/sequence discontinuity/);
+ assert.throws(()=>decodeNasdaqItchDataset(datagram(sequences,prefix,5),settings,{format:'moldudp64'}),/message count/);
+ assert.throws(()=>decodeNasdaqItchDataset(Buffer.concat([
+  datagram(sequences,prefix),datagram(sequences+6n,[replacement],1,'OTHER')
+ ]),settings,{format:'moldudp64'}),/crosses sessions/);
+});
 
 test('ITCH projection preserves exact order references and atomic framed replacements',()=>{
  const {manifest,normalized}=decodeNasdaqItchDataset(capture,settings);
@@ -86,4 +122,15 @@ test('ITCH archive and research only use complete source frames', {
  const run=await runMboScenario(dataset,config);
  assert.equal(run.journal[0].executionSequence,5);
  await assert.rejects(runMboScenario(dataset,{...config,throughSequence:4}),/source boundary/);
+ const exact=decodeNasdaqItchDataset(sequencedCapture,{...settings,datasetId:'itch-transport'},{format:'moldudp64'});
+ const metadata=join(root,'capture.input');
+ await Promise.all([writeFile(input,JSON.stringify(exact.normalized)),writeFile(raw,sequencedCapture),
+  writeFile(metadata,JSON.stringify({...settings,datasetId:'itch-transport'}))]);
+ await importPrivateMbo(root,input,{sourcePath:raw});
+ assert.equal((await runPrivateMboArchive('archive',root,'itch-transport')).archiveVersion,4);
+ const cli=fileURLToPath(new URL('../scripts/private-itch.mjs',import.meta.url));
+ const {stdout}=await promisify(execFile)(process.execPath,[cli,'--verify',root,'itch-transport',raw,metadata]);
+ const verification=JSON.parse(stdout);
+ assert.equal(verification.matched,true);
+ assert.equal(verification.transportContinuity,'checked-in-supplied-capture');
 });

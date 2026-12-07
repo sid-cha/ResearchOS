@@ -10,7 +10,7 @@ const worker = fileURLToPath(new URL('../../../apps/ml/private_mbo_archive.py', 
 export function createPrivateArchiveCapabilityProbe(python=process.env.PRIVATE_MBO_PYTHON || 'python3') {
  return createNativeCapabilityProbe({cli:python,args:[worker,'--capabilities'],engine:'private-mbo-archive',
   decode:result=>Array.isArray(result.archiveVersions)&&result.archiveVersions.includes(1)&&result.archiveVersions.includes(2)
-   ? {archiveVersions:result.archiveVersions.filter(version=>[1,2,3].includes(version))} : null});
+   ? {archiveVersions:result.archiveVersions.filter(version=>[1,2,3,4].includes(version))} : null});
 }
 
 export async function runPrivateMboArchive(command, root, id, filter = {}) {
