@@ -4,6 +4,7 @@
  * Missing optional source fields remain null. No exchange or price is inferred.
  */
 const EVENT_TYPES = Object.freeze({t:'trade', q:'quote', b:'bar'});
+const ALPACA_COVERAGE=Object.freeze({iex:'single-venue',sip:'consolidated-feed'});
 const own = (object, key) => Object.hasOwn(object, key) && object[key] !== undefined && object[key] !== null;
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const positive = value => finite(value) && value > 0;
@@ -31,6 +32,12 @@ function utcTimestamp(value){
   return new Date(value).toISOString().replace(/\.\d{3}Z$/, (fraction ? `.${fraction}` : '') + 'Z');
 }
 
+// Convert a validated RFC3339 source timestamp without discarding sub-millisecond ordering.
+export function marketEventTimeNs(value) {
+  const fraction=value.match(/\.(\d{1,9})/)?.[1]??'';
+  return BigInt(Date.parse(value))*1000000n+BigInt(fraction.padEnd(9,'0').slice(3));
+}
+
 function sourceId(value){
   if(Number.isSafeInteger(value) && value >= 0) return String(value);
   if(typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value)) return value;
@@ -38,9 +45,12 @@ function sourceId(value){
 }
 
 /** Normalize one Alpaca message. The connector supplies actual receipt/ingestion clocks. */
-export function normalizeAlpacaEvent(message,{symbols=[],receivedAt=new Date().toISOString(),ingestedAt=receivedAt}={}){
+export function normalizeAlpacaEvent(message,{
+ symbols=[],receivedAt=new Date().toISOString(),ingestedAt=receivedAt,feed='iex',mode='LIVE'
+}={}){
   if(!message || typeof message !== 'object' || Array.isArray(message)) return null;
-  const eventType = EVENT_TYPES[message.T];
+  if(typeof feed!=='string'||!Object.hasOwn(ALPACA_COVERAGE,feed)||!['LIVE','HISTORICAL'].includes(mode))return null;
+  const eventType = typeof message.T==='string'&&Object.hasOwn(EVENT_TYPES,message.T)?EVENT_TYPES[message.T]:null;
   if(!eventType || typeof message.S !== 'string' || !/^[A-Z][A-Z0-9.\-]{0,14}$/.test(message.S)) return null;
   if(!(symbols instanceof Set ? symbols.has(message.S) : Array.isArray(symbols) && symbols.includes(message.S))) return null;
   if(!validEventTimestamp(receivedAt) || !validEventTimestamp(ingestedAt)) return null;
@@ -57,7 +67,7 @@ export function normalizeAlpacaEvent(message,{symbols=[],receivedAt=new Date().t
     return null;
   };
   const event = {
-    schemaVersion:1,provider:'alpaca',feed:'iex',coverage:'single-venue',mode:'LIVE',
+    schemaVersion:1,provider:'alpaca',feed,coverage:ALPACA_COVERAGE[feed],mode,
     instrumentId:`US_EQUITY:${message.S}`,symbol:message.S,eventType,
     sourceEventId:own(message,'i')?sourceId(message.i):null,
     exchange:optional('x','exchange'),

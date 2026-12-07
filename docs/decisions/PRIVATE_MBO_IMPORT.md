@@ -82,6 +82,10 @@ Redirect `catalog-status` to a private JSON file to inspect it in the same panel
 
 Supply independently sourced checkpoints in the [reference format](../../contracts/market-data/mbo-reference-checkpoints.schema.json) and run `node scripts/private-mbo.mjs reconcile ROOT DATASET_ID REFERENCE_JSON`. Use increasing observed sequences, best-first sides and the comparison depth declared in the file. The result binds the dataset and exact reference bytes and lists mismatched sides or statuses per checkpoint. A mismatch exits with code 1. This checks the supplied aggregated snapshots. Venue sequencing, order priority and reference authenticity still require validation against the authorized feed.
 
+### Private Alpaca observations
+
+Historical IEX and SIP trade, top-of-book quote and bar captures use the [Alpaca observation envelope](../../contracts/market-data/private-alpaca-capture.schema.json). Run `node scripts/private-market-observations.mjs CAPTURE_JSON` against a file in a private operator directory. The output binds the capture bytes, preserves reported exchanges and exact clock order, and lists rejected row numbers without including raw messages. It labels SIP as a consolidated feed and leaves continuity unverified. Observations are distinct from MBO order events, and the decoder does not create any new network subscription or redistribution path.
+
 ## Local Parquet and analytical queries
 
 With the existing private store populated, install the worker dependencies into a Python virtual environment using `apps/ml/requirements-private-mbo.txt`. Set `PRIVATE_MBO_PYTHON` to that environment's Python executable if it differs from `python3`.
