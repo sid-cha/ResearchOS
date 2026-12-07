@@ -69,13 +69,62 @@ def archive(target, expected):
     return created
 
 
+def archive_path(root, manifest):
+    return Path(root) / (manifest["datasetId"] + "-" + manifest["datasetSha256"] + ".parquet")
+
+
+def query_actions(db, table, cutoff):
+    db.register("events", table)
+    try:
+        rows = db.execute(
+            """
+            SELECT action, count(*) AS events, min(sequence), max(sequence)
+            FROM events WHERE sequence <= ? GROUP BY action ORDER BY action
+            """,
+            [cutoff],
+        ).fetchall()
+    finally:
+        db.unregister("events")
+    return [dict(action=action, eventCount=count, firstSequence=first, lastSequence=last)
+            for action, count, first, last in rows]
+
+
+def query_sessions(request):
+    partitions = []
+    totals = {}
+    with duckdb.connect(config={"enable_external_access": "false", "threads": 1}) as db:
+        for dataset in request["datasets"]:
+            manifest = dataset["manifest"]
+            result = {"datasetId": manifest["datasetId"], "datasetSha256": manifest["datasetSha256"],
+                      "session": manifest["session"]}
+            try:
+                table, digest = read_archive(archive_path(request["root"], manifest), expected_table(dataset))
+                actions = query_actions(db, table, manifest["lastSequence"])
+            except FileNotFoundError:
+                partitions.append({**result, "status": "archive-missing"})
+                continue
+            except (OSError, ValueError, duckdb.Error, pa.ArrowException):
+                partitions.append({**result, "status": "archive-unverified"})
+                continue
+            partitions.append({**result, "status": "verified", "parquetSha256": digest, "actions": actions})
+            for action in actions:
+                key = action["action"]
+                totals[key] = totals.get(key, 0) + action["eventCount"]
+    count = sum(row["status"] == "verified" for row in partitions)
+    coverage = "no-matching-sessions" if not partitions else "complete" if count == len(partitions) else "partial"
+    return {"archiveVersion": 1, "filter": request["filter"], "coverage": coverage, "coverageScope": "matching-catalog-sessions",
+            "verifiedSessions": count, "partitions": partitions,
+            "totalActions": totals if coverage == "complete" else None}
+
+
 def main():
     request = json.load(sys.stdin)
+    if request["command"] == "query-sessions":
+        print(json.dumps(query_sessions(request)))
+        return
     dataset = request["dataset"]
     manifest = dataset["manifest"]
-    target = Path(request["root"]) / (
-        manifest["datasetId"] + "-" + manifest["datasetSha256"] + ".parquet"
-    )
+    target = archive_path(request["root"], manifest)
     expected = expected_table(dataset)
     created = archive(target, expected) if request["command"] == "archive" else None
     table, digest = read_archive(target, expected)
@@ -84,19 +133,8 @@ def main():
         result["created"] = created
     else:
         with duckdb.connect(config={"enable_external_access": "false", "threads": 1}) as db:
-            db.register("events", table)
-            rows = db.execute(
-                """
-                SELECT action, count(*) AS events, min(sequence), max(sequence)
-                FROM events WHERE sequence <= ? GROUP BY action ORDER BY action
-                """,
-                [request["cutoff"]],
-            ).fetchall()
+            result["actions"] = query_actions(db, table, request["cutoff"])
         result["throughSequence"] = request["cutoff"]
-        result["actions"] = [
-            dict(action=action, eventCount=count, firstSequence=first, lastSequence=last)
-            for action, count, first, last in rows
-        ]
     print(json.dumps(result))
 
 

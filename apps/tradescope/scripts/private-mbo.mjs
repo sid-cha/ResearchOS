@@ -1,19 +1,22 @@
 import {resolve} from 'node:path';
 import {createMboIdentityRegistry} from '../lib/mbo-identity.mjs';
 import {boundedRead, importPrivateMbo, catalogPrivateMbo, readPrivateMbo} from '../lib/private-mbo-store.mjs';
-import {runPrivateMboArchive} from '../lib/private-mbo-archive.mjs';
+import {runPrivateMboArchive, queryPrivateMboSessions} from '../lib/private-mbo-archive.mjs';
 
 const [command, root, ...args] = process.argv.slice(2);
 try {
- const arity = {import: 1, catalog: 0, archive: 1, query: 4, identity: 3};
+ const arity = {import: 1, catalog: 0, archive: 1, query: 4, identity: 3, sessions: 4};
  if (!root || !Object.hasOwn(arity, command) || args.length !== arity[command]) {
-  throw new Error('Usage: private-mbo.mjs import ROOT INPUT | catalog ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | identity ROOT ID REGISTRY PROVIDER_SYMBOL');
+  throw new Error('Usage: private-mbo.mjs import ROOT INPUT | catalog ROOT | archive ROOT ID | query ROOT ID VENUE INSTRUMENT SEQUENCE | identity ROOT ID REGISTRY PROVIDER_SYMBOL | sessions ROOT VENUE INSTRUMENT FROM_DAY THROUGH_DAY');
  }
  const [input, venue, instrument, sequence] = args;
  let result;
  if (command === 'import') result = await importPrivateMbo(root, input);
  else if (command === 'catalog') result = await catalogPrivateMbo(root);
- else if (command === 'identity') {
+ else if (command === 'sessions') {
+  const [venue,instrument,fromDay,throughDay] = args;
+  result = await queryPrivateMboSessions(root,{venue,instrument,fromDay,throughDay});
+ } else if (command === 'identity') {
   const [datasetId, path, providerSymbol] = args;
   const {manifest} = await readPrivateMbo(root,datasetId);
   const registry = createMboIdentityRegistry(JSON.parse((await boundedRead(resolve(path))).toString('utf8')));

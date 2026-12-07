@@ -100,3 +100,36 @@ test('identity attestations reject overlapping, shifted and future-known mapping
  assert.throws(()=>make([{...entry,validTo:'2025-01-06T14:30:30Z'}]).attest(manifest,'DEMO.RAW'),/point-in-time/);
  assert.throws(()=>make([{...entry,instrument:{...entry.instrument,tickSize:'0.02'}}]).attest(manifest,'DEMO.RAW'),/differs/);
 });
+
+test('private archive session queries report incomplete coverage and reject overlapping datasets', {
+ skip: process.env.REQUIRE_PRIVATE_MBO_ARCHIVE !== '1'
+}, async t => {
+ const {runPrivateMboArchive,queryPrivateMboSessions} = await import('../lib/private-mbo-archive.mjs');
+ const root = await mkdtemp(join(tmpdir(),'researchos-private-sessions-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const input = join(root,'session.input');
+ const first = fixture();
+ await writeFile(input,JSON.stringify(first));
+ await importPrivateMbo(root,input);
+ await runPrivateMboArchive('archive',root,first.datasetId);
+ const second = fixture();
+ second.datasetId = 'next-session';
+ second.source.capturedAt = second.source.capturedAt.replace('01-06','01-07');
+ second.session.startsAt = second.session.startsAt.replace('01-06','01-07');
+ second.session.endsAt = second.session.endsAt.replace('01-06','01-07');
+ for(const event of second.events)event.eventTimeNs=String(BigInt(event.eventTimeNs)+86400000000000n);
+ await writeFile(input,JSON.stringify(second));
+ await importPrivateMbo(root,input);
+ const filter = {venue:first.instrument.venue,instrument:first.instrument.id,fromDay:'2025-01-06',throughDay:'2025-01-07'};
+ let report = await queryPrivateMboSessions(root,filter);
+ assert.equal(report.coverage,'partial');
+ assert.equal(report.totalActions,null);
+ assert.deepEqual(report.partitions.map(row=>row.status),['verified','archive-missing']);
+ await runPrivateMboArchive('archive',root,second.datasetId);
+ report = await queryPrivateMboSessions(root,filter);
+ assert.equal(report.coverage,'complete');
+ assert.deepEqual(report.totalActions,{add:2,reset:2});
+ await writeFile(input,JSON.stringify({...first,datasetId:'duplicate-session'}));
+ await importPrivateMbo(root,input);
+ await assert.rejects(queryPrivateMboSessions(root,filter),/Overlapping/);
+});
