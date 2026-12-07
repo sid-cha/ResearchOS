@@ -4,22 +4,7 @@ import math
 
 import numpy as np
 
-TRADING_DAYS = 252
-
-
-def metrics(returns):
-    returns = np.asarray(returns)
-    fail = np.flatnonzero(returns <= -1)
-    if len(fail):
-        returns = returns.copy()
-        returns[fail[0]] = -1
-        returns[fail[0] + 1:] = 0
-    wealth = np.r_[1., np.cumprod(1 + returns)]
-    loss = 1 - wealth / np.maximum.accumulate(wealth)
-    sigma = np.std(returns, ddof=1)
-    return {"totalReturn": float(wealth[-1] - 1), "maxDrawdown": float(loss.max()), "depleted": bool(len(fail)),
-            "annualVolatility": float(sigma * math.sqrt(TRADING_DAYS)),
-            "annualSharpe": float(np.mean(returns) / sigma * math.sqrt(TRADING_DAYS)) if sigma > 1e-12 else None}
+from performance_contract import TRADING_DAYS, metrics
 
 
 def trend_signals(prices, period):

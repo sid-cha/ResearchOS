@@ -4,13 +4,13 @@ import hashlib
 import json
 import math
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
 
+from performance_contract import loss_summary, tail_risk_conventions
+
 MAX_SESSIONS = 10000
-MIN_TAIL_SCENARIOS = 10
 
 
 def _day(value):
@@ -24,23 +24,6 @@ def _day(value):
 
 def _number(value):
     return type(value) in (int, float) and -math.inf < value < math.inf
-
-
-def loss_summary(losses, confidence):
-    """Empirical inverse CDF and average of the worst probability mass."""
-    count = len(losses)
-    tail = count * (1 - Decimal(str(confidence)))
-    if tail < MIN_TAIL_SCENARIOS:
-        return {"scenarios": count, "tailMassInScenarios": float(tail), "var": None, "expectedShortfall": None}
-    values = np.sort(losses)
-    whole = int(tail)
-    fraction = float(tail - whole)
-    boundary = count - whole - 1
-    total = values[count - whole:].sum() + fraction * values[boundary]
-    return {
-        "scenarios": count, "tailMassInScenarios": float(tail),
-        "var": float(values[boundary]), "expectedShortfall": float(total / float(tail)),
-    }
 
 
 def evaluate_portfolio_risk(data, *, as_of, horizon=1, confidence=0.95, paths=10000, seed=0, block_length=1):
@@ -110,6 +93,7 @@ def evaluate_portfolio_risk(data, *, as_of, horizon=1, confidence=0.95, paths=10
                       "blockLength": block_length},
         "status": "available" if simulated is not None else "insufficient-historical-tail",
         "historical": historical, "simulated": simulated,
+        "metricConventions": tail_risk_conventions(basis, historical["scenarios"], horizon, confidence),
         "limitations": [
             "Losses are fractions of initial value. Positive values represent losses.",
             "Assumes supplied rows are consecutive, aligned completed sessions. Rebalances to fixed weights each day without costs.",

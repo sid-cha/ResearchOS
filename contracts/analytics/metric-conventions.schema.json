@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "QuantCore report metric conventions v1",
+  "type": "object",
+  "required": ["schemaVersion", "kind", "returnBasis", "sampleCount", "horizonSessions"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "kind": {"enum": ["performance", "tail-risk"]},
+    "returnBasis": {"type": "string", "minLength": 1},
+    "sampleCount": {"type": "integer", "minimum": 0},
+    "horizonSessions": {"type": "integer", "minimum": 1},
+    "periodsPerYear": {"type": "integer", "minimum": 1},
+    "cashRate": {"type": "number"},
+    "volatilityDegreesOfFreedom": {"const": 1},
+    "confidence": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+    "minimumTailScenarios": {"type": "integer", "minimum": 1},
+    "lossSign": {"const": "positive-is-loss"},
+    "quantileMethod": {"const": "empirical-inverse-cdf"},
+    "expectedShortfallMethod": {"const": "worst-probability-mass"}
+  },
+  "additionalProperties": false,
+  "if": {"properties": {"kind": {"const": "performance"}}},
+  "then": {"required": ["periodsPerYear", "cashRate", "volatilityDegreesOfFreedom"]},
+  "else": {"required": ["confidence", "minimumTailScenarios", "lossSign", "quantileMethod", "expectedShortfallMethod"]}
+}
