@@ -44,7 +44,7 @@ const execution=frame('C',36,8,1,row=>{
  row.write('N',31);row.writeUInt32BE(1004000,32);
 });
 const capture=Buffer.concat([...prefix,replacement,execution,system(9,'C')]);
-const sequences=9007199254740999n;
+const sequences=9223372036854775810n;
 function datagram(sequence, messages, count=messages.length, session='T20250106') {
  const payload=Buffer.concat(messages);
  const packet=Buffer.alloc(22+payload.length);
@@ -66,7 +66,7 @@ test('MoldUDP64 verifies captured packet order and exact 64-bit transport sequen
  const {manifest,normalized}=decodeNasdaqItchDataset(sequencedCapture,settings,{format:'moldudp64'});
  assert.equal(manifest.sourceFrameCoverage.transportContinuity,'operator-declared-contiguous');
  assert.deepEqual(normalized.sourceFrames.transport,{
-  session:'T20250106',packetCount:4,messageCount:9,firstSequence:'9007199254740999',lastSequence:'9007199254741007',endOfSession:true
+  session:'T20250106',packetCount:4,messageCount:9,firstSequence:String(sequences),lastSequence:String(sequences+8n),endOfSession:true
  });
  assert.deepEqual(normalized.sourceFrames.ordinals,[1,5,6,7,7,8]);
  assert.throws(()=>decodeNasdaqItchDataset(Buffer.concat([
@@ -115,6 +115,9 @@ test('ITCH archive and research only use complete source frames', {
  assert.equal(archive.archiveVersion,3);
  const filter={venue:'XNAS',instrument:settings.instrumentId};
  await assert.rejects(runPrivateMboArchive('query',root,manifest.datasetId,{...filter,cutoff:4}),/valid sequence/);
+ const ordinal=await runPrivateMboArchive('source-cutoff',root,manifest.datasetId,{...filter,throughSource:'7'});
+ assert.equal(ordinal.sourceAxis,'file-frame-ordinal');
+ assert.equal(ordinal.projectedThroughSequence,5);
  await assert.rejects(observeMboDataset(dataset,4,1),/source boundary/);
  const book=await observeMboDataset(dataset,6,1);
  assert.deepEqual(book.quote.bid,{priceTicks:1005000,quantity:12});
@@ -128,6 +131,13 @@ test('ITCH archive and research only use complete source frames', {
   writeFile(metadata,JSON.stringify({...settings,datasetId:'itch-transport'}))]);
  await importPrivateMbo(root,input,{sourcePath:raw});
  assert.equal((await runPrivateMboArchive('archive',root,'itch-transport')).archiveVersion,4);
+ const throughSource=String(sequences+6n);
+ const sourceQuery=await runPrivateMboArchive('source-cutoff',root,'itch-transport',{...filter,throughSource});
+ assert.equal(sourceQuery.sourceAxis,'moldudp64-message-sequence');
+ assert.equal(sourceQuery.throughSource,throughSource);
+ assert.equal(sourceQuery.projectedThroughSequence,5);
+ assert.deepEqual(sourceQuery.actions,ordinal.actions);
+ await assert.rejects(runPrivateMboArchive('source-cutoff',root,'itch-transport',{...filter,throughSource:'9007199254740999'}),/within the capture/);
  const cli=fileURLToPath(new URL('../scripts/private-itch.mjs',import.meta.url));
  const {stdout}=await promisify(execFile)(process.execPath,[cli,'--verify',root,'itch-transport',raw,metadata]);
  const verification=JSON.parse(stdout);

@@ -14,7 +14,7 @@ export function createPrivateArchiveCapabilityProbe(python=process.env.PRIVATE_M
 }
 
 export async function runPrivateMboArchive(command, root, id, filter = {}) {
- if (!['archive','query','received'].includes(command)) throw new Error('Invalid archive operation');
+ if (!['archive','query','received','source-cutoff'].includes(command)) throw new Error('Invalid archive operation');
  const dataset = await readPrivateMbo(root, id);
  const {instrument, lastSequence} = dataset.manifest;
  const cutoff = filter.cutoff ?? lastSequence;
@@ -29,7 +29,19 @@ export async function runPrivateMboArchive(command, root, id, filter = {}) {
   }
   if (!dataset.manifest.receiveCoverage) throw new Error('This dataset has no receive clock');
  }
- return runWorker({command, root: await realpath(root), dataset, cutoff, throughReceiveNs:filter.throughReceiveNs});
+ if (command==='source-cutoff') {
+  const source=dataset.normalized.sourceFrames;
+  if(!source)throw new Error('This dataset has no source frame mapping');
+  const from=BigInt(source.transport?.firstSequence??1);
+  const through=BigInt(source.transport?.lastSequence??source.frameCount);
+  const value=filter.throughSource;
+  if(filter.venue!==instrument.venue||filter.instrument!==instrument.id||typeof value!=='string'||
+     !/^[1-9][0-9]{0,19}$/.test(value)||BigInt(value)<from||BigInt(value)>through) {
+   throw new Error('Source query requires the matching venue and instrument ID and a cutoff within the capture');
+  }
+ }
+ return runWorker({command,root:await realpath(root),dataset,cutoff,
+  throughReceiveNs:filter.throughReceiveNs,throughSource:filter.throughSource});
 }
 
 function runWorker(request) {

@@ -87,14 +87,15 @@ def archive_path(root, manifest):
     return Path(root) / (manifest["datasetId"] + "-" + manifest["datasetSha256"] + ".parquet")
 
 
-def query_actions(db, table, cutoff, *, receive=False):
-    time_column = "receivedTimeNs" if receive else "sequence"
+def query_actions(db, table, cutoff, *, column="sequence"):
+    if column not in ("sequence", "receivedTimeNs", "sourceFrameOrdinal", "sourceMessageSequence"):
+        raise ValueError("Unsupported archive filter")
     db.register("events", table)
     try:
         rows = db.execute(
             f"""
             SELECT action, count(*) AS events, min(sequence), max(sequence)
-            FROM events WHERE {time_column} <= ? GROUP BY action ORDER BY action
+            FROM events WHERE {column} <= ? GROUP BY action ORDER BY action
             """,
             [cutoff],
         ).fetchall()
@@ -165,9 +166,20 @@ def main():
     elif request["command"] == "received":
         cutoff = request["throughReceiveNs"]
         with duckdb.connect(config={"enable_external_access": "false", "threads": 1}) as db:
-            result["receivedActions"] = query_actions(db, table, int(cutoff), receive=True)
+            result["receivedActions"] = query_actions(db, table, int(cutoff), column="receivedTimeNs")
         result["throughReceiveNs"] = cutoff
         result["coverageScope"] = "recorded-receive-clock-only"
+    elif request["command"] == "source-cutoff":
+        cutoff = request["throughSource"]
+        transport = "sourceMessageSequence" in table.column_names
+        column = "sourceMessageSequence" if transport else "sourceFrameOrdinal"
+        with duckdb.connect(config={"enable_external_access": "false", "threads": 1}) as db:
+            actions = query_actions(db, table, int(cutoff), column=column)
+        result.update({
+            "throughSource": cutoff, "sourceAxis": "moldudp64-message-sequence" if transport else "file-frame-ordinal",
+            "coverageScope": "projected-book-events-from-supplied-capture",
+            "actions": actions, "projectedThroughSequence": max((row["lastSequence"] for row in actions), default=None),
+        })
     else:
         with duckdb.connect(config={"enable_external_access": "false", "threads": 1}) as db:
             result["actions"] = query_actions(db, table, request["cutoff"])

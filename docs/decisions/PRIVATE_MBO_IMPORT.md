@@ -102,6 +102,8 @@ This bounded fixture-validated adapter still needs an authorized representative 
 
 For a captured MoldUDP64 stream, use `private-itch.mjs --moldudp64 CAPTURE_BINARY METADATA_JSON`. The ResearchOS file envelope prefixes each complete downstream datagram with its two-byte length. The decoder validates a single session, consecutive 64-bit packet sequence, message counts, heartbeat and end-of-session markers. Archive version 4 stores the exact unsigned source message sequence on each projected row. The normal import records what the operator supplied. Use `private-itch.mjs --verify STORE ID CAPTURE_BINARY METADATA_JSON` to re-decode the bytes against the stored manifest and verify continuity within that input. Upstream capture origin and venue behavior still need independent evidence. [Nasdaq MoldUDP64 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/moldudp64.pdf)
 
+Use `private-mbo.mjs source-cutoff ROOT ID VENUE INSTRUMENT SOURCE_SEQUENCE` to query a verified archive through an inclusive original frame ordinal or MoldUDP64 sequence. The response identifies the source axis and the last projected book sequence included. A replacement shares one source cutoff across its two internal steps.
+
 ### Optional workspace read API
 
 The Node service enables private reads only when `RESEARCHOS_PRIVATE_WORKSPACE_POLICY` names an absolute policy file in an operator-only directory outside Git. Keep the backend on loopback behind an HTTPS proxy when clients connect remotely. Use a distinct, cryptographically random 32-byte base64url bearer token per credential. Store its lowercase SHA-256 digest in the policy and send the token only in the Authorization header.
