@@ -137,13 +137,13 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   ...passiveStages
  ].sort((a,b) => a.execution-b.execution || a.priority-b.priority ||
   (a.priority===0 ? a.id-b.id : a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : a.id-b.id));
- for (const row of scheduled) {
+ for (const [ledgerStep,row] of scheduled.entries()) {
   for (; scanned <= row.execution; scanned++) {
    if (events[scanned].action === 'reset') consumed.clear();
   }
   const book = snapshots.get(row.execution);
   if (row.kind !== 'sweep') {
-   passive[row.passiveIndex].apply(row,ledger,consumed,totalPassiveReservations(passive));
+   passive[row.passiveIndex].apply(pluralPassive?{...row,ledgerStep}:row,ledger,consumed,totalPassiveReservations(passive));
    checkpoints.set(book.sequence,markCheckpoint(book,ledger));
    continue;
   }
@@ -164,6 +164,7 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
    executionSequence:book.sequence, order:row.order, decision:row.decision, status:accepted ? result.status : 'rejected',
    reason:accepted ? result.unfilledReason : reserved ? 'passive-portfolio-reservation' : 'insufficient-cash-or-position',
    fills:accepted ? result.fills : [], feeTicks:accepted ? result.feeTicks : 0,
+   ...(pluralPassive?{ledgerStep}:{}),
    ...(row.order.rebateBps !== undefined || row.order.slippageTicks !== undefined ? {
     commissionTicks:accepted ? result.commissionTicks : 0,
     rebateTicks:accepted ? result.rebateTicks : 0,
@@ -184,7 +185,7 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
  const kind = 'hypothetical-mbo-scenario';
  const normalizedOrders = submitted.map(({id, sequence, latencyNs, maxSpreadTicks, order}) =>
   ({id, sequence, latencyNs, maxSpreadTicks, ...order}));
- const methodVersion=pluralPassive?'snapshot-ledger-v3':scheduledInput?'snapshot-ledger-v2':'snapshot-ledger-v1';
+ const methodVersion=pluralPassive?'snapshot-ledger-v4':scheduledInput?'snapshot-ledger-v2':'snapshot-ledger-v1';
  const experiment = mboExperimentIdentity({kind,manifest,throughSequence,methodVersion,
   inputs:{initialCashTicks,orders:normalizedOrders,...(scheduledInput ? {schedule:scheduledInput.schedule} : {}),
    ...(pluralPassive?{passiveOrders:passive.map(order=>order.settings)}:

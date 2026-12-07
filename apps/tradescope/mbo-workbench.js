@@ -520,7 +520,7 @@ function renderScenario(report,configuration){
   ])));
  }
  exportScenario.hidden=false;
- reviewScenario.hidden=!configuration||passiveReports.length>0||report.manifest.source.kind!=='synthetic'||!report.experiment;
+ reviewScenario.hidden=!configuration||Boolean(report.passive)||report.manifest.source.kind!=='synthetic'||!report.experiment;
  saveRun.disabled=false;
 }
 function storeRuns(proposed){
@@ -590,7 +590,7 @@ exportScenario.addEventListener('click',()=>{
  if(scenarioReport)downloadReport(scenarioReport,'tradescope-scenario-'+scenarioReport.throughSequence+'.json');
 });
 reviewScenario.addEventListener('click',()=>{
- if(!scenarioConfiguration||scenarioReport?.passive||scenarioReport?.passiveOrders||!scenarioReport?.experiment)return;
+ if(!scenarioConfiguration||scenarioReport?.passive||!scenarioReport?.experiment)return;
  try{
   const draft={...scenarioConfiguration,expectedInputSha256:scenarioReport.experiment.inputSha256};
   sessionStorage.setItem('tradescope.agent-scenario.v1',JSON.stringify(draft));

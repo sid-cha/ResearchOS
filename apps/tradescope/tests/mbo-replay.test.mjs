@@ -430,6 +430,20 @@ test('passive queue consumes observed evidence once and stops at a gap or cancel
  ]);
  assert.equal(shared.position,4);
  assert.equal(shared.cashTicks,'599');
+ const {auditMboScenario,reviewSyntheticExperiment}=await import('../lib/quant-experiment-review.mjs');
+ assert.equal(auditMboScenario(shared,fixture).status,'passed');
+ const altered=structuredClone(shared);
+ altered.passiveOrders[0].journal[1].fill.observedOrderId='15';
+ assert(auditMboScenario(altered,fixture).failures.includes('invalid-passive-execution-evidence'));
+ const duplicated=structuredClone(shared);
+ duplicated.passiveOrders[1].journal[0].ledgerStep=duplicated.passiveOrders[0].journal[0].ledgerStep;
+ assert(auditMboScenario(duplicated,fixture).failures.includes('mixed-ledger-step-order'));
+ const reviewed=await reviewSyntheticExperiment({initialCashTicks:'10000000',throughSequence:11,
+  passiveOrders:[{sequence:6,side:'sell',quantity:3,limitPriceTicks:10005}],
+  orders:[{sequence:11,side:'buy',quantity:2}]});
+ assert.equal(reviewed.disposition,'human-review-required');
+ assert.equal(reviewed.challenges.at(-1).passiveFills,0);
+ assert.equal(reviewed.challenges.at(-1).validation.status,'passed');
  const blocked=await runMboScenario(fixture,{initialCashTicks:'700',throughSequence:8,orders:[],passiveOrders:[
   {...input,quantity:4},{sequence:3,side:'sell',quantity:4,limitPriceTicks:110}
  ]});

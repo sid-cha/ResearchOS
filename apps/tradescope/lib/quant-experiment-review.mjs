@@ -1,12 +1,96 @@
 import {DEFAULT_MBO_FIXTURE,listMboFixtures,loadMboFixture} from './mbo-fixtures.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
 
+function feeOn(notional, order) {
+ return (notional*BigInt(order.feeBps)+9999n)/10000n-notional*BigInt(order.rebateBps??0)/10000n;
+}
+
+function historicalExecutions(events) {
+ const resting=new Map(), evidence=new Map();
+ let previous=0;
+ for(const event of events) {
+  if(event.action==='reset'||event.sequence!==previous+1)resting.clear();
+  previous=event.sequence;
+  if(event.action==='add'||event.action==='replace')resting.set(event.orderId,event);
+  else if(event.action==='execute')evidence.set(event.sequence,{event,order:resting.get(event.orderId)});
+ }
+ return evidence;
+}
+
+function passiveAudit(report,dataset,index,cutoff,errors) {
+ const moves=[], evidence=historicalExecutions(dataset.events.slice(0,cutoff+1)), used=new Set();
+ const expected=report.experiment.inputs.passiveOrders;
+ if(!Array.isArray(expected)||expected.length!==report.passiveOrders.length)errors.add('passive-specification-mismatch');
+ for(const [slot,passive] of report.passiveOrders.entries()) {
+  const order=passive.settings, buy=order.side==='buy', sign=buy?1:-1;
+  if(JSON.stringify(expected?.[slot])!==JSON.stringify(order))errors.add('passive-specification-mismatch');
+  const submitted=index.get(order.sequence);
+  const arrival=submitted===undefined?null:BigInt(dataset.events[submitted].eventTimeNs)+BigInt(order.latencyNs);
+  const eligible=arrival===null?-1:dataset.events.findIndex((event,i)=>
+   i>=submitted&&i<=cutoff&&BigInt(event.eventTimeNs)>=arrival);
+  const stopped=dataset.events.findIndex((event,i)=>i>eligible&&i<=cutoff&&(event.action==='reset'||
+   i>0&&event.sequence!==dataset.events[i-1].sequence+1||event.sequence===order.cancelSequence));
+  if(passive.admissionSequence!==null&&passive.admissionSequence!==dataset.events[eligible]?.sequence) {
+   errors.add('passive-admission-clock-mismatch');
+  }
+  let active=false, filled=0, paid=0n, lastStep=-1;
+  const observedFills=[];
+  for(const [journalIndex,row] of passive.journal.entries()) {
+   const at=index.get(row.sequence);
+   if(at===undefined||at>cutoff||!Number.isSafeInteger(row.ledgerStep)&&row.status!=='expired-at-cutoff') {
+    errors.add('passive-journal-outside-cutoff');
+   }
+   if(row.ledgerStep!==undefined) {
+    if(row.ledgerStep<=lastStep)errors.add('passive-step-order');
+    lastStep=row.ledgerStep;
+   }
+   let quantity=0, change=0n;
+   if(row.status==='posted') {
+    if(journalIndex!==0||at!==eligible||row.sequence!==passive.admissionSequence||row.fill)errors.add('invalid-passive-admission');
+    active=true;
+   } else if(row.fill) {
+    const execution=evidence.get(row.sequence);
+    const {fill}=row;
+    const validQuantity=Number.isSafeInteger(fill.quantity)&&fill.quantity>0;
+    if(!active||!execution?.order||used.has(row.sequence)||at<=eligible||stopped!==-1&&at>=stopped||
+       !validQuantity||fill.quantity>execution.event.quantity||fill.sequence!==row.sequence||
+       fill.eventTimeNs!==execution.event.eventTimeNs||fill.observedOrderId!==execution.event.orderId||
+       fill.priceTicks!==order.limitPriceTicks||execution.order.priceTicks!==order.limitPriceTicks||
+       execution.order.side!==(buy?'bid':'ask')) errors.add('invalid-passive-execution-evidence');
+    if(!validQuantity)continue;
+    used.add(row.sequence);
+    observedFills.push(fill);
+    filled+=fill.quantity;
+    const cumulative=feeOn(BigInt(filled)*BigInt(order.limitPriceTicks),order);
+    if(filled>order.quantity||BigInt(fill.feeTicks)!==cumulative-paid)errors.add('passive-quantity-or-fee-mismatch');
+    quantity=sign*fill.quantity;
+    change=-BigInt(quantity)*BigInt(order.limitPriceTicks)-(cumulative-paid);
+    paid=cumulative;
+    active=filled<order.quantity;
+    if(row.status!==(active?'partially-filled':'filled'))errors.add('invalid-passive-lifecycle');
+   } else active=false;
+   const remaining=order.quantity-filled;
+   const reserve=active?{level:order.side+':'+order.limitPriceTicks,
+    cash:buy?BigInt(remaining)*BigInt(order.limitPriceTicks)+feeOn(BigInt(order.quantity)*BigInt(order.limitPriceTicks),order)-paid:0n,
+    shares:buy?0:remaining}:null;
+   if(row.ledgerStep!==undefined)moves.push({cash:change,shares:quantity,row,sequence:row.sequence,slot,reserve});
+  }
+  if(filled!==passive.filledQuantity||order.quantity-filled!==passive.unfilledQuantity||
+     paid!==BigInt(passive.feeTicks)||JSON.stringify(observedFills)!==JSON.stringify(passive.fills)) {
+   errors.add('passive-summary-mismatch');
+  }
+ }
+ return moves;
+}
+
 function evidence(report) {
+ const passiveFills=(report.passiveOrders??[]).reduce((sum,row)=>sum+row.filledQuantity,0);
  return {
   inputSha256:report.experiment.inputSha256, engineVersion:report.experiment.engine?.version ?? null,
   pnlTicks:report.pnlTicks, realizedPnlTicks:report.realizedPnlTicks,
   position:report.position, markedAtSequence:report.throughSequence,
-  fills:report.journal.flatMap(row => row.fills).reduce((sum,row) => sum+row.quantity,0),
+  fills:report.journal.flatMap(row => row.fills).reduce((sum,row) => sum+row.quantity,passiveFills),
+  ...(report.passiveOrders ? {passiveFills} : {}),
   ...(report.schedule ? {schedule:report.schedule,scheduleBenchmark:report.scheduleBenchmark} : {})
  };
 }
@@ -19,6 +103,8 @@ export function auditMboScenario(report, dataset) {
  let cash = BigInt(report.initialCashTicks);
  let position = 0;
  let last = -1;
+ const mixed=Array.isArray(report.passiveOrders);
+ const moves=mixed?passiveAudit(report,dataset,index,cutoff,errors):[];
  if (cutoff === undefined || report.manifest.sha256 !== dataset.manifest.sha256 ||
      report.manifest.source.kind !== 'synthetic') errors.add('dataset-or-cutoff-mismatch');
  const seen = new Set();
@@ -55,12 +141,29 @@ export function auditMboScenario(report, dataset) {
    continue;
   }
   const gross = BigInt(notional);
-  const commission = (gross*BigInt(order.feeBps)+9999n)/10000n;
-  const rebate = gross*BigInt(order.rebateBps??0)/10000n;
-  const fee = commission-rebate;
+  const fee = feeOn(gross,order);
   if (fee !== BigInt(row.feeTicks)) errors.add('fee-reconciliation-failed');
-  cash -= BigInt(sign)*gross+fee;
-  position += sign*total;
+  moves.push({cash:-BigInt(sign)*gross-fee,shares:sign*total,row,sequence:row.executionSequence});
+ }
+ const reservations=new Map();
+ let step=-1,sequence=0;
+ if(mixed)moves.sort((a,b)=>a.row.ledgerStep-b.row.ledgerStep);
+ for(const move of moves) {
+  const {row}=move;
+  if(mixed&&(!Number.isSafeInteger(row.ledgerStep)||row.ledgerStep<=step||move.sequence<sequence)) {
+   errors.add('mixed-ledger-step-order');
+  }
+  step=row.ledgerStep;
+  sequence=move.sequence;
+  cash+=move.cash;
+  position+=move.shares;
+  if(move.slot!==undefined) {
+   if(move.reserve)reservations.set(move.slot,move.reserve);
+   else reservations.delete(move.slot);
+  }
+  const open=[...reservations.values()];
+  if(open.reduce((sum,row)=>sum+row.cash,0n)>cash||open.reduce((sum,row)=>sum+row.shares,0)>position||
+     new Set(open.map(row=>row.level)).size!==open.length)errors.add('passive-shared-reservation-failed');
   if (String(cash) !== row.cashTicks || position !== row.position || cash < 0n || position < 0) {
    errors.add('portfolio-reconciliation-failed');
   }
@@ -80,14 +183,15 @@ export function auditMboScenario(report, dataset) {
  return {status:errors.size ? 'failed' : 'passed',checks:[
   'Synthetic dataset binding','Submission and arrival cutoff','Execution and quantity invariants',
   'Limit and fee reconciliation','Cash and position reconciliation',
+  ...(mixed ? ['Passive historical execution evidence','Shared cash and share reserves'] : []),
   ...(report.schedule ? ['Schedule release and completion reconciliation'] : [])
  ],failures:[...errors]};
 }
 
 export async function reviewSyntheticExperiment(config) {
  if (!config || typeof config!=='object'||Array.isArray(config)) throw new Error('Expected a scenario configuration object');
- if (Object.hasOwn(config,'passiveOrder')||Object.hasOwn(config,'passiveOrders')) {
-  throw new Error('Agent Desk reviews snapshot-only scenarios. Export mixed scenario evidence from Order Book Replay.');
+ if (Object.hasOwn(config,'passiveOrder')) {
+  throw new Error('Use the passiveOrders array for mixed Agent Desk review.');
  }
  const transitions = [];
  const stage = (name,status,details={}) => transitions.push({step:transitions.length+1,name,status,...details});
@@ -111,9 +215,11 @@ export async function reviewSyntheticExperiment(config) {
  const {initialCashTicks, throughSequence} = baseline;
  const orders = baseline.orders.map(({id, ...order}) => order);
  const schedule = baseline.schedule ? scenario.schedule : null;
- const sameInput = {initialCashTicks,throughSequence,...(schedule ? {schedule} : {orders})};
- const changeOrder = edit => schedule ? {...sameInput,schedule:edit(schedule)} :
-  {...sameInput,orders:orders.map(edit)};
+ const passiveOrders=baseline.passiveOrders?.map(({settings:{timeInForce,...settings}})=>settings);
+ const sameInput = {initialCashTicks,throughSequence,...(schedule ? {schedule} : {orders}),
+  ...(passiveOrders?{passiveOrders}:{})};
+ const changeOrder = edit => ({...sameInput,...(schedule?{schedule:edit(schedule)}:{orders:orders.map(edit)}),
+  ...(passiveOrders?{passiveOrders:passiveOrders.map(edit)}:{})});
  const deadline = BigInt(dataset.events.find(event=>event.sequence===throughSequence).eventTimeNs) -
   BigInt(dataset.events[0].eventTimeNs)+1n;
  const variants = [
@@ -142,7 +248,8 @@ export async function reviewSyntheticExperiment(config) {
    if (variant.requireNoExecution) {
     validation.checks.push('No execution or ledger change after cutoff');
     if (report.position !== 0 || report.cashTicks !== initialCashTicks ||
-        report.journal.some(row=>row.executionSequence !== null || row.fills.length)) {
+        report.journal.some(row=>row.executionSequence !== null || row.fills.length) ||
+        report.passiveOrders?.some(row=>row.admissionSequence!==null||row.filledQuantity>0)) {
      validation.status='failed';
      validation.failures.push('after-cutoff-control-executed');
     }
