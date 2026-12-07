@@ -46,7 +46,7 @@ final eligible best bid as a mark. A synthetic scenario can also include a singl
 Pass `PRIVATE_ROOT DATASET_ID` to replay a verified local operator import. Use
 `--save EXPERIMENT_ROOT` before those arguments to save an immutable report in
 an operator-only directory outside the checkout. For synthetic data, omit the
-dataset arguments. Use `--compare EXPERIMENT_ROOT BASE_ID CANDIDATE_ID` to
+dataset arguments. Use `--list EXPERIMENT_ROOT` and `--show EXPERIMENT_ROOT EXPERIMENT_ID` to retrieve verified runs. Use `--reproduce EXPERIMENT_ROOT EXPERIMENT_ID [PRIVATE_DATASET_ROOT]` to rerun with the same dataset and engine version, then compare the complete report digest. Older reports with insufficient configuration or a different native version return an explicit status. Use `--compare EXPERIMENT_ROOT BASE_ID CANDIDATE_ID` to
 compare runs sharing dataset, cutoff, starting cash and assumptions. Private
 reports can contain rights metadata and event-derived results. Keep them in the
 same private trust boundary as the dataset.
@@ -57,7 +57,7 @@ canonical tickets, evidence and acceptance gaps.
 The Order Book Replay page also accepts queued synthetic orders through the
 selected event and exports the stateful report. Agent Desk adds a local
 synthetic review with higher fees, added latency and an after-cutoff negative control.
-Local operators can reopen saved evidence and record an explicit research decision.
+Use **Open scenario in Agent Desk** to transfer an eligible synthetic scenario in the same tab. Agent Desk checks the rebuilt input fingerprint before it runs challenges. Local operators can reopen saved evidence and record an explicit research decision.
 Private market data and private market experiment reports use the CLI.
 
 The native QuantCore series API uses complete trailing windows, sample
@@ -160,7 +160,7 @@ Retrospective markouts are separate from strategy inputs. A markout uses the
 midpoint a fixed number of events after a recorded execution, subject to the
 selected cutoff and uninterrupted book state. Positive values favor the
 historical resting side. Missing marks, gaps and resets leave samples
-ineligible. Browser replay uses bundled synthetic fixtures.
+ineligible. Browser replay uses bundled synthetic fixtures. **Download quote and depth** exports observations derived from the selected frame without individual orders or queue metadata.
 
 
 ### Volume schedules and inventory-target quoting

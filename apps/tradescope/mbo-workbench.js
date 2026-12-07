@@ -10,6 +10,7 @@ const play=byId('mboPlay'),speed=byId('mboSpeed'),playbackStatus=byId('mboPlayba
 const order=byId('mboOrder'),fields=byId('mboOrderFields');
 const status=byId('mboStatus'),book=byId('mboBook'),simulation=byId('mboSimulation');
 const download=byId('mboDownload'),retry=byId('mboRetry');
+const downloadDepth=byId('mboDownloadDepth');
 const endpoint='/api/research/mbo/';
 let manifest,result,activeRequest,lastOrder;
 let datasetEvents=[], playbackTimer, playbackRun, activeDataset;
@@ -149,6 +150,7 @@ async function replay(parameters=null){
  result=null;
  retry.hidden=true;
  download.hidden=true;
+ downloadDepth.hidden=true;
  fields.disabled=true;
  book.replaceChildren();
  simulation.replaceChildren();
@@ -163,6 +165,7 @@ async function replay(parameters=null){
   status.textContent='Synthetic dataset · Sequence '+report.book.sequence+' · '+utc(report.book.eventTimeNs);
   result=report;
   download.hidden=false;
+  downloadDepth.hidden=false;
  }catch(error){
   if(activeRequest!==request)return;
   book.replaceChildren();
@@ -298,6 +301,20 @@ function downloadReport(report, filename){
 }
 download.addEventListener('click',()=>{
  if(result)downloadReport({manifest,...result},'tradescope-mbo-'+result.book.sequence+'.json');
+});
+downloadDepth.addEventListener('click',async()=>{
+ if(!result)return;
+ const selected=result;
+ downloadDepth.disabled=true;
+ try{
+  const observations=await read('observations?'+new URLSearchParams({sequence:selected.book.sequence,depthLevels:20}));
+  const source=observations.depth.source;
+  if(source.datasetSha256!==selected.sha256||observations.depth.sequence!==selected.book.sequence) {
+   throw Error('The export did not match the selected replay frame.');
+  }
+  downloadReport(observations,'tradescope-depth-'+source.datasetId+'-'+selected.book.sequence+'.json');
+ }catch(error){if(result===selected)status.textContent=error.message;}
+ finally{downloadDepth.disabled=false;}
 });
 
 const queued=[];
