@@ -105,3 +105,12 @@ The benchmark covers Python encoding, native computation and JSON decoding.
 versioned result uses null for unavailable metrics. The trades and risk reports
 also publish a separate versioned metric-conventions object with return basis,
 sample count, horizon and methodology.
+
+
+### Daily strategy benchmarks
+
+Quant Lab compares its training-selected moving average rule with a fixed SMA,
+configurable momentum, a prior-window z-score mean-reversion rule, buy and hold,
+and no trade. Fixed rules start flat and use the same holdout dates and assumed
+one-way costs. Signals at one close execute at the next close. The analysis
+uses the price-return basis identified in the report.
