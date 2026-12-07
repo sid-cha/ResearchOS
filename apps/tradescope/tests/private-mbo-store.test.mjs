@@ -31,6 +31,39 @@ function timedFixture() {
  return dataset;
 }
 
+test('private research command links a reproducible run to archive and coverage evidence', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1' || process.env.REQUIRE_PRIVATE_MBO_ARCHIVE !== '1'
+},async t=>{
+ const {mkdir}=await import('node:fs/promises');
+ const {createHash}=await import('node:crypto');
+ const directory=await mkdtemp(join(tmpdir(),'private-mbo-research-'));
+ t.after(()=>rm(directory,{recursive:true,force:true}));
+ const data=join(directory,'data'),runs=join(directory,'runs');
+ await Promise.all([mkdir(data,{mode:0o700}),mkdir(runs,{mode:0o700})]);
+ const source=fixture();
+ source.events[1].sequence=2;
+ source.events.push({...source.events[1],sequence:3,side:'ask',priceTicks:10006,orderId:'102'});
+ const input=join(directory,'input.json'),configuration=join(directory,'scenario.json');
+ await Promise.all([writeFile(input,JSON.stringify(source)),writeFile(configuration,JSON.stringify({
+  throughSequence:3,initialCashTicks:'100000',orders:[{sequence:3,side:'buy',quantity:2,feeBps:5}]
+ }))]);
+ const first=await cli('research',data,input,configuration,runs);
+ assert.equal(first.report.position,2);
+ assert.equal(first.report.journal[0].feeTicks,11);
+ assert.equal(first.quality.datasetSha256,first.report.manifest.datasetSha256);
+ assert.match(first.archive.parquetSha256,/^[0-9a-f]{64}$/);
+ const {evidenceSha256,...evidence}=first;
+ assert.equal(createHash('sha256').update(JSON.stringify(evidence)).digest('hex'),evidenceSha256);
+ const repeated=await cli('research',data,input,configuration,runs);
+ assert.equal(repeated.run.id,first.run.id);
+ assert.equal(repeated.run.created,false);
+ assert.equal(repeated.archive.created,false);
+ const catalog=await cli('catalog-status',data);
+ assert.equal(catalog.datasets[0].entitlementStatus,'operator-declared-unverified');
+ assert.equal(catalog.datasets[0].sequenceCoverage,'no-gaps-observed');
+ assert(!JSON.stringify(catalog).includes('TEST-ONLY'));
+});
+
 test('private receive timestamps are precision-safe, immutable and disclose unknown clock relationships',()=>{
  const data=timedFixture();
  const {manifest}=normalizePrivateMbo(data);

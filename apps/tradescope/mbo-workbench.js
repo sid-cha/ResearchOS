@@ -323,6 +323,58 @@ const scenarioStatus=byId('mboScenarioStatus'), scenarioOutput=byId('mboScenario
 const runScenario=byId('mboRunScenario'), exportScenario=byId('mboDownloadScenario');
 const reviewScenario=byId('mboReviewScenario');
 let scenarioReport, scenarioConfiguration;
+const privateFile=byId('mboPrivateReportFile'), privateOut=byId('mboPrivateReportResult');
+const privateStatus=byId('mboPrivateReportStatus'), clearPrivate=byId('mboClearPrivateReport');
+let privateGeneration=0;
+async function reportDigest(value){
+ const bytes=new TextEncoder().encode(JSON.stringify(value));
+ const digest=await crypto.subtle.digest('SHA-256',bytes);
+ return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+function clearPrivateReport(){
+ privateGeneration++;
+ privateOut.replaceChildren();
+ privateStatus.textContent='';
+ clearPrivate.hidden=true;
+}
+clearPrivate.addEventListener('click',()=>{
+ privateFile.value='';
+ clearPrivateReport();
+});
+privateFile.addEventListener('change',async()=>{
+ clearPrivateReport();
+ const file=privateFile.files[0],generation=privateGeneration;
+ if(!file)return;
+ clearPrivate.hidden=false;
+ try{
+  if(file.size>8*1024*1024)throw Error('Research report exceeds 8 MiB.');
+  const {evidenceSha256,...evidence}=JSON.parse(await file.text());
+  const {datasetId,datasetSha256,quality,archive,run,report}=evidence;
+  if(evidence.schemaVersion!==1||evidence.kind!=='private-mbo-research-report'||
+     report?.kind!=='hypothetical-mbo-scenario'||report.manifest?.source?.kind!=='operator-import'||
+     report.manifest.datasetId!==datasetId||report.manifest.datasetSha256!==datasetSha256||
+     quality?.datasetSha256!==datasetSha256||!archive?.parquetSha256||!globalThis.crypto?.subtle||
+     evidenceSha256!==await reportDigest(evidence)||run?.id!==await reportDigest(report)){
+   throw Error('Research report integrity or format check failed.');
+  }
+  if(generation!==privateGeneration)return;
+  const fees=report.journal.reduce((total,row)=>total+BigInt(row.feeTicks),0n);
+  privateStatus.textContent='Report checksum matched. Source rights are operator-declared.';
+  privateOut.append(metrics([
+   ['Dataset',datasetId],['Venue',report.manifest.instrument.venue],['Cutoff sequence',report.throughSequence],
+   ['Sequence gaps in capture',quality.gaps.length],['Source bytes checked',evidence.import.sourceAttestation?'Yes':'Unavailable'],
+   ['MarketCore version',quality.reconstruction.engineVersion??'Unavailable'],
+   ['Net fees (tick × shares)',String(fees)],['Closing position (shares)',report.position],
+   ['P&L (tick × shares)',report.pnlTicks??'Unavailable'],
+   ['Checkpoint drawdown (bps)',report.maxCheckpointDrawdownBps??'Unavailable']
+  ]),element('p','Dataset fingerprint '+datasetSha256,'lab-muted'),
+  element('p','Archive fingerprint '+archive.parquetSha256,'lab-muted'),
+  element('p','Saved run '+run.id,'lab-muted'));
+  const assumptions=element('ul');
+  assumptions.append(...report.assumptions.map(note=>element('li',note)));
+  privateOut.append(assumptions);
+ }catch(error){if(generation===privateGeneration){privateOut.replaceChildren();privateStatus.textContent=error.message;}}
+});
 let executionSchedule, queuedPassive;
 const displayQueue=()=>queuedList.replaceChildren(...(executionSchedule?[
  element('li','Event '+executionSchedule.startSequence+' · '+executionSchedule.side+' '+executionSchedule.quantity+

@@ -62,6 +62,20 @@ The `observe` report offers a top-of-book quote and aggregated market-by-price s
 
 Licensed ingestion and redistribution require authorized data and provider-specific validation. Fixture checks cover atomic import, byte attestation, receive-clock coverage, and legacy and current Parquet reads.
 
+## Private import-to-report workflow
+
+Use the CLI to verify and import a normalized dataset, check reconstruction, archive it, and save an immutable hypothetical scenario. The optional raw source argument checks the original bytes against the manifest. Repeating a successful run reuses the same dataset, archive and report ID. If a later step fails, completed immutable artifacts remain available for a retry.
+
+```sh
+umask 077
+node scripts/private-mbo.mjs catalog-status /absolute/private/store
+node scripts/private-mbo.mjs research /absolute/private/store /path/to/normalized.json \
+  /path/to/scenario.json /absolute/private/runs /path/to/original.raw \
+  > /absolute/private/runs/research-report.json
+```
+
+Use **Open a private research report** in Quant Lab’s Order Book Replay to open the resulting JSON. The tab checks both the report digest and its saved scenario ID before showing costs, coverage and provenance. The checks detect changes to the export. Entitlement remains operator-declared. The browser reads the selected file locally and can clear the report from the page.
+
 ## Local Parquet and analytical queries
 
 With the existing private store populated, install the worker dependencies into a Python virtual environment using `apps/ml/requirements-private-mbo.txt`. Set `PRIVATE_MBO_PYTHON` to that environment's Python executable if it differs from `python3`.
