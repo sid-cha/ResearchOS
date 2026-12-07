@@ -86,6 +86,14 @@ Supply independently sourced checkpoints in the [reference format](../../contrac
 
 Historical IEX and SIP trade, top-of-book quote and bar captures use the [Alpaca observation envelope](../../contracts/market-data/private-alpaca-capture.schema.json). Run `node scripts/private-market-observations.mjs CAPTURE_JSON` against a file in a private operator directory. The output binds the capture bytes, preserves reported exchanges and exact clock order, and lists rejected row numbers without including raw messages. It labels SIP as a consolidated feed and leaves continuity unverified. Observations are distinct from MBO order events, and the decoder does not create any new network subscription or redistribution path.
 
+### Optional workspace read API
+
+The Node service enables private reads only when `RESEARCHOS_PRIVATE_WORKSPACE_POLICY` names an absolute policy file in an operator-only directory outside Git. Keep the backend on loopback behind an HTTPS proxy when clients connect remotely. Use a distinct, cryptographically random 32-byte base64url bearer token per credential. Store its lowercase SHA-256 digest in the policy and send the token only in the Authorization header.
+
+The version 1 JSON policy has a `workspaces` array. Each entry contains `id`, private absolute `dataRoot` and `runRoot` directories, `grants` with exact `datasetId` and `datasetSha256` pairs, and `credentials` with `tokenSha256` and `scopes`. The allowed scopes are `catalog` and `report-summary`. Duplicate workspace IDs, dataset grants and token digests are rejected. Publish policy changes atomically so the next request sees the entire new policy.
+
+Authorized clients can request `GET /api/private-research/catalog` and `GET /api/private-research/run-summary?id=RUN_SHA256`. Catalog rows contain verified dataset identity and coverage metadata. Run summaries return selected scenario metrics and fingerprints. Raw events, quotes, full reports and rights references stay on the operator system. Grant access only where the provider agreement permits it. This is an operator-managed service credential boundary. Hosted interactive identity and a production audit trail remain separate.
+
 ## Local Parquet and analytical queries
 
 With the existing private store populated, install the worker dependencies into a Python virtual environment using `apps/ml/requirements-private-mbo.txt`. Set `PRIVATE_MBO_PYTHON` to that environment's Python executable if it differs from `python3`.

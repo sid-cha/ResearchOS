@@ -1,0 +1,53 @@
+import {createHash} from 'node:crypto';
+import {basename,dirname,isAbsolute,join} from 'node:path';
+import {boundedRead,privateRoot} from './private-mbo-store.mjs';
+
+const identifier=/^[a-z0-9][a-z0-9-]{0,63}$/;
+const sha256=/^[a-f0-9]{64}$/;
+const scopes=['catalog','report-summary'];
+const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&
+ Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+const bounded=(value,min,max)=>Array.isArray(value)&&value.length>=min&&value.length<=max;
+const invalid=()=>new Error('Invalid private workspace policy');
+
+export function parsePrivateWorkspacePolicy(data) {
+ if(!exact(data,['schemaVersion','workspaces'])||data.schemaVersion!==1||!bounded(data.workspaces,1,16))throw invalid();
+ const principals=new Map(), workspaces=new Set();
+ for(const workspace of data.workspaces) {
+  if(!exact(workspace,['id','dataRoot','runRoot','grants','credentials'])||
+     typeof workspace.id!=='string'||!identifier.test(workspace.id)||workspaces.has(workspace.id)||
+     typeof workspace.dataRoot!=='string'||!isAbsolute(workspace.dataRoot)||
+     typeof workspace.runRoot!=='string'||!isAbsolute(workspace.runRoot)||
+     !bounded(workspace.grants,1,32)||!bounded(workspace.credentials,1,8))throw invalid();
+  workspaces.add(workspace.id);
+  const grants=new Map();
+  for(const entry of workspace.grants) {
+   if(!exact(entry,['datasetId','datasetSha256'])||typeof entry.datasetId!=='string'||!identifier.test(entry.datasetId)||
+      typeof entry.datasetSha256!=='string'||!sha256.test(entry.datasetSha256)||grants.has(entry.datasetId))throw invalid();
+   grants.set(entry.datasetId,entry.datasetSha256);
+  }
+  for(const credential of workspace.credentials) {
+   if(!exact(credential,['tokenSha256','scopes'])||typeof credential.tokenSha256!=='string'||
+      !sha256.test(credential.tokenSha256)||principals.has(credential.tokenSha256)||
+      !bounded(credential.scopes,1,2)||credential.scopes.some(scope=>!scopes.includes(scope))||
+      new Set(credential.scopes).size!==credential.scopes.length)throw invalid();
+   principals.set(credential.tokenSha256,{workspaceId:workspace.id,dataRoot:workspace.dataRoot,runRoot:workspace.runRoot,
+    grants,scopes:new Set(credential.scopes)});
+  }
+ }
+ return principals;
+}
+
+export function bearerTokenHash(authorization) {
+ const token=typeof authorization==='string' ?
+  /^Bearer ([A-Za-z0-9_-]{43,128})$/i.exec(authorization)?.[1] : null;
+ return token?createHash('sha256').update(token).digest('hex'):null;
+}
+
+export async function loadPrivateWorkspacePolicy(filename) {
+ if(typeof filename!=='string'||!isAbsolute(filename))throw invalid();
+ const root=await privateRoot(dirname(filename));
+ const bytes=await boundedRead(join(root,basename(filename)));
+ if(bytes.length>65536)throw invalid();
+ return parsePrivateWorkspacePolicy(JSON.parse(bytes.toString('utf8')));
+}
