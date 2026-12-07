@@ -76,3 +76,30 @@ price-to-price simple returns. Non-finite observations invalidate their
 windows and reset EWMA. Constant series have no correlation or z-score.
 Rolling statistics rescan each window, so performance work needs measured
 workloads. The existing OHLCV API stays compatible.
+
+### Fixed-time execution and saved browser runs
+
+A scenario can specify a `schedule` in place of explicit `orders`, for example
+`{"startSequence":11,"side":"buy","quantity":10,"slices":3,"intervalNs":"2000000000"}`.
+Both forms use the same simulator. Each slice releases at the first observed
+event at or after its due time. A gap can prevent a simulated fill, and the
+report separately identifies quantity still unscheduled at the cutoff. The
+synthetic workspace offers the same schedule through the order controls.
+
+Save up to eight reports in the current browser tab. Reload the tab to reopen
+them, or select a baseline and candidate to compare cash, positions and P&L.
+A comparison requires the same dataset, cutoff, starting cash and execution
+assumptions. Use JSON download for durable exports. The private experiment
+store remains CLI-only.
+
+### Native series bridge
+
+After building QuantCore, inspect capabilities with
+`python apps/ml/native_quant_series.py` or time a local synthetic batch with
+`python apps/ml/native_quant_series.py --benchmark 10000`. Set
+`QUANT_SERIES_CLI_PATH` when the binary is outside the standard build directory.
+The benchmark covers Python encoding, native computation and JSON decoding.
+`analyze_series` accepts finite samples and explicit missing values. The
+versioned result uses null for unavailable metrics. The trades and risk reports
+also publish a separate versioned metric-conventions object with return basis,
+sample count, horizon and methodology.
