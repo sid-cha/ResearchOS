@@ -61,3 +61,16 @@ body { margin:0; background:var(--ts-canvas); color:var(--ts-ink); font:14px/1.5
 @media(min-width:1000px) and (min-height:650px) {
  .lab-form { position:sticky; top:12px; max-height:calc(100dvh - 24px); overflow:auto; }
 }
+
+.mbo-imbalance-timeline {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.75rem 0;
+}
+.mbo-imbalance-timeline > div {
+  display: grid;
+  grid-template-columns: 4ch minmax(5rem, 1fr) 9ch;
+  align-items: center;
+  gap: 0.5rem;
+}
+.mbo-imbalance-timeline meter { width: 100%; }

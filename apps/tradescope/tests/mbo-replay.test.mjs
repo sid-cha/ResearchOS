@@ -370,3 +370,23 @@ test('seeded synthetic liquidity stress is reproducible and compares matched con
  assert.deepEqual(zero.difference,{filledQuantity:0,averageFillPriceTicks:0});
  assert.equal((await post({seed:-1})).status,400);
 });
+
+test('fixture selection keeps native state and simulation scoped to the selected synthetic feed', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async t => {
+ const call=await withApi(t);
+ const {body:catalog}=await call('fixtures');
+ assert.equal(catalog.fixtures.length,3);
+ const alternate=catalog.fixtures.find(row=>row.id.startsWith('synthetic-shock-'));
+ const dataset=(await call('dataset?datasetId='+alternate.id)).body;
+ assert.equal(dataset.manifest.datasetId,alternate.id);
+ const cutoff=dataset.manifest.lastSequence;
+ const alternateReplay=(await call('replay?sequence='+cutoff+'&datasetId='+alternate.id)).body;
+ assert.equal(alternateReplay.datasetId,alternate.id);
+ const ordinary=(await call('replay?sequence=11')).body;
+ assert.equal(ordinary.datasetId,catalog.defaultDatasetId);
+ const scenario=await call('scenario',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({datasetId:alternate.id,initialCashTicks:'10000000',orders:[{sequence:cutoff,side:'buy',quantity:2}]})});
+ assert.equal(scenario.body.manifest.datasetId,alternate.id);
+ assert.equal((await call('dataset?datasetId=%2Fprivate%2Fpath')).status,400);
+});

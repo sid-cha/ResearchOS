@@ -4,7 +4,7 @@
 if(location.hash!=='#mbo-replay')return;
 
 const byId=id=>document.getElementById(id);
-const sequence=byId('mboSequence');
+const sequence=byId('mboSequence'), datasetPicker=byId('mboDataset');
 const previous=byId('mboPrevious'),next=byId('mboNext');
 const play=byId('mboPlay'),speed=byId('mboSpeed'),playbackStatus=byId('mboPlaybackStatus');
 const order=byId('mboOrder'),fields=byId('mboOrderFields');
@@ -12,7 +12,7 @@ const status=byId('mboStatus'),book=byId('mboBook'),simulation=byId('mboSimulati
 const download=byId('mboDownload'),retry=byId('mboRetry');
 const endpoint='/api/research/mbo/';
 let manifest,result,activeRequest,lastOrder;
-let datasetEvents=[], playbackTimer, playbackRun;
+let datasetEvents=[], playbackTimer, playbackRun, activeDataset;
 
 const element=(tag,text,className)=>{
  const node=document.createElement(tag);
@@ -29,7 +29,9 @@ function utc(value){
 }
 async function read(path,signal){
  const timeout=AbortSignal.timeout(15000);
- const response=await fetch(endpoint+path,{cache:'no-store',signal:signal?AbortSignal.any([signal,timeout]):timeout});
+ const url=new URL(endpoint+path,location.origin);
+ if(activeDataset&&path!=='fixtures')url.searchParams.set('datasetId',activeDataset);
+ const response=await fetch(url,{cache:'no-store',signal:signal?AbortSignal.any([signal,timeout]):timeout});
  const payload=await response.json().catch(()=>null);
  if(!response.ok||!payload)throw Error(payload?.error||'Replay requires the local TradeScope server and a MarketCore build.');
  return payload;
@@ -216,6 +218,18 @@ async function loadDataset(){
  retry.hidden=true;
  status.textContent='Loading the synthetic dataset…';
  try{
+  if(!activeDataset){
+   const {fixtures,defaultDatasetId}=await read('fixtures');
+   const selection=new URLSearchParams(location.search).get('dataset');
+   activeDataset=fixtures.find(row=>row.id===selection)?.id??defaultDatasetId;
+   datasetPicker.replaceChildren(...fixtures.map(row=>{
+    const item=element('option',row.label);
+    item.value=row.id;
+    return item;
+   }));
+   datasetPicker.value=activeDataset;
+   datasetPicker.disabled=false;
+  }
   const data=await read('dataset');
   renderManifest(data.manifest);
   datasetEvents=data.events;
@@ -243,6 +257,13 @@ byId('labBack').textContent='Intraday';
 byId('labStudy').hidden=true;
 byId('mboWorkbench').hidden=false;
 window.addEventListener('hashchange',()=>{if(location.hash!=='#mbo-replay')location.reload();});
+datasetPicker.addEventListener('change',()=>{
+ stopPlayback();
+ const url=new URL(location.href);
+ url.searchParams.set('dataset',datasetPicker.value);
+ url.searchParams.delete('sequence');
+ location.assign(url);
+});
 sequence.addEventListener('change',()=>{stopPlayback();void selectEvent();});
 previous.addEventListener('click',()=>{stopPlayback();sequence.selectedIndex--;void selectEvent();});
 next.addEventListener('click',()=>{stopPlayback();sequence.selectedIndex++;void selectEvent();});
@@ -418,7 +439,7 @@ runScenario.addEventListener('click',async()=>{
  try{
   const response=await fetch(endpoint+'scenario',{method:'POST',headers:{'Content-Type':'application/json'},
    signal:AbortSignal.timeout(15000),body:JSON.stringify({
-    initialCashTicks:byId('mboScenarioCash').value, throughSequence:Number(sequence.value),
+    datasetId:activeDataset, initialCashTicks:byId('mboScenarioCash').value, throughSequence:Number(sequence.value),
     ...(executionSchedule?{schedule:executionSchedule}:{orders:queued})
    })});
   const report=await response.json();
@@ -437,7 +458,7 @@ let passiveReport;
 passiveForm.addEventListener('submit',async event=>{
  event.preventDefault();
  if(!manifest)return;
- const configuration={throughSequence:Number(sequence.value)};
+ const configuration={datasetId:activeDataset,throughSequence:Number(sequence.value)};
  for(const [key,value] of new FormData(passiveForm)){
   if(value!=='')configuration[key]=['side','latencyNs','initialCashTicks','initialBasisTicks'].includes(key)?value:Number(value);
  }
@@ -497,6 +518,19 @@ wireAnalysis('mboLiquidityForm','mboLiquidityStatus','mboLiquidityReport','liqui
  output.append(metrics([['Order flow imbalance (shares)',format(report.orderFlowImbalance)],
   ['Executions per second',format(report.executionsPerSecond)],
   ['Quote transitions',report.quoteTransitions+' / '+report.totalTransitions]]));
+ const plot=element('div',null,'mbo-imbalance-timeline');
+ for(const row of report.rows.slice(-12)){
+  if(row.depthImbalance===null)continue;
+  const meter=document.createElement('meter');
+  meter.min=-1;
+  meter.max=1;
+  meter.value=row.depthImbalance;
+  meter.setAttribute('aria-label','Depth imbalance at event '+row.sequence);
+  const entry=element('div');
+  entry.append(element('span','#'+row.sequence),meter,element('span',percent(row.depthImbalance)));
+  plot.append(entry);
+ }
+ if(plot.childElementCount)output.append(plot);
  output.append(table(['Event','Action','Quote status','Microprice (ticks)','Depth imbalance'],
   report.rows.map(row=>[row.sequence,row.action,row.quoteStatus,format(row.micropriceTicks),percent(row.depthImbalance)])));
 });

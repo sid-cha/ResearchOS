@@ -106,3 +106,7 @@ export async function runMboShockStudy(options, cli) {
    'No provider observations, order routing, market-impact calibration or statistical inference.']
  };
 }
+
+export function loadFixedShockFixture(shocked) {
+ return generate(checked({seed:17}),shocked).dataset;
+}

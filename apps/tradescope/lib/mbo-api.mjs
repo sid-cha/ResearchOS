@@ -1,5 +1,6 @@
 import {reconstructMbo, defaultMarketCoreBinary, createMarketCoreCapabilityProbe} from './market-core.mjs';
-import {encodeMboEvents, loadMboDataset} from './mbo-dataset.mjs';
+import {encodeMboEvents} from './mbo-dataset.mjs';
+import {DEFAULT_MBO_FIXTURE, listMboFixtures, loadMboFixture} from './mbo-fixtures.mjs';
 import {topOfBookMetrics, summarizeMboLiquidity, summarizeRetrospectiveMarkouts} from './mbo-liquidity.mjs';
 import {runMboPassive} from './mbo-passive.mjs';
 import {runMboShockStudy} from './mbo-shock-study.mjs';
@@ -73,10 +74,19 @@ async function replaySnapshot(cliPath, {dataset,input}, event, snapshots) {
 
 export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
  const marketCoreCapability = createMarketCoreCapabilityProbe(cliPath);
- let fixture;
+ const fixtures = new Map();
  let scenarioRunning = false;
  let analysisRunning = false;
- const snapshots = new Map();
+ async function fixtureFor(datasetId) {
+  const id = datasetId ?? DEFAULT_MBO_FIXTURE;
+  if (!listMboFixtures().some(fixture=>fixture.id===id)) throw fault('Choose a bundled synthetic dataset');
+  if (!fixtures.has(id)) {
+   fixtures.set(id,loadMboFixture(id).then(dataset=>({
+    dataset,input:encodeMboEvents(dataset.events),snapshots:new Map()
+   })).catch(error=>{fixtures.delete(id);throw error;}));
+  }
+  return fixtures.get(id);
+ }
  const reply = (res, status, payload) => {
   if (res.destroyed) return;
   res.writeHead(status, {
@@ -100,9 +110,16 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
     scenarioRunning = true;
     try {
      try {
-      const output = route === 'shock-study' ? await runMboShockStudy(configuration,cliPath) :
-       await (route === 'passive' ? runMboPassive : runMboScenario)(await loadMboDataset(),configuration,cliPath);
-      reply(res,200,output);
+      if (route === 'shock-study') reply(res,200,await runMboShockStudy(configuration,cliPath));
+      else {
+       if (!configuration || typeof configuration !== 'object' || Array.isArray(configuration)) {
+        throw fault('Expected a scenario configuration object');
+       }
+       const {datasetId,...inputs} = configuration;
+       const {dataset} = await fixtureFor(datasetId);
+       const run = route === 'passive' ? runMboPassive : runMboScenario;
+       reply(res,200,await run(dataset,inputs,cliPath));
+      }
      }
      catch (error) { throw error.status ? error : fault(error.message); }
     } finally { scenarioRunning = false; }
@@ -114,18 +131,19 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
     reply(res,200,{schemaVersion:1,...await marketCoreCapability()});
     return true;
    }
+   if (route === 'fixtures') {
+    if (params.size) throw fault('Unsupported fixture query');
+    reply(res,200,{schemaVersion:1,defaultDatasetId:DEFAULT_MBO_FIXTURE,fixtures:listMboFixtures()});
+    return true;
+   }
    const allowedByRoute = {dataset:[],replay:replayParams,liquidity:['sequence','windowEvents','depthLevels'],
     markouts:['sequence','windowEvents','horizonEvents']};
    if (!Object.hasOwn(allowedByRoute,route)) throw fault('Unknown MarketCore endpoint', 404);
-   const allowed = allowedByRoute[route];
+   const allowed = ['datasetId',...allowedByRoute[route]];
    if ([...params.keys()].some(key => !allowed.includes(key) || params.getAll(key).length !== 1)) {
     throw fault('Unsupported MarketCore query');
    }
-   fixture ??= loadMboDataset().then(dataset => ({dataset, input: encodeMboEvents(dataset.events)})).catch(error => {
-    fixture = undefined;
-    throw error;
-   });
-   const {dataset, input} = await fixture;
+   const {dataset,input,snapshots} = await fixtureFor(params.get('datasetId'));
    if (route === 'dataset') {
     reply(res, 200, dataset);
     return true;
