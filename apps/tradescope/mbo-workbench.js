@@ -305,7 +305,7 @@ const queuedList=byId('mboQueuedOrders');
 const scenarioStatus=byId('mboScenarioStatus'), scenarioOutput=byId('mboScenarioResults');
 const runScenario=byId('mboRunScenario'), exportScenario=byId('mboDownloadScenario');
 let scenarioReport;
-let executionSchedule;
+let executionSchedule, queuedPassive;
 const displayQueue=()=>queuedList.replaceChildren(...(executionSchedule?[
  element('li','Event '+executionSchedule.startSequence+' · '+executionSchedule.side+' '+executionSchedule.quantity+
   ' shares in '+executionSchedule.slices+' slices, every '+executionSchedule.intervalNs+' ns')
@@ -349,6 +349,8 @@ byId('mboQueueSchedule').addEventListener('click',()=>{
 byId('mboClearQueue').addEventListener('click',()=>{
  queued.length=0;
  executionSchedule=undefined;
+ queuedPassive=undefined;
+ byId('mboQueuedPassive').textContent='';
  displayQueue();
  scenarioStatus.textContent='Queue cleared.';
 });
@@ -390,6 +392,13 @@ function renderScenario(report){
    row.sequence,row.markPriceTicks??'Unavailable',row.equityTicks??'Unavailable'
   ])));
   scenarioOutput.append(equity);
+ }
+ if(report.passive){
+  scenarioOutput.append(element('h3','Passive order in the scenario'),metrics([
+   ['Passive status',report.passive.status],['Passive filled shares',report.passive.filledQuantity]
+  ]),table(['Event','Status','Cash (tick × shares)','Shares'],report.passive.journal.map(row=>[
+   row.sequence,row.status,row.cashTicks,row.position
+  ])));
  }
  exportScenario.hidden=false;
  saveRun.disabled=false;
@@ -440,7 +449,8 @@ runScenario.addEventListener('click',async()=>{
   const response=await fetch(endpoint+'scenario',{method:'POST',headers:{'Content-Type':'application/json'},
    signal:AbortSignal.timeout(15000),body:JSON.stringify({
     datasetId:activeDataset, initialCashTicks:byId('mboScenarioCash').value, throughSequence:Number(sequence.value),
-    ...(executionSchedule?{schedule:executionSchedule}:{orders:queued})
+    ...(executionSchedule?{schedule:executionSchedule}:{orders:queued}),
+    ...(queuedPassive?{passiveOrder:queuedPassive}:{})
    })});
   const report=await response.json();
   if(!response.ok)throw Error(report.error||'Scenario unavailable');
@@ -455,13 +465,27 @@ const passiveForm=byId('mboPassiveForm'), passiveButton=byId('mboRunPassive');
 const passiveOutput=byId('mboPassiveResult'), passiveStatus=byId('mboPassiveStatus');
 const passiveExport=byId('mboExportPassive');
 let passiveReport;
+function passiveInputs(){
+ return Object.fromEntries([...new FormData(passiveForm)].filter(([,value])=>value!=='').map(([key,value])=>[
+  key,['side','latencyNs','initialCashTicks','initialBasisTicks'].includes(key)?value:Number(value)
+ ]));
+}
+byId('mboQueuePassive').addEventListener('click',()=>{
+ if(!manifest||!passiveForm.reportValidity())return;
+ const input=passiveInputs();
+ if(['initialCashTicks','initialBasisTicks','initialPosition'].some(key=>Object.hasOwn(input,key))){
+  passiveStatus.textContent='Clear standalone portfolio inputs. The mixed scenario uses its own starting cash.';
+  return;
+ }
+ queuedPassive=input;
+ byId('mboQueuedPassive').textContent='Passive '+input.side+' '+input.quantity+' shares at '+input.limitPriceTicks+
+  ' ticks from event '+input.sequence+'.';
+ passiveStatus.textContent='Passive order queued. Add a sweep and run the stateful scenario.';
+});
 passiveForm.addEventListener('submit',async event=>{
  event.preventDefault();
  if(!manifest)return;
- const configuration={datasetId:activeDataset,throughSequence:Number(sequence.value)};
- for(const [key,value] of new FormData(passiveForm)){
-  if(value!=='')configuration[key]=['side','latencyNs','initialCashTicks','initialBasisTicks'].includes(key)?value:Number(value);
- }
+ const configuration={datasetId:activeDataset,throughSequence:Number(sequence.value),...passiveInputs()};
  passiveButton.disabled=true;
  passiveExport.hidden=true;
  passiveOutput.replaceChildren();

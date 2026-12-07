@@ -30,6 +30,8 @@ def verify(report):
         expected = {"initialCashTicks": report["initialCashTicks"], "orders": report["orders"]}
         if "schedule" in report:
             expected["schedule"] = report["schedule"]
+        if "passive" in report:
+            expected["passiveOrder"] = report["passive"]["settings"]
         if envelope["inputs"] != expected or envelope["methodVersion"] != "snapshot-ledger-v1":
             raise ValueError("MBO scenario inputs disagree")
     elif report["kind"] == "hypothetical-mbo-passive":

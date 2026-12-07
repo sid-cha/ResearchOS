@@ -125,7 +125,7 @@ export async function runMboPassive({manifest, events}, input, cli = defaultMark
      throw new Error('Passive fill exceeded its initial portfolio reservation');
     }
     result.fills.push({sequence:event.sequence,eventTimeNs:event.eventTimeNs,
-     priceTicks:order.limitPriceTicks,quantity,feeTicks:feeDelta});
+     priceTicks:order.limitPriceTicks,quantity,feeTicks:feeDelta,observedOrderId:event.orderId});
     if (!remaining) result.status = 'filled';
    }
    resting.quantity -= event.quantity;

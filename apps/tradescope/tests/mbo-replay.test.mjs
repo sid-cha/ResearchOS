@@ -245,6 +245,21 @@ test('passive queue consumes observed evidence once and stops at a gap or cancel
  assert.equal(sold.portfolio.cashTicks,'499');
  assert.equal(sold.portfolio.realizedPnlTicks,'-1');
  assert.equal(sold.portfolio.unrealizedPnlTicks,'-50');
+ const {runMboScenario} = await import('../lib/mbo-scenario.mjs');
+ const mixed = await runMboScenario(fixture,{initialCashTicks:'1100',throughSequence:8,
+  passiveOrder:{...input,quantity:8,feeBps:0},
+  orders:[{sequence:3,side:'buy',quantity:3}]});
+ assert.equal(mixed.journal[0].reason,'passive-portfolio-reservation');
+ assert.equal(mixed.passive.filledQuantity,5);
+ assert.equal(mixed.passive.status,'expired-at-cutoff');
+ assert.equal(mixed.position,5);
+ assert.equal(mixed.cashTicks,'600');
+ const overlap = await runMboScenario(fixture,{initialCashTicks:'10000',throughSequence:8,
+  passiveOrder:{...input,quantity:8,feeBps:0},
+  orders:[{sequence:3,side:'buy',quantity:25},{sequence:4,side:'sell',quantity:15}]});
+ assert.equal(overlap.passive.status,'cancelled-overlap-with-hypothetical-depth');
+ assert.equal(overlap.passive.filledQuantity,0);
+ assert.equal(overlap.position,10);
  const call = await withApi(t);
  const reply = await call('passive',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({sequence:6,side:'sell',quantity:10,limitPriceTicks:10005})});

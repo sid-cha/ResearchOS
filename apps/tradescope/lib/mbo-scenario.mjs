@@ -1,5 +1,6 @@
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
+import {prepareMboPassivePortfolio} from './mbo-passive-portfolio.mjs';
 import {mboExperimentIdentity} from './mbo-experiment-contract.mjs';
 import {createMboLedger, mboBidMark} from './mbo-ledger.mjs';
 import {maxSpreadDecision, scheduleMboSlices} from './mbo-strategy.mjs';
@@ -53,7 +54,7 @@ function checkpointDrawdown(initialCash, checkpoints) {
 }
 
 export async function runMboScenario({manifest, events}, configuration, cli = defaultMarketCoreBinary()) {
- requireFields(configuration, ['initialCashTicks','orders','throughSequence','schedule']);
+ requireFields(configuration, ['initialCashTicks','orders','throughSequence','schedule','passiveOrder']);
  const {initialCashTicks, throughSequence = manifest.lastSequence} = configuration;
  const finalIndex = events.findIndex(event => event.sequence === throughSequence);
  if (finalIndex < 0) throw new Error('Scenario cutoff must select an observed event');
@@ -85,7 +86,12 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   ...(row.maxSpreadTicks === null ? [] : [row.index]),
   ...(row.execution < 0 ? [] : [row.execution])
  ]);
- const indices = [...new Set([...cutoffs, finalIndex])].sort((a,b) => a-b);
+ const passive = Object.hasOwn(configuration,'passiveOrder') ?
+  await prepareMboPassivePortfolio({manifest,events},configuration.passiveOrder,throughSequence,cli) : null;
+ const positions = new Map(events.map((event,index)=>[event.sequence,index]));
+ const passiveStages = passive?.stages.map(stage=>({...stage,execution:positions.get(stage.executionSequence)})) ?? [];
+ const indices = [...new Set([...cutoffs,...passiveStages.map(stage=>stage.execution),finalIndex])].sort((a,b) => a-b);
+ if (indices.length > 128) throw new Error('Narrow the mixed scenario to at most 128 evaluation frames');
  const books = await reconstructMbo(cli, encodeMboEvents(events), indices.map(i => events[i]));
  const ledger = createMboLedger({initialCashTicks});
  let scanned = 0;
@@ -96,25 +102,34 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
  const decided = submitted.map(row => ({
   ...row, decision:maxSpreadDecision(snapshots.get(row.index), row.maxSpreadTicks)
  }));
- const scheduled = decided.filter(row => row.decision.triggered && row.execution >= 0).sort((a,b) =>
-  a.execution - b.execution || (a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : a.id - b.id));
+ const scheduled = [
+  ...decided.filter(row => row.decision.triggered && row.execution >= 0).map(row=>({...row,kind:'sweep',priority:1})),
+  ...passiveStages
+ ].sort((a,b) => a.execution-b.execution || a.priority-b.priority ||
+  (a.priority===0 ? 0 : a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : a.id-b.id));
  for (const row of scheduled) {
   for (; scanned <= row.execution; scanned++) {
    if (events[scanned].action === 'reset') consumed.clear();
   }
   const book = snapshots.get(row.execution);
+  if (row.kind !== 'sweep') {
+   passive.apply(row,ledger,consumed);
+   checkpoints.set(book.sequence,markCheckpoint(book,ledger));
+   continue;
+  }
   const side = row.order.side === 'buy' ? 'asks' : 'bids';
   const levels = liquidity(book[side], consumed);
   const result = simulateMboSweep({...book, [side]:levels}, row.order);
   const quantity = result.filledQuantity * (side === 'asks' ? 1 : -1);
   const change = BigInt(result.totalNotionalTicks) * (side === 'asks' ? -1n : 1n) - BigInt(result.feeTicks);
-  const accepted = ledger.tryFill(quantity, change);
+  const reserved = passive ? !passive.allowsSweep(ledger,quantity,change) : false;
+  const accepted = !reserved && ledger.tryFill(quantity, change);
   if (accepted) reserve(levels, result.fills, consumed);
   checkpoints.set(book.sequence, markCheckpoint(book, ledger));
   journal.push({
    id:row.id, submissionSequence:row.sequence, arrivalTimeNs:String(row.arrival),
    executionSequence:book.sequence, order:row.order, decision:row.decision, status:accepted ? result.status : 'rejected',
-   reason:accepted ? result.unfilledReason : 'insufficient-cash-or-position',
+   reason:accepted ? result.unfilledReason : reserved ? 'passive-portfolio-reservation' : 'insufficient-cash-or-position',
    fills:accepted ? result.fills : [], feeTicks:accepted ? result.feeTicks : 0,
    ...(row.order.rebateBps !== undefined || row.order.slippageTicks !== undefined ? {
     commissionTicks:accepted ? result.commissionTicks : 0,
@@ -137,11 +152,13 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
  const normalizedOrders = submitted.map(({id, sequence, latencyNs, maxSpreadTicks, order}) =>
   ({id, sequence, latencyNs, maxSpreadTicks, ...order}));
  const experiment = mboExperimentIdentity({kind,manifest,throughSequence,methodVersion:'snapshot-ledger-v1',
-  inputs:{initialCashTicks,orders:normalizedOrders,...(scheduledInput ? {schedule:scheduledInput.schedule} : {})},frame:end});
+  inputs:{initialCashTicks,orders:normalizedOrders,...(scheduledInput ? {schedule:scheduledInput.schedule} : {}),
+   ...(passive ? {passiveOrder:passive.settings} : {})},frame:end});
  return {
   schemaVersion:1, kind, manifest, throughSequence, initialCashTicks, experiment,
   ...(scheduledInput ? {schedule:scheduledInput.schedule} : {}),
   orders:normalizedOrders,
+  ...(passive ? {passive:passive.finish(ledger)} : {}),
   journal, ...finalMark,
   equityCheckpoints, maxCheckpointDrawdownBps:checkpointDrawdown(initialCashTicks, equityCheckpoints),
   checkpointDrawdownMethod:'Observed execution and final checkpoints, rounded down to whole basis points.',
@@ -150,6 +167,8 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
    'Long-only IOC orders; no borrowing.', 'Execution uses the first observed frame at or after arrival.',
    'Previously consumed order quantity stays reserved until reset. Historical events remain unchanged.',
    'Open positions use the final displayed best bid as a mark, without a liquidation assumption.',
-   'FIFO lot cost includes buy fees. Partial lot allocations round down; residual basis stays with the lot.']
+   'FIFO lot cost includes buy fees. Partial lot allocations round down; residual basis stays with the lot.',
+   ...(passive ? ['One passive order reserves cash or shares at admission. Its historical fills precede snapshot sweeps at the same event.',
+    'The passive remainder is cancelled when an execution references liquidity already used by a hypothetical sweep.'] : [])]
  };
 }
