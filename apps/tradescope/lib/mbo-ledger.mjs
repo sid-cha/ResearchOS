@@ -1,3 +1,5 @@
+import {quoteState} from './mbo-liquidity.mjs';
+
 const amountPattern = /^(0|[1-9][0-9]{0,18})$/;
 
 export function createMboLedger({initialCashTicks, initialPosition = 0, initialBasisTicks = '0'}) {
@@ -58,5 +60,5 @@ export function createMboLedger({initialCashTicks, initialPosition = 0, initialB
 }
 
 export function mboBidMark(book) {
- return book.status === 'ready' ? book.bids[0]?.priceTicks ?? null : null;
+ return book.status === 'ready' && quoteState(book) !== 'crossed' ? book.bids[0]?.priceTicks ?? null : null;
 }

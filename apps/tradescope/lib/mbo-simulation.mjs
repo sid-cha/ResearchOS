@@ -1,3 +1,5 @@
+import {quoteState} from './mbo-liquidity.mjs';
+
 const MAX_ORDER_QUANTITY = 1_000_000;
 const MAX_PRICE_TICKS = 1_000_000_000;
 const BPS_DENOMINATOR = 10_000n;
@@ -63,14 +65,15 @@ export function mboExecutionCosts(notional, feeBps, rebateBps = 0) {
 export function simulateMboSweep(book, order) {
   const normalized = normalizeMboOrder(order);
   const {side, quantity, limitPriceTicks, feeBps, rebateBps = 0, slippageTicks = 0, timeInForce} = normalized;
-  const ready = book.status === 'ready';
+  const crossed = book.status === 'ready' && quoteState(book) === 'crossed';
+  const ready = book.status === 'ready' && !crossed;
   const buying = side === 'buy';
   const levels = ready ? (buying ? book.asks : book.bids) : [];
   const fills = [];
   let unfilledQuantity = quantity;
   let totalNotionalTicks = 0;
   let observedNotionalTicks = 0;
-  let unfilledReason = ready ? 'displayed-liquidity' : 'book-unavailable';
+  let unfilledReason = ready ? 'displayed-liquidity' : crossed ? 'crossed-book' : 'book-unavailable';
 
   for (const level of levels) {
     const observedPriceTicks = level.priceTicks;

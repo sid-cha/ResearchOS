@@ -1,5 +1,6 @@
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
+import {quoteState} from './mbo-liquidity.mjs';
 import {mboExperimentIdentity} from './mbo-experiment-contract.mjs';
 import {createMboLedger, mboBidMark} from './mbo-ledger.mjs';
 import {mboExecutionCosts, normalizeMboOrder} from './mbo-simulation.mjs';
@@ -65,7 +66,7 @@ export async function runMboPassive({manifest, events}, input, cli = defaultMark
  if (admitted < 0) return finish();
 
  result.admissionSequence = book.sequence;
- if (book.status !== 'ready') {
+ if (book.status !== 'ready' || quoteState(book) === 'crossed') {
   result.status = 'book-unavailable';
   return finish();
  }

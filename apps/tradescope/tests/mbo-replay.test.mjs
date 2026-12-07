@@ -302,3 +302,30 @@ test('experiment input fingerprint binds evidence, assumptions and the engine ve
  assert.notEqual(run.experiment.inputSha256,fee.experiment.inputSha256);
  assert.throws(()=>compareMboReports(run,{...fee,experiment:{...fee.experiment,engine:{version:'9.0.0'}}}),/versions/);
 });
+
+test('liquidity windows abstain across gaps and markouts stay retrospective', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async t => {
+ const call = await withApi(t);
+ const liquid = (await call('liquidity?sequence=11&windowEvents=6&depthLevels=2')).body;
+ assert.equal(liquid.totalTransitions,6);
+ assert.equal(liquid.quoteTransitions,6);
+ assert.ok(Number.isFinite(liquid.orderFlowImbalance));
+ assert.ok(Number.isFinite(liquid.rows.at(-1).micropriceTicks));
+ assert.ok(liquid.executionsPerSecond > 0);
+ const gap = (await call('liquidity?sequence=14&windowEvents=4')).body;
+ assert.equal(gap.orderFlowImbalance,null);
+ assert.equal(gap.executionsPerSecond,null);
+ assert.equal(gap.rows.at(-1).quoteStatus,'awaiting-reset');
+ const early = (await call('markouts?sequence=8&windowEvents=7&horizonEvents=1')).body;
+ assert.equal(early.observedExecutions,1);
+ assert.equal(early.observedSamples,0);
+ const retrospective = (await call('markouts?sequence=11&windowEvents=10&horizonEvents=1')).body;
+ assert.equal(retrospective.kind,'retrospective-mbo-markouts');
+ assert.deepEqual(retrospective.samples.map(row=>[row.sequence,row.markSequence,row.restingSide]),[[8,9,'ask']]);
+ const replay = (await call('replay?sequence=8')).body;
+ assert(!Object.hasOwn(replay,'samples'));
+ const {simulateMboSweep} = await import('../lib/mbo-simulation.mjs');
+ const crossed = {status:'ready',bids:[{priceTicks:11,quantity:20}],asks:[{priceTicks:10,quantity:20}]};
+ assert.equal(simulateMboSweep(crossed,{side:'buy',quantity:1}).unfilledReason,'crossed-book');
+});

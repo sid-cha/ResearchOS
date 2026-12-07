@@ -1,5 +1,6 @@
 import {reconstructMbo, defaultMarketCoreBinary, createMarketCoreCapabilityProbe} from './market-core.mjs';
 import {encodeMboEvents, loadMboDataset} from './mbo-dataset.mjs';
+import {topOfBookMetrics, summarizeMboLiquidity, summarizeRetrospectiveMarkouts} from './mbo-liquidity.mjs';
 import {runMboPassive} from './mbo-passive.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
 import {normalizeMboOrder, simulateMboSweep} from './mbo-simulation.mjs';
@@ -27,19 +28,6 @@ function replayOrder(params) {
   rebateBps: params.has('rebateBps') ? integer(params.get('rebateBps'), 'Rebate', 0, 10000) : undefined,
   slippageTicks: params.has('slippageTicks') ? integer(params.get('slippageTicks'), 'Slippage', 0, 1000000000) : undefined
  });
-}
-
-function topOfBookMetrics(book) {
- const [bid] = book.bids;
- const [ask] = book.asks;
- if (book.status !== 'ready' || !bid || !ask || bid.priceTicks > ask.priceTicks) {
-  return {spreadTicks: null, midTicks: null, imbalance: null};
- }
- return {
-  spreadTicks: ask.priceTicks - bid.priceTicks,
-  midTicks: (bid.priceTicks + ask.priceTicks) / 2,
-  imbalance: (bid.quantity - ask.quantity) / (bid.quantity + ask.quantity)
- };
 }
 
 function strategyDecision(metrics, maxSpreadTicks) {
@@ -86,6 +74,7 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
  const marketCoreCapability = createMarketCoreCapabilityProbe(cliPath);
  let fixture;
  let scenarioRunning = false;
+ let analysisRunning = false;
  const snapshots = new Map();
  const reply = (res, status, payload) => {
   if (res.destroyed) return;
@@ -122,8 +111,10 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
     reply(res,200,{schemaVersion:1,...await marketCoreCapability()});
     return true;
    }
-   if (route !== 'dataset' && route !== 'replay') throw fault('Unknown MarketCore endpoint', 404);
-   const allowed = route === 'dataset' ? [] : replayParams;
+   const allowedByRoute = {dataset:[],replay:replayParams,liquidity:['sequence','windowEvents','depthLevels'],
+    markouts:['sequence','windowEvents','horizonEvents']};
+   if (!Object.hasOwn(allowedByRoute,route)) throw fault('Unknown MarketCore endpoint', 404);
+   const allowed = allowedByRoute[route];
    if ([...params.keys()].some(key => !allowed.includes(key) || params.getAll(key).length !== 1)) {
     throw fault('Unsupported MarketCore query');
    }
@@ -137,8 +128,25 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
     return true;
    }
    const sequence = integer(params.get('sequence'), 'Sequence', 1, 1000000000);
-   const event = dataset.events.find(row => row.sequence === sequence);
+   const eventIndex = dataset.events.findIndex(row => row.sequence === sequence);
+   const event = dataset.events[eventIndex];
    if (!event) throw fault('Select a sequence present in the dataset', 404);
+   if (route === 'liquidity' || route === 'markouts') {
+    const windowEvents = integer(params.get('windowEvents') ?? '20','Window events',1,64);
+    const depthLevels = integer(params.get('depthLevels') ?? '5','Depth levels',1,20);
+    const horizonEvents = integer(params.get('horizonEvents') ?? '1','Horizon events',1,32);
+    const window = dataset.events.slice(Math.max(0,eventIndex-windowEvents),eventIndex+1);
+    if (analysisRunning) throw fault('A market analysis is already running. Retry shortly.',429);
+    analysisRunning = true;
+    try {
+     const frames = await reconstructMbo(cliPath,input,window);
+     const result = route === 'liquidity' ? summarizeMboLiquidity(window,frames,depthLevels) :
+      summarizeRetrospectiveMarkouts(window,frames,horizonEvents);
+     reply(res,200,{schemaVersion:1,source:'synthetic',datasetId:dataset.manifest.datasetId,
+      sha256:dataset.manifest.sha256,throughSequence:sequence,...result});
+    } finally { analysisRunning = false; }
+    return true;
+   }
    const order = replayOrder(params);
    const maxSpreadTicks = params.has('maxSpreadTicks') ? integer(params.get('maxSpreadTicks'), 'Maximum spread', 0, 1000000000) : null;
    if (!snapshots.has(sequence)) {

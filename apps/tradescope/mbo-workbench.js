@@ -67,8 +67,10 @@ function renderBook(snapshot,values){
  book.append(metrics([
   ['Spread (ticks)',format(values.spreadTicks)],
   ['Midpoint (ticks)',format(values.midTicks)],
+  ['Microprice (ticks)',format(values.micropriceTicks)],
   ['Top-of-book imbalance',percent(values.imbalance)]
  ]));
+ if(values.quoteStatus==='crossed')book.append(element('p','Crossed quotes are flagged and excluded from simulated execution.','lab-muted'));
  const depth=element('div',null,'mbo-depth'),levelThree=[];
  for(const [label,levels] of [['Bid',snapshot.bids],['Ask',snapshot.asks]]){
   const side=element('section');
@@ -164,7 +166,7 @@ async function replay(parameters=null){
  }finally{
   if(activeRequest===request){
    activeRequest=null;
-   fields.disabled=result?.book.status!=='ready';
+   fields.disabled=result?.book.status!=='ready'||result?.metrics.quoteStatus==='crossed';
   }
  }
 }
@@ -420,6 +422,38 @@ passiveForm.addEventListener('submit',async event=>{
 });
 passiveExport.addEventListener('click',()=>{
  if(passiveReport)downloadReport(passiveReport,'tradescope-passive-'+passiveReport.throughSequence+'.json');
+});
+function wireAnalysis(formId, statusId, reportId, route, display) {
+ const form=byId(formId), message=byId(statusId), output=byId(reportId);
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(!manifest)return;
+  const button=form.querySelector('button');
+  const query=new URLSearchParams(new FormData(form));
+  query.set('sequence',sequence.value);
+  button.disabled=true;
+  output.replaceChildren();
+  message.textContent='Reconstructing the selected event window…';
+  try{
+   const report=await read(route+'?'+query);
+   message.textContent='Synthetic data through event '+report.throughSequence;
+   display(report,output);
+  }catch(error){message.textContent=error.message;}
+  finally{button.disabled=false;}
+ });
+}
+wireAnalysis('mboLiquidityForm','mboLiquidityStatus','mboLiquidityReport','liquidity',(report,output)=>{
+ output.append(metrics([['Order flow imbalance (shares)',format(report.orderFlowImbalance)],
+  ['Executions per second',format(report.executionsPerSecond)],
+  ['Quote transitions',report.quoteTransitions+' / '+report.totalTransitions]]));
+ output.append(table(['Event','Action','Quote status','Microprice (ticks)','Depth imbalance'],
+  report.rows.map(row=>[row.sequence,row.action,row.quoteStatus,format(row.micropriceTicks),percent(row.depthImbalance)])));
+});
+wireAnalysis('mboMarkoutForm','mboMarkoutStatus','mboMarkoutReport','markouts',(report,output)=>{
+ output.append(metrics([['Eligible executions',report.observedSamples+' / '+report.observedExecutions],
+  ['Mean signed markout (ticks)',format(report.meanMarkoutTicks)]]));
+ if(report.samples.length)output.append(table(['Execution event','Resting side','Mark event','Signed markout (ticks)'],
+  report.samples.map(row=>[row.sequence,row.restingSide,row.markSequence,format(row.signedMarkoutTicks)])));
 });
 void loadDataset();
 })();

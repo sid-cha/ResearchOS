@@ -149,6 +149,27 @@
     <p id="mboPassiveStatus" class="lab-muted" role="status"></p>
     <div id="mboPassiveResult"></div>
    </details>
+   <details>
+    <summary>Liquidity and order flow</summary>
+    <form id="mboLiquidityForm">
+     <label>Event transitions <input name="windowEvents" type="number" min="1" max="64" step="1" value="8" required></label>
+     <label>Levels per side <input name="depthLevels" type="number" min="1" max="20" step="1" value="5" required></label>
+     <button class="lab-button" type="submit">Analyze through selected event</button>
+    </form>
+    <p id="mboLiquidityStatus" role="status" class="lab-muted"></p>
+    <div id="mboLiquidityReport"></div>
+   </details>
+   <details>
+    <summary>Retrospective execution markouts</summary>
+    <p class="lab-muted">Uses later quotes within the selected historical cutoff. This analysis is separate from simulated decisions.</p>
+    <form id="mboMarkoutForm">
+     <label>Event transitions <input name="windowEvents" type="number" min="1" max="64" step="1" value="20" required></label>
+     <label>Horizon (events after execution) <input name="horizonEvents" type="number" min="1" max="32" step="1" value="1" required></label>
+     <button class="lab-button" type="submit">Review historical markouts</button>
+    </form>
+    <p id="mboMarkoutStatus" role="status" class="lab-muted"></p>
+    <div id="mboMarkoutReport"></div>
+   </details>
    <details id="mboProvenance" hidden>
     <summary>Dataset provenance</summary>
     <dl id="mboManifest" class="mbo-manifest"></dl>
