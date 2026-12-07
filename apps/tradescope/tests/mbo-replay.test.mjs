@@ -329,3 +329,22 @@ test('liquidity windows abstain across gaps and markouts stay retrospective', {
  const crossed = {status:'ready',bids:[{priceTicks:11,quantity:20}],asks:[{priceTicks:10,quantity:20}]};
  assert.equal(simulateMboSweep(crossed,{side:'buy',quantity:1}).unfilledReason,'crossed-book');
 });
+
+test('seeded synthetic liquidity stress is reproducible and compares matched controls', {
+ skip: process.env.REQUIRE_MARKET_CORE !== '1'
+}, async t => {
+ const call = await withApi(t);
+ const post = input => call('shock-study',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
+ const configuration={seed:17,depthLossBps:9500,extraSpreadTicks:20};
+ const {status,body} = await post(configuration);
+ assert.equal(status,200);
+ assert.equal(body.kind,'synthetic-mbo-shock-comparison');
+ assert.equal(body.control.manifest.source.kind,'synthetic');
+ assert.notEqual(body.control.manifest.sha256,body.shock.manifest.sha256);
+ assert(body.difference.filledQuantity<0);
+ assert(body.difference.averageFillPriceTicks>0);
+ assert.deepEqual((await post(configuration)).body,body);
+ const zero=(await post({...configuration,depthLossBps:0,extraSpreadTicks:0})).body;
+ assert.deepEqual(zero.difference,{filledQuantity:0,averageFillPriceTicks:0});
+ assert.equal((await post({seed:-1})).status,400);
+});

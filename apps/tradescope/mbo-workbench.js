@@ -506,5 +506,35 @@ wireAnalysis('mboMarkoutForm','mboMarkoutStatus','mboMarkoutReport','markouts',(
  if(report.samples.length)output.append(table(['Execution event','Resting side','Mark event','Signed markout (ticks)'],
   report.samples.map(row=>[row.sequence,row.restingSide,row.markSequence,format(row.signedMarkoutTicks)])));
 });
+const shockForm=byId('mboShockForm'), shockButton=byId('mboRunShock'), shockExport=byId('mboExportShock');
+const shockStatus=byId('mboShockStatus'), shockOutput=byId('mboShockReport');
+let shockReport;
+shockForm.addEventListener('submit',async event=>{
+ event.preventDefault();
+ const config=Object.fromEntries([...new FormData(shockForm)].map(([key,value])=>[key,Number(value)]));
+ shockButton.disabled=true;
+ shockExport.hidden=true;
+ shockOutput.replaceChildren();
+ shockStatus.textContent='Running matched synthetic sessions…';
+ try{
+  const response=await fetch(endpoint+'shock-study',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(config),signal:AbortSignal.timeout(15000)});
+  const report=await response.json();
+  if(!response.ok)throw Error(report.error||'Synthetic shock study unavailable');
+  shockReport=report;
+  shockStatus.textContent='Synthetic seed '+report.configuration.seed+' · Shock begins at cycle '+report.shockStartsAtCycle;
+  shockOutput.append(table(['Run','Filled shares','Average fill (ticks)','P&L (tick × shares)'],
+   [['Control',report.control],['Shock',report.shock]].map(([name,row])=>[
+    name,format(row.fillsSummary.filledQuantity),format(row.fillsSummary.averageFillPriceTicks),row.pnlTicks??'Unavailable'
+   ])));
+  shockOutput.append(element('p','Shock minus control: '+format(report.difference.filledQuantity)+' filled shares; '+
+   format(report.difference.averageFillPriceTicks)+' ticks average fill-price difference.'));
+  shockExport.hidden=false;
+ }catch(error){shockStatus.textContent=error.message;}
+ finally{shockButton.disabled=false;}
+});
+shockExport.addEventListener('click',()=>{
+ if(shockReport)downloadReport(shockReport,'tradescope-synthetic-shock-'+shockReport.configuration.seed+'.json');
+});
 void loadDataset();
 })();

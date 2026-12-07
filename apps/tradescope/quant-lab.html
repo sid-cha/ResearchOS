@@ -176,6 +176,24 @@
     <p id="mboMarkoutStatus" role="status" class="lab-muted"></p>
     <div id="mboMarkoutReport"></div>
    </details>
+   <details>
+    <summary>Seeded liquidity shock</summary>
+    <p class="lab-muted">Compare a simulated depth and spread shock with a control generated from the same seed.</p>
+    <form id="mboShockForm">
+     <label>Seed <input name="seed" type="number" min="0" max="4294967295" step="1" value="17" required></label>
+     <label>Quote cycles <input name="cycles" type="number" min="12" max="60" step="1" value="18" required></label>
+     <label>Depth loss (bps) <input name="depthLossBps" type="number" min="0" max="9900" step="1" value="7500" required></label>
+     <label>Extra spread (ticks) <input name="extraSpreadTicks" type="number" min="0" max="200" step="1" value="8" required></label>
+     <label>Buy quantity per cycle <input name="orderQuantity" type="number" min="1" max="10000" step="1" value="100" required></label>
+     <label>Commission (bps) <input name="feeBps" type="number" min="0" max="10000" step="1" value="5" required></label>
+     <div class="mbo-step">
+      <button id="mboRunShock" class="lab-button" type="submit">Run synthetic shock comparison</button>
+      <button id="mboExportShock" class="lab-button" type="button" hidden>Download shock report</button>
+     </div>
+    </form>
+    <p id="mboShockStatus" class="lab-muted" role="status"></p>
+    <div id="mboShockReport"></div>
+   </details>
    <details id="mboProvenance" hidden>
     <summary>Dataset provenance</summary>
     <dl id="mboManifest" class="mbo-manifest"></dl>

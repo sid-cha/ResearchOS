@@ -2,6 +2,7 @@ import {reconstructMbo, defaultMarketCoreBinary, createMarketCoreCapabilityProbe
 import {encodeMboEvents, loadMboDataset} from './mbo-dataset.mjs';
 import {topOfBookMetrics, summarizeMboLiquidity, summarizeRetrospectiveMarkouts} from './mbo-liquidity.mjs';
 import {runMboPassive} from './mbo-passive.mjs';
+import {runMboShockStudy} from './mbo-shock-study.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
 import {normalizeMboOrder, simulateMboSweep} from './mbo-simulation.mjs';
 import {fault} from './research-provider.mjs';
@@ -91,16 +92,18 @@ export function createMboApi({cliPath = defaultMarketCoreBinary()} = {}) {
   const route = url.pathname.slice(prefix.length);
   const params = url.searchParams;
   try {
-   if (route === 'scenario' || route === 'passive') {
+   if (['scenario','passive','shock-study'].includes(route)) {
     if (req.method !== 'POST') throw fault('Submit a synthetic scenario via POST', 405);
     if (params.size) throw fault('Unsupported scenario query');
     const configuration = await scenarioConfiguration(req);
     if (scenarioRunning) throw fault('A scenario is already running. Retry shortly.', 429);
     scenarioRunning = true;
     try {
-     const dataset = await loadMboDataset();
-     const simulate = route === 'passive' ? runMboPassive : runMboScenario;
-     try { reply(res, 200, await simulate(dataset, configuration, cliPath)); }
+     try {
+      const output = route === 'shock-study' ? await runMboShockStudy(configuration,cliPath) :
+       await (route === 'passive' ? runMboPassive : runMboScenario)(await loadMboDataset(),configuration,cliPath);
+      reply(res,200,output);
+     }
      catch (error) { throw error.status ? error : fault(error.message); }
     } finally { scenarioRunning = false; }
     return true;
