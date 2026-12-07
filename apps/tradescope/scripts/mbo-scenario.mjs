@@ -1,11 +1,17 @@
 import {loadMboDataset} from '../lib/mbo-dataset.mjs';
 import {runMboScenario} from '../lib/mbo-scenario.mjs';
-import {saveMboExperiment, compareMboExperiments} from '../lib/mbo-experiments.mjs';
+import {saveMboExperiment, compareMboExperiments, loadMboExperiment, listMboExperiments} from '../lib/mbo-experiments.mjs';
 import {readPrivateMbo} from '../lib/private-mbo-store.mjs';
 
 try {
  const args = process.argv.slice(2);
- if (args[0] === '--compare') {
+ if (args[0] === '--list') {
+  if (args.length < 2 || args.length > 3) throw new Error('Use --list EXPERIMENT_ROOT [AFTER_ID]');
+  process.stdout.write(JSON.stringify(await listMboExperiments(args[1],{after:args[2] ?? null}),null,2) + '\n');
+ } else if (args[0] === '--show') {
+  if (args.length !== 3) throw new Error('Use --show EXPERIMENT_ROOT EXPERIMENT_ID');
+  process.stdout.write(JSON.stringify(await loadMboExperiment(args[1],args[2]),null,2) + '\n');
+ } else if (args[0] === '--compare') {
   if (args.length !== 4) throw new Error('Use --compare EXPERIMENT_ROOT BASE_ID CANDIDATE_ID');
   process.stdout.write(JSON.stringify(await compareMboExperiments(...args.slice(1)), null, 2) + '\n');
  } else {

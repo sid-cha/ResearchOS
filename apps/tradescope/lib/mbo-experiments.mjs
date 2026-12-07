@@ -1,15 +1,17 @@
 import {compareMboReports} from '../mbo-compare.js';
 import {createHash, randomUUID} from 'node:crypto';
-import {link, open, unlink} from 'node:fs/promises';
+import {link, open, opendir, unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 import {boundedRead, privateRoot} from './private-mbo-store.mjs';
 import {runMboScenario} from './mbo-scenario.mjs';
 
+const experimentId = /^[a-f0-9]{64}$/;
+const extension = '.mbo-experiment';
 const hash = value => createHash('sha256').update(value).digest('hex');
 
 async function readExperiment(root, id) {
- if (!/^[a-f0-9]{64}$/.test(id ?? '')) throw new Error('Invalid experiment ID');
- const bytes = await boundedRead(join(root, id + '.mbo-experiment'));
+ if (!experimentId.test(id ?? '')) throw new Error('Invalid experiment ID');
+ const bytes = await boundedRead(join(root, id + extension));
  if (hash(bytes) !== id) throw new Error('Experiment checksum mismatch');
  const report = JSON.parse(bytes);
  if (report.kind !== 'hypothetical-mbo-scenario' || report.schemaVersion !== 1) {
@@ -32,7 +34,7 @@ export async function saveMboExperiment(directory, dataset, configuration) {
    await file.writeFile(data);
    await file.sync();
   } finally { await file.close(); }
-  try { await link(temporary, join(root, id + '.mbo-experiment')); }
+  try { await link(temporary, join(root, id + extension)); }
   catch (error) {
    if (error.code !== 'EEXIST') throw error;
    await readExperiment(root, id);
@@ -46,4 +48,37 @@ export async function compareMboExperiments(directory, baseId, candidateId) {
  const root = await privateRoot(directory);
  const [base, candidate] = await Promise.all([readExperiment(root, baseId), readExperiment(root, candidateId)]);
  return {baseId, candidateId, ...compareMboReports(base, candidate)};
+}
+
+
+export async function loadMboExperiment(directory, id) {
+ return readExperiment(await privateRoot(directory),id);
+}
+
+export async function listMboExperiments(directory, {after = null, limit = 20} = {}) {
+ if ((after !== null && (typeof after !== 'string' || !experimentId.test(after))) ||
+     !Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
+  throw new Error('Choose a valid experiment cursor and a page size from 1 to 50');
+ }
+ const root = await privateRoot(directory);
+ const directoryEntries = await opendir(root);
+ const selected = [];
+ for await (const entry of directoryEntries) {
+  if (!entry.isFile() || !entry.name.endsWith(extension)) continue;
+  const id = entry.name.slice(0,-extension.length);
+  if (!experimentId.test(id) || (after !== null && id <= after)) continue;
+  // Keep a bounded candidate set even if the private directory contains other runs.
+  selected.push(id);
+  selected.sort();
+  if (selected.length > limit+1) selected.pop();
+ }
+ const nextCursor = selected.length > limit ? selected[limit-1] : null;
+ const runs = [];
+ for (const id of selected.slice(0,limit)) {
+  const report = await readExperiment(root,id);
+  runs.push({id,datasetId:report.manifest.datasetId,sourceKind:report.manifest.source.kind,
+   throughSequence:report.throughSequence,inputSha256:report.experiment?.inputSha256 ?? null,
+   engineVersion:report.experiment?.engine?.version ?? null, pnlTicks:report.pnlTicks});
+ }
+ return {schemaVersion:1,runs,nextCursor};
 }

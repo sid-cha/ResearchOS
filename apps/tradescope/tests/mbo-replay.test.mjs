@@ -104,7 +104,7 @@ test('offline experiments persist idempotently and compare cutoff-matched strate
  const {mkdtemp,rm} = await import('node:fs/promises');
  const {tmpdir} = await import('node:os');
  const {join} = await import('node:path');
- const {saveMboExperiment, compareMboExperiments} = await import('../lib/mbo-experiments.mjs');
+ const {saveMboExperiment, compareMboExperiments, loadMboExperiment, listMboExperiments} = await import('../lib/mbo-experiments.mjs');
  const root = await mkdtemp(join(tmpdir(), 'mbo-experiments-'));
  t.after(() => rm(root, {recursive:true, force:true}));
  const dataset = await loadMboDataset();
@@ -119,6 +119,13 @@ test('offline experiments persist idempotently and compare cutoff-matched strate
  const candidate = await saveMboExperiment(root, dataset, config);
  assert.equal(candidate.report.journal[0].status, 'filled');
  assert.equal((await compareMboExperiments(root, base.id, candidate.id)).pnlDifferenceTicks, '-20');
+ assert.deepEqual(await loadMboExperiment(root,candidate.id),candidate.report);
+ const page = await listMboExperiments(root,{limit:1});
+ assert.equal(page.runs[0].id,[base.id,candidate.id].sort()[0]);
+ const second = await listMboExperiments(root,{after:page.nextCursor,limit:1});
+ assert.equal(second.runs[0].id,[base.id,candidate.id].sort()[1]);
+ assert.equal(second.nextCursor,null);
+ assert.match(second.runs[0].inputSha256,/^[a-f0-9]{64}$/);
 });
 
 test('workbench scenarios accept bounded JSON and use only the bundled dataset', {
