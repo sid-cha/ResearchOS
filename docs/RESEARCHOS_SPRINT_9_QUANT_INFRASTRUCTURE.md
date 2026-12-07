@@ -109,6 +109,8 @@ uses the price-return basis identified in the report.
 
 ### Passive orders and fill-or-kill
 
+The stateful workbench can queue up to eight synthetic passive orders in one scenario, with optional sweeps. Each active order reserves its share of cash or inventory. The first eligible order at a side and price has exclusive use of that level until it finishes or cancels. This avoids allocating the same displayed execution evidence to multiple hypothetical orders. Results preserve each order’s lifecycle and a shared closing portfolio.
+
 In **Order Book Replay**, open **Study a synthetic passive order**. Choose an
 observed submission event, use the replay selector as the cutoff, and enter a
 limit at a displayed level. Latency is applied before admission. A marketable

@@ -1,6 +1,6 @@
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {defaultMarketCoreBinary, reconstructMbo} from './market-core.mjs';
-import {prepareMboPassivePortfolio} from './mbo-passive-portfolio.mjs';
+import {prepareMboPassivePortfolio,totalPassiveReservations} from './mbo-passive-portfolio.mjs';
 import {topOfBookMetrics} from './mbo-liquidity.mjs';
 import {mboExperimentIdentity} from './mbo-experiment-contract.mjs';
 import {createMboLedger, mboBidMark} from './mbo-ledger.mjs';
@@ -73,7 +73,14 @@ function summarizeSchedule(schedule, journal, frame) {
 }
 
 export async function runMboScenario({manifest, events}, configuration, cli = defaultMarketCoreBinary()) {
- requireFields(configuration, ['initialCashTicks','orders','throughSequence','schedule','passiveOrder']);
+ requireFields(configuration, ['initialCashTicks','orders','throughSequence','schedule','passiveOrder','passiveOrders']);
+ const pluralPassive=Object.hasOwn(configuration,'passiveOrders');
+ const singlePassive=Object.hasOwn(configuration,'passiveOrder');
+ if (pluralPassive && (singlePassive || !Array.isArray(configuration.passiveOrders) ||
+     !configuration.passiveOrders.length || configuration.passiveOrders.length>8)) {
+  throw new Error('Supply either one passiveOrder or 1 to 8 passiveOrders');
+ }
+ const passiveInputs=pluralPassive?configuration.passiveOrders:singlePassive?[configuration.passiveOrder]:[];
  const {initialCashTicks, throughSequence = manifest.lastSequence} = configuration;
  const finalIndex = events.findIndex(event => event.sequence === throughSequence);
  if (finalIndex < 0) throw new Error('Scenario cutoff must select an observed event');
@@ -84,7 +91,7 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   scheduleMboSlices(events, finalIndex, configuration.schedule) : null;
  const orders = scheduledInput?.orders ?? configuration.orders;
  if (typeof initialCashTicks !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(initialCashTicks) ||
-     !Array.isArray(orders) || (!scheduledInput&&!orders.length) || orders.length > 63) {
+     !Array.isArray(orders) || (!scheduledInput&&!orders.length&&!pluralPassive) || orders.length > 63) {
   throw new Error('Supply decimal initialCashTicks and 1 to 63 orders');
  }
  const submitted = orders.map((item, id) => {
@@ -105,10 +112,12 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   ...(row.maxSpreadTicks === null ? [] : [row.index]),
   ...(row.execution < 0 ? [] : [row.execution])
  ]);
- const passive = Object.hasOwn(configuration,'passiveOrder') ?
-  await prepareMboPassivePortfolio({manifest,events},configuration.passiveOrder,throughSequence,cli) : null;
+ const passive = await Promise.all(passiveInputs.map(input=>
+  prepareMboPassivePortfolio({manifest,events},input,throughSequence,cli)));
  const positions = new Map(events.map((event,index)=>[event.sequence,index]));
- const passiveStages = passive?.stages.map(stage=>({...stage,execution:positions.get(stage.executionSequence)})) ?? [];
+ const passiveStages = passive.flatMap((order,passiveIndex)=>order.stages.map(stage=>({
+  ...stage,id:passiveIndex-passive.length+1,passiveIndex,execution:positions.get(stage.executionSequence)
+ })));
  const scheduleStart = scheduledInput ? positions.get(scheduledInput.schedule.startSequence) : null;
  const indices = [...new Set([...cutoffs,...passiveStages.map(stage=>stage.execution),
   ...(scheduleStart === null ? [] : [scheduleStart]),finalIndex])].sort((a,b) => a-b);
@@ -127,14 +136,14 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   ...decided.filter(row => row.decision.triggered && row.execution >= 0).map(row=>({...row,kind:'sweep',priority:1})),
   ...passiveStages
  ].sort((a,b) => a.execution-b.execution || a.priority-b.priority ||
-  (a.priority===0 ? 0 : a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : a.id-b.id));
+  (a.priority===0 ? a.id-b.id : a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : a.id-b.id));
  for (const row of scheduled) {
   for (; scanned <= row.execution; scanned++) {
    if (events[scanned].action === 'reset') consumed.clear();
   }
   const book = snapshots.get(row.execution);
   if (row.kind !== 'sweep') {
-   passive.apply(row,ledger,consumed);
+   passive[row.passiveIndex].apply(row,ledger,consumed,totalPassiveReservations(passive));
    checkpoints.set(book.sequence,markCheckpoint(book,ledger));
    continue;
   }
@@ -143,7 +152,10 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
   const result = simulateMboSweep({...book, [side]:levels}, row.order);
   const quantity = result.filledQuantity * (side === 'asks' ? 1 : -1);
   const change = BigInt(result.totalNotionalTicks) * (side === 'asks' ? -1n : 1n) - BigInt(result.feeTicks);
-  const reserved = passive ? !passive.allowsSweep(ledger,quantity,change) : false;
+  const reservations=totalPassiveReservations(passive);
+  const balances=ledger.balances();
+  const reserved = (reservations.cash>0n && BigInt(balances.cashTicks)+change<reservations.cash) ||
+   (reservations.shares>0 && balances.position+quantity<reservations.shares);
   const accepted = !reserved && ledger.tryFill(quantity, change);
   if (accepted) reserve(levels, result.fills, consumed);
   checkpoints.set(book.sequence, markCheckpoint(book, ledger));
@@ -172,15 +184,18 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
  const kind = 'hypothetical-mbo-scenario';
  const normalizedOrders = submitted.map(({id, sequence, latencyNs, maxSpreadTicks, order}) =>
   ({id, sequence, latencyNs, maxSpreadTicks, ...order}));
- const experiment = mboExperimentIdentity({kind,manifest,throughSequence,methodVersion:scheduledInput?'snapshot-ledger-v2':'snapshot-ledger-v1',
+ const methodVersion=pluralPassive?'snapshot-ledger-v3':scheduledInput?'snapshot-ledger-v2':'snapshot-ledger-v1';
+ const experiment = mboExperimentIdentity({kind,manifest,throughSequence,methodVersion,
   inputs:{initialCashTicks,orders:normalizedOrders,...(scheduledInput ? {schedule:scheduledInput.schedule} : {}),
-   ...(passive ? {passiveOrder:passive.settings} : {})},frame:end});
+   ...(pluralPassive?{passiveOrders:passive.map(order=>order.settings)}:
+    singlePassive?{passiveOrder:passive[0].settings}:{})},frame:end});
  return {
   schemaVersion:1, kind, manifest, throughSequence, initialCashTicks, experiment,
   ...(scheduledInput ? {schedule:scheduledInput.schedule,
    scheduleBenchmark:summarizeSchedule(scheduledInput.schedule,journal,snapshots.get(scheduleStart))} : {}),
   orders:normalizedOrders,
-  ...(passive ? {passive:passive.finish(ledger)} : {}),
+  ...(pluralPassive?{passiveOrders:passive.map(order=>order.finish(ledger))}:
+   singlePassive?{passive:passive[0].finish(ledger)}:{}),
   journal, ...finalMark,
   equityCheckpoints, maxCheckpointDrawdownBps:checkpointDrawdown(initialCashTicks, equityCheckpoints),
   checkpointDrawdownMethod:'Observed execution and final checkpoints, rounded down to whole basis points.',
@@ -190,7 +205,10 @@ export async function runMboScenario({manifest, events}, configuration, cli = de
    'Previously consumed order quantity stays reserved until reset. Historical events remain unchanged.',
    'Open positions use the final displayed best bid as a mark, without a liquidation assumption.',
    'FIFO lot cost includes buy fees. Partial lot allocations round down; residual basis stays with the lot.',
-   ...(passive ? ['One passive order reserves cash or shares at admission. Its historical fills precede snapshot sweeps at the same event.',
+   ...(pluralPassive?['Passive orders share cash and share reserves. Active orders cannot occupy the same side and price.',
+    'Passive fills and cancellations precede same-event admissions and sweeps. Admission uses arrival time and input order.',
+    'The passive remainder is cancelled when an execution references liquidity already used by a hypothetical sweep.']:
+    singlePassive ? ['One passive order reserves cash or shares at admission. Its historical fills precede snapshot sweeps at the same event.',
     'The passive remainder is cancelled when an execution references liquidity already used by a hypothetical sweep.'] : [])]
  };
 }

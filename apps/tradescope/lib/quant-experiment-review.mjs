@@ -86,7 +86,7 @@ export function auditMboScenario(report, dataset) {
 
 export async function reviewSyntheticExperiment(config) {
  if (!config || typeof config!=='object'||Array.isArray(config)) throw new Error('Expected a scenario configuration object');
- if (Object.hasOwn(config,'passiveOrder')) {
+ if (Object.hasOwn(config,'passiveOrder')||Object.hasOwn(config,'passiveOrders')) {
   throw new Error('Agent Desk reviews snapshot-only scenarios. Export mixed scenario evidence from Order Book Replay.');
  }
  const transitions = [];

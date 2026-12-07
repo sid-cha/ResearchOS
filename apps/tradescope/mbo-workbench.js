@@ -394,7 +394,8 @@ privateFile.addEventListener('change',async()=>{
   privateOut.append(assumptions);
  }catch(error){if(generation===privateGeneration){privateOut.replaceChildren();privateStatus.textContent=error.message;}}
 });
-let executionSchedule, queuedPassive;
+let executionSchedule;
+const queuedPassive=[];
 const displayQueue=()=>queuedList.replaceChildren(...(executionSchedule?[
  element('li','Event '+executionSchedule.startSequence+' · '+executionSchedule.side+' '+executionSchedule.quantity+
   ' shares in '+executionSchedule.slices+' slices, every '+executionSchedule.intervalNs+' ns')
@@ -453,7 +454,7 @@ byId('mboQueueSchedule').addEventListener('click',()=>{
 byId('mboClearQueue').addEventListener('click',()=>{
  queued.length=0;
  executionSchedule=undefined;
- queuedPassive=undefined;
+ queuedPassive.length=0;
  byId('mboQueuedPassive').textContent='';
  displayQueue();
  scenarioStatus.textContent='Queue cleared.';
@@ -509,15 +510,17 @@ function renderScenario(report,configuration){
    ['Executed shortfall (half-tick × shares)',benchmark.shortfallHalfTicks??'Unavailable']
   ]));
  }
- if(report.passive){
-  scenarioOutput.append(element('h3','Passive order in the scenario'),metrics([
-   ['Passive status',report.passive.status],['Passive filled shares',report.passive.filledQuantity]
-  ]),table(['Event','Status','Cash (tick × shares)','Shares'],report.passive.journal.map(row=>[
+ const passiveReports=report.passiveOrders??(report.passive?[report.passive]:[]);
+ for(const [index,passive] of passiveReports.entries()){
+  const title=passiveReports.length===1?'Passive order in the scenario':'Passive order '+(index+1);
+  scenarioOutput.append(element('h3',title),metrics([
+   ['Passive status',passive.status],['Passive filled shares',passive.filledQuantity]
+  ]),table(['Event','Status','Cash (tick × shares)','Shares'],passive.journal.map(row=>[
    row.sequence,row.status,row.cashTicks,row.position
   ])));
  }
  exportScenario.hidden=false;
- reviewScenario.hidden=!configuration||Boolean(report.passive)||report.manifest.source.kind!=='synthetic'||!report.experiment;
+ reviewScenario.hidden=!configuration||passiveReports.length>0||report.manifest.source.kind!=='synthetic'||!report.experiment;
  saveRun.disabled=false;
 }
 function storeRuns(proposed){
@@ -562,7 +565,7 @@ byId('mboCompareRuns').addEventListener('click',async()=>{
  }catch(error){runStatus.textContent=error.message;}
 });
 runScenario.addEventListener('click',async()=>{
- if(!queued.length&&!executionSchedule){scenarioStatus.textContent='Queue an order or set a schedule.';return;}
+ if(!queued.length&&!executionSchedule&&!queuedPassive.length){scenarioStatus.textContent='Queue an order or set a schedule.';return;}
  runScenario.disabled=true;
  saveRun.disabled=true;
  exportScenario.hidden=true;
@@ -573,7 +576,7 @@ runScenario.addEventListener('click',async()=>{
   const configuration=structuredClone({
     datasetId:activeDataset, initialCashTicks:byId('mboScenarioCash').value, throughSequence:Number(sequence.value),
     ...(executionSchedule?{schedule:executionSchedule}:{orders:queued}),
-    ...(queuedPassive?{passiveOrder:queuedPassive}:{})
+    ...(queuedPassive.length>0?{passiveOrders:queuedPassive}:{})
   });
   const response=await fetch(endpoint+'scenario',{method:'POST',headers:{'Content-Type':'application/json'},
    signal:AbortSignal.timeout(15000),body:JSON.stringify(configuration)});
@@ -587,7 +590,7 @@ exportScenario.addEventListener('click',()=>{
  if(scenarioReport)downloadReport(scenarioReport,'tradescope-scenario-'+scenarioReport.throughSequence+'.json');
 });
 reviewScenario.addEventListener('click',()=>{
- if(!scenarioConfiguration||scenarioReport?.passive||!scenarioReport?.experiment)return;
+ if(!scenarioConfiguration||scenarioReport?.passive||scenarioReport?.passiveOrders||!scenarioReport?.experiment)return;
  try{
   const draft={...scenarioConfiguration,expectedInputSha256:scenarioReport.experiment.inputSha256};
   sessionStorage.setItem('tradescope.agent-scenario.v1',JSON.stringify(draft));
@@ -610,10 +613,11 @@ byId('mboQueuePassive').addEventListener('click',()=>{
   passiveStatus.textContent='Clear standalone portfolio inputs. The mixed scenario uses its own starting cash.';
   return;
  }
- queuedPassive=input;
- byId('mboQueuedPassive').textContent='Passive '+input.side+' '+input.quantity+' shares at '+input.limitPriceTicks+
-  ' ticks from event '+input.sequence+'.';
- passiveStatus.textContent='Passive order queued. Add a sweep and run the stateful scenario.';
+ if(queuedPassive.length>=8){passiveStatus.textContent='A scenario can include up to eight passive orders.';return;}
+ queuedPassive.push(input);
+ byId('mboQueuedPassive').textContent=queuedPassive.map(row=>'Passive '+row.side+' '+row.quantity+' at '+row.limitPriceTicks+
+  ' ticks from event '+row.sequence).join(' · ');
+ passiveStatus.textContent='Passive order queued. Run the stateful scenario when ready.';
 });
 passiveForm.addEventListener('submit',async event=>{
  event.preventDefault();
