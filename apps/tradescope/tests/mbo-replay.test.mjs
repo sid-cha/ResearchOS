@@ -168,6 +168,21 @@ test('Agent Desk runs bounded synthetic challenges behind its local-write guard'
  assert.equal(report.manifest.source.kind,'synthetic');
  assert.equal(report.baseline.fills,10);
  assert.equal(report.challenges[1].fills,0);
+ assert.equal(report.baseline.validation.status,'passed');
+ assert.match(report.baseline.inputSha256,/^[a-f0-9]{64}$/);
+ assert.equal(report.transitions.at(-1).status,'human-review-required');
+ const dataset = await loadMboDataset();
+ const {runMboScenario} = await import('../lib/mbo-scenario.mjs');
+ const {auditMboScenario,reviewSyntheticExperiment} = await import('../lib/quant-experiment-review.mjs');
+ const sample = await runMboScenario(dataset,JSON.parse(body));
+ sample.journal[0].executionSequence=21;
+ sample.journal[0].feeTicks=111;
+ const audit=auditMboScenario(sample,dataset);
+ assert.equal(audit.status,'failed');
+ assert(audit.failures.includes('execution-outside-replay-clock'));
+ assert(audit.failures.includes('fee-reconciliation-failed'));
+ const abstained=await reviewSyntheticExperiment({initialCashTicks:'0',orders:[{sequence:11,side:'buy',quantity:1}]});
+ assert.equal(abstained.disposition,'abstained-no-baseline-fills');
 });
 
 test('a fixed-time schedule releases bounded slices and reports quantities beyond the cutoff', {

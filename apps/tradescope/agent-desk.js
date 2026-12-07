@@ -113,16 +113,34 @@ async function run(){
  }catch(e){text('deskStatus','Research run could not complete: '+e.message);}
  finally{active=false;el('deskRun').disabled=!ready||!el('deskEvent').value;}
 }
+let quantitativeReview;
+el('deskQuantExport').addEventListener('click',()=>{
+ if(!quantitativeReview)return;
+ const url=URL.createObjectURL(new Blob([JSON.stringify(quantitativeReview,null,2)],{type:'application/json'}));
+ const link=create('a');
+ link.href=url;
+ link.download='tradescope-synthetic-research-review.json';
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
 el('deskQuantRun').addEventListener('click',async()=>{
  const button=el('deskQuantRun'), report=el('deskQuantReport');
  button.disabled=true;
  report.hidden=true;
+ el('deskQuantExport').hidden=true;
  text('deskQuantStatus','Replaying the baseline and two cost and latency challenges…');
  try{
   const result=await api('quant-review',{method:'POST',body:JSON.parse(el('deskQuantConfig').value)});
+  quantitativeReview=result;
+  el('deskQuantExport').hidden=false;
   report.textContent=JSON.stringify(result,null,2);
   report.hidden=false;
-  text('deskQuantStatus','Synthetic evidence and challenge results ready for human review.');
+  const dispositions={
+   'human-review-required':'Synthetic checks passed. The evidence is ready for human review.',
+   'rejected-validation':'Synthetic reconciliation failed. Review the recorded checks.',
+   'abstained-no-baseline-fills':'The baseline had no fills. The review abstained.'
+  };
+  text('deskQuantStatus',dispositions[result.disposition]??'Synthetic review complete.');
  }catch(error){text('deskQuantStatus',error.message);}
  finally{button.disabled=false;}
 });
