@@ -44,6 +44,11 @@ test('quant research resolves sourced anchors, filters historical captures, and 
   rate:.05,dividend:0,volatility:.2})).status,200);
  assert.equal(calls.length,before);
  assert.equal((await run({mode:'stress',weights:{SPY:1},shocks:{QQQ:-.2},horizon:1,lossLimit:.1})).status,400);
+ const configured={mode:'strategy',symbol:'KRE',costBps:5,momentumSessions:42,reversionZ:1.5};
+ assert.equal((await run({...configured,momentumSessions:1.5})).status,400);
+ const strategy=await (await run(configured)).json();
+ assert.equal(strategy.momentumSessions,42);
+ assert.equal(strategy.reversionZ,1.5);
  const factorCsv=',Mkt-RF,SMB,HML,RMW,CMA,RF\n20260105,0,0,0,0,0,0';
  await run({mode:'factors',asOf:'2026-11-27',weights:{SPY:1},factorCsv});
  assert.equal(calls.at(-1).options.adjustment,'all');

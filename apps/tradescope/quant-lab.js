@@ -188,7 +188,8 @@ function buildForm(){
    holdings();number('maxWeight','Maximum position weight (%)',80,5,100);
    number('turnoverLimit','Maximum one-way turnover (%)',25,0,100);cost();
    break;
-  case 'strategy':primary();cost();break;
+  case 'strategy':primary();cost();number('momentumSessions','Momentum window (sessions)',20,2,100,1);
+   number('reversionZ','Reversion threshold (standard deviations)',1,0.25,4);break;
   case 'volatility':primary();break;
   case 'pairs':
    primary(context.symbol||'QQQ');benchmark();cost();
@@ -243,7 +244,8 @@ async function requestInputs(){
   }
   case 'allocation':return {mode,asOf,weights:weightsFrom('weights'),maxWeight:value('maxWeight')/100,
    turnoverLimit:value('turnoverLimit')/100,costBps:value('costBps')};
-  case 'strategy':return {mode,asOf,symbol:sym('symbol'),costBps:value('costBps')};
+  case 'strategy':return {mode,asOf,symbol:sym('symbol'),costBps:value('costBps'),
+   momentumSessions:value('momentumSessions'),reversionZ:value('reversionZ')};
   case 'volatility':return {mode,asOf,symbol:sym('symbol')};
   case 'pairs':return {mode,asOf,symbol:sym('symbol'),benchmark:sym('benchmark'),costBps:value('costBps'),borrowBps:value('borrowBps')};
   case 'options':return {mode,style:val('style'),right:val('right'),spot:value('spot'),strike:value('strike'),days:value('days'),

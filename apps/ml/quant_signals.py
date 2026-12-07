@@ -14,21 +14,30 @@ def trend_signals(prices, period):
     return desired
 
 
-def mean_reversion_signals(prices, period=20):
+def mean_reversion_signals(prices, period=20, threshold=1):
     """Long when the observed close is one sample standard deviation below its prior window."""
     desired = np.zeros(len(prices))
     if len(prices) <= period:
         return desired
     history = np.lib.stride_tricks.sliding_window_view(prices[:-1], period)
     sigma = history.std(axis=1, ddof=1)
-    desired[period:] = (sigma > 1e-12) & (prices[period:] < history.mean(axis=1) - sigma)
+    desired[period:] = (sigma > 1e-12) & (prices[period:] < history.mean(axis=1) - threshold * sigma)
     return desired
 
 
-def fixed_strategy_comparators(prices, start, cost):
+def fixed_strategy_comparators(prices, start, cost, request):
+    momentum_window = request.get("momentumSessions", 20)
+    threshold = request.get("reversionZ", 1)
+    if type(momentum_window) is not int or not 2 <= momentum_window <= 100 or not 0.25 <= threshold <= 4:
+        raise ValueError("Invalid fixed strategy parameters")
+    momentum = np.zeros(len(prices))
+    momentum[momentum_window:] = prices[momentum_window:] > prices[:-momentum_window]
     inputs = [
         ("fixed-sma-20", "Fixed 20-session SMA", trend_signals(prices, 20)),
-        ("fixed-mean-reversion-20", "Fixed 20-session mean reversion", mean_reversion_signals(prices)),
+        ("fixed-mean-reversion-20", f"20-session mean reversion (z < −{threshold:g})",
+         mean_reversion_signals(prices, threshold=threshold)),
+        ("fixed-momentum", f"Fixed {momentum_window}-session momentum", momentum),
+        ("no-trade", "No trade", np.zeros(len(prices))),
     ]
     comparisons = []
     for method, label, weights in inputs:
@@ -92,7 +101,7 @@ def strategy_study(request, dates, prices):
     return {"status": "available", "symbol": request["symbols"][0], "firstEvaluationClose": dates[training],
             "lastEvaluationClose": dates[-1], "evaluationSessions": len(net), "folds": folds,
             "net": metrics(net), "gross": metrics(gross), "buyAndHold": metrics(baseline),
-            "fixedComparators": fixed_strategy_comparators(prices, training, cost),
+            "fixedComparators": fixed_strategy_comparators(prices, training, cost, request),
             "tradedSides": float(turnover.sum()), "oneWayCostBps": request["costBps"],
             "candidatesPerFold": list(period_choices),
             "deflatedSharpe": None,

@@ -101,7 +101,8 @@ class QuantLabTests(TestCase):
         self.assertEqual(strategy["evaluationSessions"], n - 253)
         self.assertGreaterEqual(strategy["gross"]["totalReturn"], strategy["net"]["totalReturn"])
         self.assertEqual([x["method"] for x in strategy["fixedComparators"]],
-                         ["fixed-sma-20", "fixed-mean-reversion-20"])
+                         ["fixed-sma-20", "fixed-mean-reversion-20", "fixed-momentum", "no-trade"])
+        self.assertEqual(strategy["fixedComparators"][-1]["net"]["totalReturn"], 0)
         observed = np.array([9., 10., 11., 8., 100.])
         np.testing.assert_equal(mean_reversion_signals(observed, 3)[:4], [0, 0, 0, 1])
         np.testing.assert_equal(mean_reversion_signals(observed[:4], 3), [0, 0, 0, 1])
