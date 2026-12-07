@@ -1,3 +1,4 @@
+import {compareMboReports} from '../mbo-compare.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {link, open, unlink} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -44,16 +45,5 @@ export async function saveMboExperiment(directory, dataset, configuration) {
 export async function compareMboExperiments(directory, baseId, candidateId) {
  const root = await privateRoot(directory);
  const [base, candidate] = await Promise.all([readExperiment(root, baseId), readExperiment(root, candidateId)]);
- if (JSON.stringify(base.manifest) !== JSON.stringify(candidate.manifest) ||
-     base.initialCashTicks !== candidate.initialCashTicks || base.throughSequence !== candidate.throughSequence ||
-     JSON.stringify(base.assumptions) !== JSON.stringify(candidate.assumptions)) {
-  throw new Error('Comparison requires the same dataset, cutoff, initial cash and execution model');
- }
- return {
-  baseId, candidateId, throughSequence:base.throughSequence,
-  cashDifferenceTicks:String(BigInt(candidate.cashTicks) - BigInt(base.cashTicks)),
-  positionDifference:candidate.position - base.position,
-  pnlDifferenceTicks:base.pnlTicks === null || candidate.pnlTicks === null ? null :
-   String(BigInt(candidate.pnlTicks) - BigInt(base.pnlTicks))
- };
+ return {baseId, candidateId, ...compareMboReports(base, candidate)};
 }

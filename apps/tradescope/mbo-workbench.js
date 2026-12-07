@@ -252,9 +252,76 @@ byId('mboClearQueue').addEventListener('click',()=>{
  displayQueue();
  scenarioStatus.textContent='Queue cleared.';
 });
+const runStorage='tradescope.synthetic-scenarios.v1';
+const runStatus=byId('mboRunStatus'), saveRun=byId('mboSaveRun');
+const baselineSelect=byId('mboSavedBaseline'), candidateSelect=byId('mboSavedCandidate');
+const comparison=byId('mboRunComparison');
+let savedRuns=[];
+try{
+ const stored=JSON.parse(sessionStorage.getItem(runStorage)||'[]');
+ if(Array.isArray(stored))savedRuns=stored.slice(0,8).filter(row=>
+  typeof row?.name==='string'&&row.report?.manifest?.source?.kind==='synthetic');
+}catch{}
+function refreshSavedRuns(){
+ for(const select of [baselineSelect,candidateSelect]){
+  select.replaceChildren(...savedRuns.map(({name,report},index)=>{
+   const option=element('option',name+' · Event '+report.throughSequence);
+   option.value=String(index);
+   return option;
+  }));
+ }
+ if(savedRuns.length>1)candidateSelect.selectedIndex=savedRuns.length-1;
+}
+function renderScenario(report){
+ scenarioReport=report;
+ scenarioStatus.textContent='Synthetic scenario through event '+report.throughSequence;
+ scenarioOutput.replaceChildren(metrics([['Cash (tick × shares)',report.cashTicks],['Position (shares)',report.position],
+  ['P&L (tick × shares)',report.pnlTicks??'Unavailable']]));
+ scenarioOutput.append(table(['Order','Submission','Execution','Status','Shares filled'],report.journal.map(row=>[
+  row.id,row.submissionSequence,row.executionSequence??'—',row.status,row.fills.reduce((n,fill)=>n+fill.quantity,0)
+ ])));
+ exportScenario.hidden=false;
+ saveRun.disabled=false;
+}
+function storeRuns(proposed){
+ try{sessionStorage.setItem(runStorage,JSON.stringify(proposed));}
+ catch{runStatus.textContent='Browser session storage is unavailable.';return false;}
+ savedRuns=proposed;
+ refreshSavedRuns();
+ comparison.replaceChildren();
+ return true;
+}
+refreshSavedRuns();
+saveRun.addEventListener('click',()=>{
+ if(scenarioReport?.manifest?.source?.kind!=='synthetic')return;
+ if(savedRuns.length>=8){runStatus.textContent='This session holds up to eight runs. Export runs before clearing them.';return;}
+ const name=byId('mboRunName').value.trim();
+ if(!name){runStatus.textContent='Enter a run name.';return;}
+ if(storeRuns([...savedRuns,{name,report:scenarioReport}]))runStatus.textContent='Run saved in this browser tab.';
+});
+byId('mboClearRuns').addEventListener('click',()=>{
+ if(storeRuns([]))runStatus.textContent='Saved runs cleared.';
+});
+byId('mboOpenRun').addEventListener('click',()=>{
+ const selected=savedRuns[candidateSelect.selectedIndex];
+ if(selected){renderScenario(selected.report);runStatus.textContent='Opened '+selected.name+'.';}
+});
+byId('mboCompareRuns').addEventListener('click',async()=>{
+ comparison.replaceChildren();
+ const base=savedRuns[baselineSelect.selectedIndex], candidate=savedRuns[candidateSelect.selectedIndex];
+ if(!base||!candidate||base===candidate){runStatus.textContent='Select two different runs.';return;}
+ try{
+  const {compareMboReports}=await import('/mbo-compare.js');
+  const delta=compareMboReports(base.report,candidate.report);
+  runStatus.textContent=candidate.name+' minus '+base.name;
+  comparison.append(metrics([['Cash difference',delta.cashDifferenceTicks],
+   ['Position difference',delta.positionDifference],['P&L difference',delta.pnlDifferenceTicks??'Unavailable']]));
+ }catch(error){runStatus.textContent=error.message;}
+});
 runScenario.addEventListener('click',async()=>{
  if(!queued.length){scenarioStatus.textContent='Queue at least one order.';return;}
  runScenario.disabled=true;
+ saveRun.disabled=true;
  exportScenario.hidden=true;
  scenarioOutput.replaceChildren();
  scenarioStatus.textContent='Running synthetic scenario…';
@@ -265,14 +332,7 @@ runScenario.addEventListener('click',async()=>{
    })});
   const report=await response.json();
   if(!response.ok)throw Error(report.error||'Scenario unavailable');
-  scenarioReport=report;
-  scenarioStatus.textContent='Synthetic scenario through event '+report.throughSequence;
-  scenarioOutput.append(metrics([['Cash (tick × shares)',report.cashTicks],['Position (shares)',report.position],
-   ['P&L (tick × shares)',report.pnlTicks??'Unavailable']]));
-  scenarioOutput.append(table(['Order','Submission','Execution','Status','Shares filled'],report.journal.map(row=>[
-   row.id,row.submissionSequence,row.executionSequence??'—',row.status,row.fills.reduce((n,fill)=>n+fill.quantity,0)
-  ])));
-  exportScenario.hidden=false;
+  renderScenario(report);
  }catch(error){scenarioStatus.textContent=error.message;}
  finally{runScenario.disabled=false;}
 });

@@ -86,6 +86,21 @@
     <ol id="mboQueuedOrders"></ol>
     <p id="mboScenarioStatus" role="status" class="lab-muted"></p>
     <div id="mboScenarioResults"></div>
+    <h3>Saved synthetic runs</h3>
+    <label for="mboRunName">Run name</label>
+    <input id="mboRunName" type="text" maxlength="48">
+    <button id="mboSaveRun" class="lab-button" type="button" disabled>Save displayed run</button>
+    <label for="mboSavedBaseline">Baseline run</label>
+    <select id="mboSavedBaseline"></select>
+    <label for="mboSavedCandidate">Candidate run</label>
+    <select id="mboSavedCandidate"></select>
+    <div class="mbo-step">
+     <button id="mboOpenRun" class="lab-button" type="button">Open candidate</button>
+     <button id="mboCompareRuns" class="lab-button" type="button">Compare runs</button>
+     <button id="mboClearRuns" class="lab-button" type="button">Clear saved runs</button>
+    </div>
+    <p id="mboRunStatus" class="lab-muted" role="status"></p>
+    <div id="mboRunComparison"></div>
    </details>
    <details id="mboProvenance" hidden>
     <summary>Dataset provenance</summary>
