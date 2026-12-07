@@ -15,3 +15,12 @@ Development continues in [PR #25](https://github.com/sid-cha/ResearchOS/pull/25)
 | Research Agent Desk KAN-96, KAN-125–126 | Bounded synthetic review with fee, latency and after-cutoff controls, independent reconciliation, hashed evidence archive and explicit human decisions in `quant-experiment-review.mjs`, `research-agent-desk.mjs` and `agent-desk.js`. | `47f3f7c`, `5a60eb7`, `c4f01b0`, `4a78c23`, `31b5f36` | Loopback and same-origin guards, schedule reconciliation, zero-fill cutoff control, idempotent review decisions and mobile reopen passed | Separate audit for mixed passive scenarios, private research authorization and evidence of generalization |
 
 Licensed provider, scale, scientific, browser acceptance and release qualification remain phase gates. Synthetic results establish the behavior of these workflows under the documented assumptions.
+
+## Jira checkpoint
+
+The Jira checkpoint from December 7, 2026 records KAN-186 as In Progress. Review status records verified implementation available for review and does not imply consolidated acceptance.
+
+| Jira status | Canonical Sprint 9 issues |
+| --- | --- |
+| In Progress | KAN-89, KAN-90, KAN-91, KAN-92, KAN-93, KAN-94, KAN-95, KAN-96, KAN-98, KAN-101, KAN-104, KAN-106, KAN-124 |
+| In Review | KAN-97, KAN-99, KAN-100, KAN-102, KAN-103, KAN-105, KAN-107, KAN-108, KAN-109, KAN-110, KAN-111, KAN-112, KAN-113, KAN-114, KAN-115, KAN-116, KAN-117, KAN-118, KAN-119, KAN-120, KAN-121, KAN-122, KAN-123, KAN-125, KAN-126 |
