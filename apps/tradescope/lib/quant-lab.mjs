@@ -45,7 +45,7 @@ const fields={
  stress:['caseId','eventId','cutoff','weights','horizon','lossLimit','shocks','returnBasis','baseCurrency'],
  factors:['asOf','weights','benchmark','sector','factorCsv','momentumCsv'],
  allocation:['asOf','weights','maxWeight','turnoverLimit','costBps'],
- strategy:['asOf','symbol','costBps','momentumSessions','reversionZ'],
+ strategy:['asOf','symbol','costBps','momentumSessions','reversionZ','includeRobustness','bootstrapBlockSessions','bootstrapSeed'],
  volatility:['asOf','symbol'],
  pairs:['asOf','symbol','benchmark','costBps','borrowBps'],
  options:['spot','strike','days','rate','volatility','dividend','right','style','bid','ask'],
@@ -183,6 +183,15 @@ async function inputs(body,{detail,macroRelease,today}){
    report.momentumSessions=sessions;
   }
   if(Object.hasOwn(body,'reversionZ'))report.reversionZ=bounds(body.reversionZ,0.25,4,'Reversion threshold must be 0.25–4');
+  if(body.includeRobustness===true){
+   const block=body.bootstrapBlockSessions??5,seed=body.bootstrapSeed??42;
+   if(!Number.isInteger(block)||block<1||block>20||!Number.isInteger(seed)||seed<0||seed>4294967295)
+    throw failure('Use 1–20 bootstrap sessions and an unsigned 32-bit seed');
+   Object.assign(report,{includeRobustness:true,bootstrapBlockSessions:block,bootstrapSeed:seed});
+  }else if(body.includeRobustness!==undefined&&body.includeRobustness!==false||
+    Object.hasOwn(body,'bootstrapBlockSessions')||Object.hasOwn(body,'bootstrapSeed')){
+   throw failure('Enable robustness analysis before supplying bootstrap settings');
+  }
   return report;
  }
  const benchmark=normSymbol(body.benchmark);

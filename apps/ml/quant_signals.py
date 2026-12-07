@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from performance_contract import TRADING_DAYS, metrics
+from performance_contract import TRADING_DAYS, metrics, moving_block_indices, realized_return_path
 
 
 def trend_signals(prices, period):
@@ -70,16 +70,49 @@ def replay_weights(prices, weights, cost, daily_borrow=0):
     return gross, net, turnover
 
 
+def strategy_robustness(request, prices, desired, holdout_start, strategy_net, baseline_net):
+    block = request.get("bootstrapBlockSessions", 5)
+    seed = request.get("bootstrapSeed", 42)
+    if type(block) is not int or not 1 <= block <= 20 or type(seed) is not int or not 0 <= seed <= 4294967295:
+        raise ValueError("Invalid study block length or seed")
+    count = len(strategy_net)
+    paths = 2000
+    minimum = max(60, 4 * block)
+    cost_bps = request["costBps"]
+    sensitivity = []
+    for bps in sorted({0.0, cost_bps, min(1000, 2*cost_bps), min(1000, cost_bps+10)}):
+        _, repriced, turnover = replay_weights(prices[:, None], desired[:, None], bps / 10000)
+        sensitivity.append({"oneWayCostBps": bps, "tradedSides": float(turnover[holdout_start:].sum()),
+                            "net": metrics(repriced[holdout_start:])})
+    report = {
+        "schemaVersion": 1, "method": "paired-moving-block-net-excess-v1", "benchmark": "buy-and-hold",
+        "status": "insufficient-aligned-sessions", "sampleSessions": count, "minimumSessions": minimum,
+        "blockSessions": block, "seed": seed, "paths": paths, "rng": "PCG64", "numpyVersion": np.__version__,
+        "confidence": 0.95, "annualizationSessions": TRADING_DAYS, "costSensitivity": sensitivity,
+        "annualizedMeanExcess": None, "interval": None,
+        "scope": ("Historical interval conditional on the realized strategy and benchmark paths. "
+                  "Cost sensitivity keeps the original strategy selections and signals fixed."),
+    }
+    if count < minimum:
+        return report
+    paired = realized_return_path(strategy_net)[0] - realized_return_path(baseline_net)[0]
+    draws = moving_block_indices(np.random.Generator(np.random.PCG64(seed)), count, paths, count, block)
+    means = paired[draws].mean(axis=1) * TRADING_DAYS
+    return {**report, "status": "available", "annualizedMeanExcess": float(paired.mean() * TRADING_DAYS),
+            "interval": [float(value) for value in np.quantile(means, [0.025, 0.975])]}
+
+
 def strategy_study(request, dates, prices):
     period_choices = (20, 50, 100)
     cost = request["costBps"] / 10000
     training, fold_length = 252, 63
     choices = {period: trend_signals(prices, period) for period in period_choices}
+    training_returns = {period: replay_weights(prices[:, None], weights[:, None], cost)[1]
+                        for period, weights in choices.items()}
     # All scoring windows start after the longest feature warm-up. Each selection
     # uses returns completed by the decision close. Its position trades at the next close.
     def score(period, start, end):
-        _, net, _ = replay_weights(prices[:, None], choices[period][:, None], cost)
-        sample = net[start:end]
+        sample = training_returns[period][start:end]
         sigma = float(np.std(sample, ddof=1))
         return float(np.mean(sample) / sigma) if sigma > 1e-12 else -math.inf
 
@@ -98,6 +131,8 @@ def strategy_study(request, dates, prices):
     buy_hold = np.ones(len(prices) - training)
     _, baseline, _ = replay_weights(prices[training:, None], buy_hold[:, None], cost)
     gross, net, turnover = gross[training:], net[training:], turnover[training:]
+    robustness = (strategy_robustness(request, prices, desired, training, net, baseline)
+                  if request.get("includeRobustness") is True else None)
     return {"status": "available", "symbol": request["symbols"][0], "firstEvaluationClose": dates[training],
             "lastEvaluationClose": dates[-1], "evaluationSessions": len(net), "folds": folds,
             "net": metrics(net), "gross": metrics(gross), "buyAndHold": metrics(baseline),
@@ -105,6 +140,7 @@ def strategy_study(request, dates, prices):
             "tradedSides": float(turnover.sum()), "oneWayCostBps": request["costBps"],
             "candidatesPerFold": list(period_choices),
             "deflatedSharpe": None,
+            **({"robustness": robustness} if robustness is not None else {}),
             "limitations": ["Period selection uses only prior completed closes. Each signal executes at the following close.",
                             "Fixed benchmarks start flat at the holdout boundary and apply the same costs.",
                             "Costs are entered all-in estimates per traded side. Remaining holdings are marked to the final close.",

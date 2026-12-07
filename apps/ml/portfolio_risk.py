@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from native_quant_series import analyze_series
-from performance_contract import TRADING_DAYS, loss_summary, tail_risk_conventions
+from performance_contract import TRADING_DAYS, loss_summary, moving_block_indices, tail_risk_conventions
 
 MAX_SESSIONS = 10000
 
@@ -130,12 +130,7 @@ def evaluate_portfolio_risk(data, *, as_of, horizon=1, confidence=0.95, paths=10
     # A large number of draws cannot remedy a thin input sample.
     if historical["var"] is not None:
         rng = np.random.Generator(np.random.PCG64(seed))
-        if block_length == 1:
-            draws = rng.integers(0, count, size=(paths, horizon))
-        else:
-            blocks = (horizon + block_length - 1) // block_length
-            starts = rng.integers(0, count - block_length + 1, size=(paths, blocks))
-            draws = (starts[..., None] + np.arange(block_length)).reshape(paths, -1)[:, :horizon]
+        draws = moving_block_indices(rng, count, paths, horizon, block_length)
         simulated = loss_summary(1 - daily[draws].prod(axis=1), confidence)
     return {
         "schemaVersion": 1, "method": ("fixed-weight-historical-and-iid-bootstrap-v1" if block_length == 1
