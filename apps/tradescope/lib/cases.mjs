@@ -195,10 +195,14 @@ export function createCaseRepository({read,write}){
   },
   async list({status='ALL',search=''}={}){return read(d=>d.cases.filter(c=>(status==='ALL'||c.status===status)&&`${c.title} ${c.symbol} ${c.event.source} ${c.id}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(({id,title,symbol,status,priority,relationship,updatedAt,createdAt,revision,event,assignee})=>({id,title,symbol,status,priority,relationship,updatedAt,createdAt,revision,assignee,source:event.source,synthetic:event.synthetic,eventHeadline:event.headline})));},
   async get(id){return read(d=>find(d,id));},
-  async create(input){return write(d=>{
-   if(d.cases.length>=MAX_CASES)throw err('Local case storage is full',409);
+  async create(input,{onceByEvent=false}={}){return write(d=>{
    const symbol=nonempty(input?.symbol,12,'Symbol').toUpperCase();if(!allowSymbol(symbol))throw err('Invalid symbol');
    const event=normalizeEvent(input?.event);const now=new Date().toISOString();
+   if(onceByEvent){
+    const existing=d.cases.find(row=>row.symbol===symbol&&row.event.id===event.id&&row.event.source===event.source);
+    if(existing)return existing;
+   }
+   if(d.cases.length>=MAX_CASES)throw err('Local case storage is full',409);
    const id=`CASE-${randomUUID()}`;
    const relationship=event.synthetic?'SYNTHETIC_ONLY':event.evidenceLevel==='derived_metric_condition'?'DERIVED_RESEARCH':event.symbols.includes(symbol)?'PROVIDER_TAGGED':'UNVERIFIED';
    const context=normalizeContext(input?.context);

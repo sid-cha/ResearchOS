@@ -52,8 +52,8 @@ function evaluationKey(evaluation){
     evaluation.evidence.map(item=>[item.metricId,item.operator,item.value,item.threshold,item.otherMetricId,item.previousValue,item.previousThreshold,item.source,item.freshnessAsOf??item.asOf,item.periodStart,item.periodEnd,item.priceAsOf,item.comparisonSource,item.comparisonFreshnessAsOf??item.comparisonAsOf,item.comparisonPeriodStart,item.comparisonPeriodEnd,item.comparisonPriceAsOf,item.unit,item.methodVersion]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))])).digest('hex');
 }
 
-export function createResearchStore(filename,{maxScreens=50,maxAlerts=500,maxSeenKeys=2000}={}){
-  if(typeof filename!=='string'||!filename)throw error('A research-store filename is required');
+export function createResearchStore(filename,{maxScreens=50,maxAlerts=500,maxSeenKeys=2000,backend}={}){
+  if(!backend&&(typeof filename!=='string'||!filename))throw error('A research-store filename is required');
   for(const [name,value,maximum] of [['screens',maxScreens,50],['alerts',maxAlerts,500],['identities',maxSeenKeys,2000]]){
     if(!Number.isInteger(value)||value<1||value>maximum)throw error(`Invalid research ${name} bound`);
   }
@@ -93,16 +93,24 @@ export function createResearchStore(filename,{maxScreens=50,maxAlerts=500,maxSee
     try{await fs.writeFile(temporary,JSON.stringify(document,null,2)+'\n',{encoding:'utf8',mode:0o600});await fs.rename(temporary,filename);}
     finally{await fs.rm(temporary,{force:true}).catch(()=>{});}
   }
-  const write=operation=>{
+  const localWrite=operation=>{
     const pending=serial.then(async()=>{await load();const candidate=copy(state);const result=operation(candidate);await save(candidate);state=candidate;return copy(result);});
     serial=pending.catch(()=>{});return pending;
   };
-  const read=async operation=>{await serial;await load();return copy(operation(state));};
+  const localRead=async operation=>{await serial;await load();return copy(operation(state));};
+  const read=backend?operation=>backend.read(document=>operation(checkDocument(document))):localRead;
+  const write=backend?operation=>backend.write(document=>{
+    const checked=checkDocument(document);
+    const result=operation(checked);
+    Object.assign(document,checked);
+    return result;
+  }):localWrite;
   const find=(items,id,label)=>{const item=items.find(value=>value.id===id);if(!item)throw error(`${label} not found`,404);return item;};
   const revision=(expected,item)=>{if(expected!==item.revision)throw error(`Research record changed; refresh and retry (revision ${item.revision})`,409);};
   const nowIso=value=>{const time=clockValue(value);if(!Number.isFinite(time))throw error('Invalid research record clock');return new Date(time).toISOString();};
 
   return {
+    normalizeSnapshot:checkDocument,
     listScreens(){return read(document=>document.screens.slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)));},
     getScreen(id){return read(document=>find(document.screens,id,'Screen'));},
     saveScreen(input,options={}){

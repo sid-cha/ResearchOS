@@ -1,3 +1,4 @@
+import {prepareInvestigationEvidenceSchema,indexInvestigationEvidence} from './investigation-evidence.mjs';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {createCaseRepository,STATUSES} from './cases.mjs';
@@ -49,6 +50,7 @@ export async function prepareInvestigationSchema(pool){
   FOREIGN KEY(workspace,owner_id) REFERENCES researchos_investigation_journals(workspace,owner_id)
  );
  `);
+ await prepareInvestigationEvidenceSchema(pool);
 }
 
 export function createPostgresInvestigationStore(pool,{workspaceId,ownerId},{requireActive=false}={}){
@@ -80,6 +82,7 @@ export function createPostgresInvestigationStore(pool,{workspaceId,ownerId},{req
     if(isDeepStrictEqual(row,previous))continue;
     await client.query('INSERT INTO researchos_investigation_revisions VALUES ($1,$2,$3,$4,$5,$6)',
      [...keys,row.id,row.revision,JSON.stringify(row),digest(row)]);
+    await indexInvestigationEvidence(client,keys,row);
     changed=true;
    }
    if(changed)await client.query('UPDATE researchos_investigation_journals SET journal=$3 WHERE '+where,

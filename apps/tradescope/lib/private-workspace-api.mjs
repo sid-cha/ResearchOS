@@ -84,7 +84,7 @@ async function investigationEdit(req,store,id,owner){
 
 export function createPrivateWorkspaceApi({
  policyPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_POLICY,
- auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies,investigations,investigationEdits
+ auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies,investigations,investigationEdits,investigationEvidence,sharedResearch,researchRuns
 }={}) {
  let activeReads=0;
  const audit=auditPath?createPrivateWorkspaceAudit(auditPath):null;
@@ -126,6 +126,63 @@ export function createPrivateWorkspaceApi({
    }
    const id=url.searchParams.get('id');
    const mode=url.searchParams.get('mode');
+   if(route==='research-runs'&&researchRuns&&principal.scopes.has('research-records')){
+    const count=url.searchParams.size;
+    const kind=url.searchParams.get('kind');
+    if((id&&(!summaryId.test(id)||count!==1))||(!id&&count!==0&&!(count===1&&kind))){
+     reply(res,400,{error:'Choose a run ID or type'});return true;
+    }
+    const {workspaceId,investigationOwnerId}=principal;
+    try{
+     const registry=await researchRuns({workspaceId,ownerId:investigationOwnerId});
+     const result=id?{run:await registry.get(id),review:await registry.review(id),decisions:await registry.decisions(id)}:
+      {runs:await registry.list(kind??'')};
+     if(audit)await audit({workspaceId,investigationOwnerId,operation:route,runId:id});
+     reply(res,200,{schemaVersion:1,...result});
+    }catch(error){
+     if(![400,404].includes(error.status))throw error;
+     reply(res,error.status,{error:error.message});
+    }
+    return true;
+   }
+   if(route==='research-records'&&sharedResearch&&principal.scopes.has('research-records')){
+    const type=url.searchParams.get('type');
+    if(url.searchParams.size!==1||!['screens','watchlists','alerts'].includes(type)){
+     reply(res,400,{error:'Choose screens, watchlists or alerts'});return true;
+    }
+    const {workspaceId,investigationOwnerId}=principal;
+    try{
+     const store=await sharedResearch({workspaceId,ownerId:investigationOwnerId});
+     const rows=type==='watchlists'?await store.universe.listWatchlists():
+      type==='screens'?await store.research.listScreens():await store.research.listAlerts();
+     if(audit)await audit({workspaceId,investigationOwnerId,operation:route,runId:null});
+     reply(res,200,{schemaVersion:1,type,rows});
+    }catch(error){
+     if(error.status!==404)throw error;
+     reply(res,404,{error:'Shared research journal unavailable'});
+    }
+    return true;
+   }
+   if(route==='investigation-evidence'&&investigationEvidence&&principal.scopes.has('investigations')){
+    const params=url.searchParams,keys=[...params.keys()];
+    const detail=investigationId.test(id??'')&&keys.length===3&&params.has('revision')&&params.has('ordinal')&&
+     revisionNumber.test(params.get('revision')??'')&&/^(0|[1-9][0-9]{0,2})$/.test(params.get('ordinal')??'');
+    const search=!id&&params.has('asOf')&&new Set(keys).size===keys.length&&
+     keys.every(key=>['asOf','symbol','source','eventId','limit'].includes(key));
+    if(!detail&&!search){reply(res,400,{error:'Choose an evidence reference or cutoff search'});return true;}
+    try{
+     const {workspaceId,investigationOwnerId}=principal;
+     const store=await investigationEvidence({workspaceId,ownerId:investigationOwnerId});
+     const result=detail?{evidence:await store.get(id,Number(params.get('revision')),Number(params.get('ordinal')))}:
+      await store.search({...Object.fromEntries(params),limit:Number(params.get('limit')??50)});
+     if(audit)await audit({workspaceId,investigationOwnerId,operation:route,runId:id});
+     reply(res,200,{schemaVersion:1,...result});
+    }catch(error){
+     if(![400,404].includes(error.status))throw error;
+     reply(res,error.status,{error:error.message});
+    }
+    return true;
+   }
    if(route==='investigations'&&investigations&&principal.scopes.has('investigations')){
     const params=url.searchParams,keys=[...params.keys()];
     const status=params.get('status')??'ALL',search=params.get('search')??'';

@@ -145,3 +145,20 @@ class QuantLabTests(TestCase):
                               "costBps": 5}, prices[:, 1:])
         self.assertTrue(all(row["withinLimits"] for row in result["allocations"] if row.get("weights")))
         self.assertTrue(any(row.get("weights") and row["name"] == "Minimum variance" for row in result["allocations"]))
+
+
+    def test_allocation_holdout_is_excluded_from_fit_and_rebalance_cost_is_one_time(self):
+        rng = np.random.default_rng(42)
+        prices = np.vstack((np.ones(2), np.cumprod(1 + rng.normal(0, .01, (120, 2)), axis=0)))
+        request = {"weights": {"A": .65, "B": .35}, "maxWeight": .9, "turnoverLimit": .5,
+                   "costBps": 20, "holdoutSessions": 20}
+        result = allocations(request, prices)
+        self.assertEqual(result["sampleReturns"], 100)
+        altered = prices.copy()
+        altered[-20:, 0] *= 1.25
+        other = allocations(request, altered)
+        self.assertEqual([row.get("weights") for row in result["allocations"]],
+                         [row.get("weights") for row in other["allocations"]])
+        equal = result["allocations"][1]
+        gross = equal["holdout"]["grossReturn"]
+        self.assertAlmostEqual(equal["holdout"]["netReturn"], (1 + gross) * (1 - equal["estimatedTradingCost"]) - 1)

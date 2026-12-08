@@ -260,3 +260,27 @@ Run `pause WORKSPACE OWNER LATEST_SHA256` before restoring a new local file.
 If edits changed the journal after approval, obtain and review a fresh checksum.
 Restore holds the workspace lock and requires hosted writes to be paused.
 Verify and install the restored journal before enabling standalone writes again.
+
+### Shared investigation evidence archive
+
+New investigation revisions index their attached source links, citations and observations in the same PostgreSQL transaction. This index preserves the case revision, evidence ordinal, source, event, instrument symbol, and a SHA-256 fingerprint. It indexes evidence already attached to a case and leaves raw provider responses in their existing repositories.
+
+Use `investigation-transfer.mjs backfill-evidence WORKSPACE OWNER` after upgrading an existing store. It verifies each retained case revision before indexing and can be rerun safely. Use `search-evidence WORKSPACE OWNER AS_OF` to inspect the index from the operator CLI.
+
+The private `GET /api/private-research/investigation-evidence` endpoint uses existing investigation read credentials. Pass `asOf` and optional `symbol`, `source`, `eventId`, or `limit` to search. Pass `id`, `revision`, and `ordinal` to fetch one immutable reference. Search uses the latest eligible revision for each attachment and conservatively waits for the case revision, attachment and any archive observation dates. Grant the existing investigation roles SELECT access to the new table and INSERT to the writer. Backfill preserves only revisions already retained in PostgreSQL.
+
+The Next.js `/evidence` screen uses the investigation credential to expose cutoff search and links to the exact case revision. The `/research-records` screen browses staged watchlists, screens, and alerts. Configure `RESEARCH_RECORDS_SUBJECT_CREDENTIALS` with a separate bearer mapping whose policy scope is `research-records` and whose `investigationOwnerId` matches the staged journal.
+
+Use `shared-research.mjs stage WORKSPACE OWNER universe FILE` for the local universe/watchlist journal and `stage WORKSPACE OWNER research FILE` for screens and alerts. Staging preserves IDs and revisions and rejects overwriting a different journal. The operator can acknowledge an alert with its expected revision and open an investigation from its stored trigger evidence. Reopening the same alert returns the existing case. Hosted watchlist and screener editing and an existing TradeScope screen cutover remain separate.
+
+The durable job queue currently executes evidence backfill. Use `investigation-transfer.mjs enqueue-backfill WORKSPACE OWNER KEY`, followed by `run-job WORKSPACE OWNER` on a worker. Reusing a key preserves the existing job. Use `list-jobs` or `cancel-job WORKSPACE OWNER ID` for inspection and cancellation. Workers use expiring leases, token-checked completion, bounded retries and idempotent indexing. Cancellation prevents a stale worker from publishing job completion. Any evidence already indexed remains valid. Scheduled screen and source checks are a separate package.
+
+For a durable saved-screen monitor, run `investigation-transfer.mjs schedule-screen WORKSPACE OWNER SCREEN MINUTES`. The schedule pins the staged screen revision and symbol scope. Run `tick-jobs WORKSPACE OWNER` from a recurring worker to dispatch a due screen and execute one job. The worker uses the existing screen evaluator and writes deduplicated alerts to the staged research journal. Alerts appear in Next.js Research Records. `pause-screen` disables future dispatches. Provider-backed checks still require authorized sources. This monitor package covers saved screens and in-app alerts. External notification delivery and additional source-check handlers are still open.
+
+### Registered research runs and review
+
+Use `research-run-registry.mjs register WORKSPACE OWNER PRIVATE_JSON` to register a supported replay, strategy, stress, event study, or partition study report. Supply `name`, an ISO UTC `asOf` cutoff with milliseconds, the original `report`, and optional `evidence` references with case ID, case revision, ordinal, and fingerprint. The registry retains a versioned metadata record and report hash in the private workspace. Use `list`, `get`, and `review` to inspect the run and its evidence checks. `decide` records a human disposition and note against the exact review fingerprint. This review checks reference integrity and cutoff eligibility. The Next.js Research Runs screen shows registered runs, linked case revisions, cutoff checks, and saved decisions under the shared research credential. Automated Agent Desk reruns remain open.
+
+Quant Lab allocation comparisons now support a chronological holdout with one modeled rebalance cost. The optimizer fits only the training returns and reports gross and net held-out results separately.
+
+Use `private-venue-comparison.mjs NASDAQ_SAMPLES IEX_OBSERVATIONS CONFIG` for an offline top-of-book cost comparison. Use checksum-verified Nasdaq liquidity samples and the existing private Alpaca IEX capture format. Supply `quantity`, decimal `maxAgeNs`, operator-declared `iexSharesPerSizeUnit`, and optional `feeBps`. The comparison pairs IEX quotes only when their recorded exchange, receive and ingestion clocks are within the retrospective cutoff and the quote is fresh. It withholds modeled costs when displayed depth is insufficient. The comparison does not establish clock synchronization or venue execution quality. Representative licensed data and broader venue coverage remain open.

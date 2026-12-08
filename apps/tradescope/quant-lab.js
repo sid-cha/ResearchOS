@@ -187,6 +187,7 @@ function buildForm(){
   case 'allocation':
    holdings();number('maxWeight','Maximum position weight (%)',80,5,100);
    number('turnoverLimit','Maximum one-way turnover (%)',25,0,100);cost();
+   number('holdoutSessions','Held-out sessions (0 to disable)',30,0,120);
    break;
   case 'strategy':{
    primary();cost();number('momentumSessions','Momentum window (sessions)',20,2,100,1);
@@ -253,7 +254,7 @@ async function requestInputs(){
    return {mode,asOf,weights,factorCsv,momentumCsv};
   }
   case 'allocation':return {mode,asOf,weights:weightsFrom('weights'),maxWeight:value('maxWeight')/100,
-   turnoverLimit:value('turnoverLimit')/100,costBps:value('costBps')};
+   turnoverLimit:value('turnoverLimit')/100,costBps:value('costBps'),holdoutSessions:value('holdoutSessions')};
   case 'strategy':return {mode,asOf,symbol:sym('symbol'),costBps:value('costBps'),
    momentumSessions:value('momentumSessions'),reversionZ:value('reversionZ'),
    ...(val('strategyAnalysis')==='robustness'?{includeRobustness:true,
@@ -370,6 +371,11 @@ function render(data){
     table(root,['Session',...data.factors.map(r=>r.factor)],data.rollingBetas.slice(-6).reverse().map(r=>[r.date,...data.factors.map(f=>num(r[f.factor]))]));
     break;
    case 'allocation':
+    if(data.holdoutSessions)summary(root,[['Training returns',data.sampleReturns],['Held-out sessions',data.holdoutSessions]]);
+    if(data.allocations.some(row=>row.holdout)){
+     table(root,['Allocation','Held-out gross','Held-out net','Held-out annual volatility'],data.allocations
+      .filter(row=>row.holdout).map(row=>[row.name,pct(row.holdout.grossReturn),pct(row.holdout.netReturn),pct(row.holdout.annualVolatility)]));
+    }
     table(root,['Allocation','Annual volatility','Turnover','Cost estimate','Limits'],data.allocations.map(r=>
      [r.name,pct(r.annualVolatility),pct(r.turnover),pct(r.estimatedTradingCost),r.reason??(r.withinLimits?'Within limits':'Outside limits')]));
     table(root,['Allocation',...Object.keys(data.inputs.weights)],data.allocations.filter(r=>r.weights).map(r=>

@@ -299,9 +299,14 @@ def allocations(request, prices):
     from sklearn.covariance import LedoitWolf
 
     returns = prices[1:] / prices[:-1] - 1
+    holdout_count = request.get("holdoutSessions", 0)
+    if holdout_count and len(returns) - holdout_count < 80:
+        return unavailable("Allocation holdout requires at least 80 training returns before the holdout.")
+    training = returns[:-holdout_count] if holdout_count else returns
+    holdout = returns[-holdout_count:] if holdout_count else None
     weights = np.array(list(request["weights"].values()))
     symbols = list(request["weights"])
-    covariance = LedoitWolf().fit(returns).covariance_ * 252
+    covariance = LedoitWolf().fit(training).covariance_ * 252
     if not np.all(np.diag(covariance) > 1e-12):
         return unavailable("Each holding needs variable returns to estimate concentration and risk parity.")
     n = len(weights)
@@ -314,9 +319,18 @@ def allocations(request, prices):
 
     def summary(label, candidate):
         variance = float(candidate @ covariance @ candidate)
-        return {"name": label, "weights": dict(zip(symbols, candidate.tolist())), "annualVolatility": math.sqrt(variance),
+        row = {"name": label, "weights": dict(zip(symbols, candidate.tolist())), "annualVolatility": math.sqrt(variance),
                 "turnover": turnover(candidate), "estimatedTradingCost": 2 * turnover(candidate) * request["costBps"] / 1e4,
                 "withinLimits": bool(np.max(candidate) <= cap + 1e-7 and turnover(candidate) <= limit + 1e-7)}
+
+        if holdout is not None:
+            # Buy-and-hold the selected allocation after paying the modeled rebalance once.
+            wealth = np.cumprod(1 + holdout, axis=0) @ candidate
+            daily = wealth / np.r_[1., wealth[:-1]] - 1
+            row["holdout"] = {"sessions": len(holdout), "grossReturn": float(wealth[-1] - 1),
+                              "netReturn": float(max(0., 1 - row["estimatedTradingCost"]) * wealth[-1] - 1),
+                              "annualVolatility": float(np.std(daily, ddof=1) * np.sqrt(252))}
+        return row
 
     output = [summary("Current allocation", weights), summary("Equal weights", equal)]
     # The minimum turnover attainable under the cap is the weight that must be cut.
@@ -342,7 +356,8 @@ def allocations(request, prices):
             output.append(candidate)
         else:
             output.append({"name": name, "status": "unavailable", "reason": "Solver did not produce a feasible solution."})
-    return {"status": "available", "allocations": output, "sampleReturns": len(returns),
+    return {"status": "available", "allocations": output, "sampleReturns": len(training),
+            **({"holdoutSessions": holdout_count} if holdout_count else {}),
             "limitations": ["Uses Ledoit–Wolf covariance shrinkage on common price returns.",
                             "Optimizers target sample risk. Trading cost is a sensitivity estimate for implementing the weight change."]}
 
