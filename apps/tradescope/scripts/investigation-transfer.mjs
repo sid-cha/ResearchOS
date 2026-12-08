@@ -1,3 +1,4 @@
+import {createInvestigationEvidenceStore} from '../lib/investigation-evidence.mjs';
 import {randomUUID} from 'node:crypto';
 import {link,open,rm} from 'node:fs/promises';
 import {basename,dirname,join,resolve} from 'node:path';
@@ -28,9 +29,9 @@ async function restore(filename,snapshot){
 
 async function run([command,...args]){
  if(command==='export-local'&&args.length===1)return investigationSnapshot(await readJson(args[0]));
- const arity={stage:3,verify:3,'export-stage':2,restore:4,history:3,revision:4,compare:5,authority:2,activate:3,pause:3};
+ const arity={stage:3,verify:3,'export-stage':2,restore:4,history:3,revision:4,compare:5,authority:2,activate:3,pause:3,'backfill-evidence':2,'search-evidence':3};
  if(!Object.hasOwn(arity,command)||args.length!==arity[command]){
-  throw new Error('Usage: investigation-transfer.mjs export-local FILE | {stage,verify} WORKSPACE OWNER FILE | export-stage WORKSPACE OWNER | restore WORKSPACE OWNER NEW_FILE SHA256 | history WORKSPACE OWNER CASE | revision WORKSPACE OWNER CASE REV | compare WORKSPACE OWNER CASE FROM TO | authority WORKSPACE OWNER | {activate,pause} WORKSPACE OWNER SHA256');
+  throw new Error('Usage: investigation-transfer.mjs export-local FILE | {stage,verify} WORKSPACE OWNER FILE | export-stage WORKSPACE OWNER | restore WORKSPACE OWNER NEW_FILE SHA256 | history WORKSPACE OWNER CASE | revision WORKSPACE OWNER CASE REV | compare WORKSPACE OWNER CASE FROM TO | authority WORKSPACE OWNER | {activate,pause} WORKSPACE OWNER SHA256 | backfill-evidence WORKSPACE OWNER | search-evidence WORKSPACE OWNER AS_OF');
  }
  const connectionString=process.env.RESEARCHOS_INVESTIGATION_STAGING_DATABASE_URL;
  if(!connectionString)throw new Error('Configure the private investigation staging database URL');
@@ -38,6 +39,12 @@ async function run([command,...args]){
  const pool=new pg.Pool({connectionString,connectionTimeoutMillis:5000,statement_timeout:10000});
  try{
   const store=createPostgresInvestigationStore(pool,{workspaceId,ownerId});
+  if(command==='backfill-evidence'||command==='search-evidence'){
+   const evidence=createInvestigationEvidenceStore(pool,{workspaceId,ownerId});
+   if(command==='search-evidence')return await evidence.search({asOf:value});
+   await prepareInvestigationSchema(pool);
+   return await evidence.backfill();
+  }
   if(command==='stage'){
    const snapshot=JSON.parse(await boundedRead(await privateFile(value),16*1024*1024+512));
    await prepareInvestigationSchema(pool);

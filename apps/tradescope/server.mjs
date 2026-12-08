@@ -1,3 +1,4 @@
+import {createInvestigationEvidenceStore} from './lib/investigation-evidence.mjs';
 import {createPostgresInvestigationStore} from './lib/investigation-postgres.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -223,6 +224,8 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
    createPostgresQuantRunStore(await privateDatabasePool(studyReadDatabase),scope):undefined,
   investigations:investigationReadDatabase?async scope=>
    createPostgresInvestigationStore(await privateDatabasePool(investigationReadDatabase),scope):undefined,
+  investigationEvidence:investigationReadDatabase?async scope=>
+   createInvestigationEvidenceStore(await privateDatabasePool(investigationReadDatabase),scope):undefined,
   investigationEdits:investigationWriteDatabase?async scope=>
    createPostgresInvestigationStore(await privateDatabasePool(investigationWriteDatabase,false),scope,{requireActive:true}):undefined
  });

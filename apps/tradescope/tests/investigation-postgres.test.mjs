@@ -1,3 +1,4 @@
+import {createInvestigationEvidenceStore} from '../lib/investigation-evidence.mjs';
 import assert from 'node:assert/strict';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {execFile} from 'node:child_process';
@@ -25,6 +26,7 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  const root=await mkdtemp(join(tmpdir(),'researchos-investigation-'));
  t.after(async()=>{
   try{
+   await pool.query('DELETE FROM researchos_investigation_evidence WHERE workspace=$1',[workspaceId]);
    await pool.query('DELETE FROM researchos_investigation_revisions WHERE workspace=$1',[workspaceId]);
    await pool.query('DELETE FROM researchos_investigation_journals WHERE workspace=$1',[workspaceId]);
   }finally{await pool.end();await rm(root,{recursive:true,force:true});}
@@ -61,6 +63,18 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  await assert.rejects(store.importSnapshot(snapshot),{status:409});
  assert.deepEqual((await store.get(original.id)).evidence.length,1);
 
+ const archive=createInvestigationEvidenceStore(pool,{workspaceId,ownerId:'alice'});
+ const future=new Date(Date.now()+60_000).toISOString();
+ const found=await archive.search({asOf:future,symbol:'AAPL',source:'Analyst provided',eventId:'event-1'});
+ assert.equal(found.evidence.length,1);
+ assert.equal(found.evidence[0].caseRevision,2);
+ assert.deepEqual(await archive.get(original.id,2,0),found.evidence[0]);
+ assert.deepEqual((await archive.search({asOf:'2000-01-01T00:00:00Z'})).evidence,[]);
+ assert.deepEqual((await createInvestigationEvidenceStore(pool,{workspaceId,ownerId:'bob'}).search({asOf:future})).evidence,[]);
+ await pool.query('DELETE FROM researchos_investigation_evidence WHERE workspace=$1',[workspaceId]);
+ assert.equal((await command('backfill-evidence',workspaceId,'alice')).evidenceIndexed,1);
+ assert.equal((await command('backfill-evidence',workspaceId,'alice')).evidenceIndexed,0);
+
  const tokens=Array.from({length:4},()=>randomBytes(32).toString('base64url'));
  const policyPath=join(root,'policy.json'),auditPath=join(root,'audit.jsonl');
  await writeFile(policyPath,JSON.stringify({schemaVersion:1,workspaces:[{
@@ -71,6 +85,7 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  }]}),{mode:0o600});
  const repository=scope=>createPostgresInvestigationStore(pool,scope);
  const api=createPrivateWorkspaceApi({policyPath,auditPath,investigations:repository,
+  investigationEvidence:scope=>createInvestigationEvidenceStore(pool,scope),
   investigationEdits:scope=>createPostgresInvestigationStore(pool,scope,{requireActive:true})});
  const server=createServer(async(req,res)=>{
   if(!await api(req,res,new URL(req.url,'http://localhost')))res.writeHead(404).end();
@@ -89,6 +104,10 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  assert.equal((await (await read('?id='+original.id+'&from=1&to=2')).json()).comparison.evidenceAdded.length,1);
  assert.equal((await read('?id='+original.id+'&from=1&to=2',1)).status,404);
  assert.equal((await verifyPrivateWorkspaceAudit(auditPath)).entries,5);
+ const evidenceUrl=url.replace(/investigations$/,'investigation-evidence');
+ const evidenceRead=(query,index)=>fetch(evidenceUrl+query,{headers:{authorization:'Bearer '+tokens[index]}});
+ assert.equal((await (await evidenceRead('?'+new URLSearchParams({asOf:future,symbol:'AAPL'}),0)).json()).evidence.length,1);
+ assert.equal((await evidenceRead('?id='+original.id+'&revision=2&ordinal=0',1)).status,404);
  const editUrl=url.replace(/investigations$/,'investigation-edit')+'?id='+original.id;
  const edit=(data,index)=>fetch(editUrl,{method:'POST',headers:{authorization:'Bearer '+tokens[index],
   'content-type':'application/json'},body:JSON.stringify(data)});

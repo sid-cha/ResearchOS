@@ -260,3 +260,11 @@ Run `pause WORKSPACE OWNER LATEST_SHA256` before restoring a new local file.
 If edits changed the journal after approval, obtain and review a fresh checksum.
 Restore holds the workspace lock and requires hosted writes to be paused.
 Verify and install the restored journal before enabling standalone writes again.
+
+### Shared investigation evidence archive
+
+New investigation revisions index their attached source links, citations and observations in the same PostgreSQL transaction. This index preserves the case revision, evidence ordinal, source, event, instrument symbol, and a SHA-256 fingerprint. It indexes evidence already attached to a case and leaves raw provider responses in their existing repositories.
+
+Use `investigation-transfer.mjs backfill-evidence WORKSPACE OWNER` after upgrading an existing store. It verifies each retained case revision before indexing and can be rerun safely. Use `search-evidence WORKSPACE OWNER AS_OF` to inspect the index from the operator CLI.
+
+The private `GET /api/private-research/investigation-evidence` endpoint uses existing investigation read credentials. Pass `asOf` and optional `symbol`, `source`, `eventId`, or `limit` to search. Pass `id`, `revision`, and `ordinal` to fetch one immutable reference. Search uses the latest eligible revision for each attachment and conservatively waits for the case revision, attachment and any archive observation dates. Grant the existing investigation roles SELECT access to the new table and INSERT to the writer. Backfill preserves only revisions already retained in PostgreSQL.
