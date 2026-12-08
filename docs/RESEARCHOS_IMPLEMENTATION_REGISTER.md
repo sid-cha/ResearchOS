@@ -18,7 +18,7 @@ Licensed provider, scale, scientific, browser acceptance and release qualificati
 
 ## Checkpointed Nasdaq ingestion
 
-KAN-102, KAN-103, KAN-106 and KAN-107 add streaming payload and MoldUDP64 ingest, frame-atomic partition publication, native checkpoint audit and replay, exact source cutoffs, independent queue reconciliation, and Parquet/DuckDB source-cutoff queries. See `private-itch-partitions.mjs`, `private_mbo_archive.py`, and the [operator commands](decisions/PRIVATE_ITCH_PARTITIONS.md). Fixture checks include replay parity, 64-bit transport sequences, a payload capture over 16 MiB, and missing or damaged archive behavior. Representative throughput, full-session operator acceptance, simulation integration, and multi-session research remain open.
+KAN-102, KAN-103, KAN-106 and KAN-107 add streaming payload and MoldUDP64 ingest, frame-atomic partition publication, native checkpoint audit and replay, exact source cutoffs, independent queue reconciliation, and Parquet/DuckDB source-cutoff queries. See `private-itch-partitions.mjs`, `private_mbo_archive.py`, and the [operator commands](decisions/PRIVATE_ITCH_PARTITIONS.md). Fixture checks include replay parity, 64-bit transport sequences, a payload capture over 16 MiB, and missing or damaged archive behavior. The partition-backed execution study verifies source, queue and archive evidence before comparing latency and fee assumptions across separate training and holdout sessions. A local Quant Lab viewer and reproducibility controls also support this report. Representative throughput and licensed full-session acceptance remain open.
 
 ## Jira checkpoint
 

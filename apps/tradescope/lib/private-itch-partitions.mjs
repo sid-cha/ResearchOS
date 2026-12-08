@@ -6,13 +6,13 @@ import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
-import {mkdir,open,rename,rm,writeFile} from 'node:fs/promises';
+import {mkdir,open,rename,rm} from 'node:fs/promises';
 import {basename,dirname,join,resolve} from 'node:path';
 import {streamMoldUdpCapture} from './nasdaq-moldudp64.mjs';
 import {streamNasdaqItchFrames} from './nasdaq-itch.mjs';
 import {createNasdaqItchProjection} from './nasdaq-itch-import.mjs';
 import {boundedRead,privateRoot} from './private-mbo-store.mjs';
-import {createMarketCoreCapabilityProbe,defaultMarketCoreBinary,reconstructMbo} from './market-core.mjs';
+import {createMarketCoreCapabilityProbe,defaultMarketCoreBinary,reconstructMbo,withMarketCoreCheckpointChain} from './market-core.mjs';
 import {normalizeMboOrder,simulateMboSweep} from './mbo-simulation.mjs';
 import {topOfBookMetrics} from './mbo-liquidity.mjs';
 import {compareMboReferenceBook,parseMboReferenceBook} from './mbo-reconciliation.mjs';
@@ -26,6 +26,12 @@ async function openCapture(filename){
  const path=resolve(filename);
  const sourcePath=join(await privateRoot(dirname(path)),basename(path));
  return open(sourcePath,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
+}
+
+async function persistPrivateFile(filename,bytes){
+ const file=await open(filename,'wx',0o600);
+ try{await file.writeFile(bytes);await file.sync();}
+ finally{await file.close();}
 }
 
 function assertStableCapture(before,after,bytes){
@@ -86,7 +92,7 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
    const record={schemaVersion:1,index,previousSha256,events,ordinals,checkpoint:next};
    const bytes=JSON.stringify(record);
    const sha256=digest(bytes);
-   await writeFile(join(target,name),bytes,{flag:'wx',mode:0o600});
+   await persistPrivateFile(join(target,name),bytes);
    partitions.push({name,sha256,firstSequence:events[0].sequence,lastSequence:next.sequence,
     firstFrame:ordinals[0],lastFrame:ordinals.at(-1)});
    checkpoint=next;
@@ -119,7 +125,7 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
     transportContinuity:transport?'checked-in-supplied-capture':'unverified',...(transport?{transport}:{})},
    coverage,partitions};
   const report={...manifest,manifestSha256:digest(JSON.stringify(manifest))};
-  await writeFile(join(target,manifestName+'.tmp'),JSON.stringify(report),{flag:'wx',mode:0o600});
+  await persistPrivateFile(join(target,manifestName+'.tmp'),JSON.stringify(report));
   await rename(join(target,manifestName+'.tmp'),join(target,manifestName));
   return report;
  }catch(error){
@@ -200,15 +206,22 @@ export async function auditPrivateItchPartitions(root,id,{cli=defaultMarketCoreB
 }
 
 async function auditSession(session,cli,sample){
- let previous=null;
- for(let i=0;i<session.manifest.partitions.length;i++){
-  const begun=sample?performance.now():0;
-  const {events,checkpoint}=await readPartition(session,i);
-  const [replayed]=await reconstructMbo(cli,encodeMboEvents(events),[events.at(-1)],previous);
-  if(!isDeepStrictEqual(replayed,checkpoint))throw new Error('ITCH checkpoint replay mismatch at partition '+(i+1));
-  previous=replayed;
-  if(sample)sample(performance.now()-begun);
- }
+ const capability=await createMarketCoreCapabilityProbe(cli)();
+ const check=async next=>{
+  let previous=null;
+  for(let i=0;i<session.manifest.partitions.length;i++){
+   const begun=sample?performance.now():0;
+   const {events,checkpoint}=await readPartition(session,i);
+   const replayed=await next(events,previous);
+   if(!isDeepStrictEqual(replayed,checkpoint))throw new Error('ITCH checkpoint replay mismatch at partition '+(i+1));
+   previous=replayed;
+   if(sample)sample(performance.now()-begun);
+  }
+  return previous;
+ };
+ const previous=capability.checkpointChainVersion===1
+  ?await withMarketCoreCheckpointChain(cli,check)
+  :await check(async(events,checkpoint)=>(await reconstructMbo(cli,encodeMboEvents(events),[events.at(-1)],checkpoint))[0]);
  return {schemaVersion:1,kind:'private-itch-partition-audit',datasetId:session.manifest.datasetId,manifestSha256:session.manifestSha256,
   partitions:session.manifest.partitions.length,throughSequence:previous.sequence,
   completeMessageDay:session.manifest.coverage.completeMessageDay,transportContinuity:session.manifest.source.transportContinuity};

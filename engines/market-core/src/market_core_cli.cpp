@@ -156,6 +156,30 @@ std::string_view quote_state(const Snapshot& snapshot) {
     return "two-sided";
 }
 
+void replay_checkpoint_chain() {
+    Line buffer;
+    if (read_line(buffer) != "MBO-CHECKPOINT-CHAIN-1") {
+        throw std::invalid_argument("Invalid checkpoint chain header");
+    }
+    OrderBook book;
+    std::size_t partitions = 0;
+    for (auto line = read_line(buffer); !line.empty(); line = read_line(buffer)) {
+        const auto size = integer(line);
+        if (size > static_cast<std::int64_t>(max_events) || ++partitions > 8192) {
+            throw std::invalid_argument("Checkpoint chain partition limit");
+        }
+        for (std::int64_t i = 0; i < size; ++i) {
+            const auto row = fields<7>(read_line(buffer));
+            book.apply(parse_event(row, integer(row[0])));
+        }
+        print_snapshot(book.snapshot());
+        std::cout.flush();
+    }
+    if (partitions == 0 || std::cin.bad() || (std::cin.fail() && !std::cin.eof())) {
+        throw std::invalid_argument("Invalid checkpoint chain input");
+    }
+}
+
 void audit_partitions() {
     Line buffer;
     const auto header = fields<2>(read_line(buffer));
@@ -209,9 +233,13 @@ int main(int argc, char** argv) {
         if (mode == "--capabilities" && argc == 2) {
             std::cout << R"({"schemaVersion":1,"engine":"market-core-cpp","engineVersion":")"
                       << MARKET_CORE_VERSION
-                      << R"(","protocolVersion":1,"checkpointVersion":1,"partitionAuditVersion":1,"maxAuditPartitions":8,"maxEvents":4096,"maxFrames":128,"maxCheckpointOrders":)"
+                      << R"(","protocolVersion":1,"checkpointVersion":1,"partitionAuditVersion":1,"maxAuditPartitions":8,"maxEvents":4096,"maxFrames":128,"checkpointChainVersion":1,"maxCheckpointOrders":)"
                       << max_checkpoint_orders << '}'
                       << '\n';
+            return 0;
+        }
+        if (mode == "--checkpoint-chain" && argc == 2) {
+            replay_checkpoint_chain();
             return 0;
         }
         if (mode == "--audit-partitions" && argc == 2) {
