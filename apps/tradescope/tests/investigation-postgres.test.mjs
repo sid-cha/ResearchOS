@@ -145,17 +145,19 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  assert.equal(linked.context.research.evidence[0].metricId,'technical.relativeVolume20');
  assert.equal((await openSharedAlertInvestigation(shared.research,store,recorded.alert.id)).id,linked.id);
 
- const tokens=Array.from({length:4},()=>randomBytes(32).toString('base64url'));
+ const tokens=Array.from({length:5},()=>randomBytes(32).toString('base64url'));
  const policyPath=join(root,'policy.json'),auditPath=join(root,'audit.jsonl');
  await writeFile(policyPath,JSON.stringify({schemaVersion:1,workspaces:[{
   id:workspaceId,dataRoot:root,runRoot:root,grants:[],credentials:tokens.map((token,index)=>({
-   tokenSha256:createHash('sha256').update(token).digest('hex'),scopes:[index<2?'investigations':'investigation-edit'],
+   tokenSha256:createHash('sha256').update(token).digest('hex'),scopes:[index<2?'investigations':index<4?'investigation-edit':'research-records'],
    investigationOwnerId:index%2?'bob':'alice'
   }))
  }]}),{mode:0o600});
  const repository=scope=>createPostgresInvestigationStore(pool,scope);
  const api=createPrivateWorkspaceApi({policyPath,auditPath,investigations:repository,
   investigationEvidence:scope=>createInvestigationEvidenceStore(pool,scope),
+  sharedResearch:scope=>createSharedResearchStore(pool,scope),
+  researchRuns:scope=>createResearchRunRegistry(pool,createInvestigationEvidenceStore(pool,scope),scope),
   investigationEdits:scope=>createPostgresInvestigationStore(pool,scope,{requireActive:true})});
  const server=createServer(async(req,res)=>{
   if(!await api(req,res,new URL(req.url,'http://localhost')))res.writeHead(404).end();
@@ -178,6 +180,12 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  const evidenceRead=(query,index)=>fetch(evidenceUrl+query,{headers:{authorization:'Bearer '+tokens[index]}});
  assert.equal((await (await evidenceRead('?'+new URLSearchParams({asOf:future,symbol:'AAPL'}),0)).json()).evidence.length,1);
  assert.equal((await evidenceRead('?id='+original.id+'&revision=2&ordinal=0',1)).status,404);
+ const registryUrl=url.replace(/investigations$/,'research-runs')+'?id='+registered.id;
+ assert.equal((await fetch(registryUrl,{headers:{authorization:'Bearer '+tokens[0]}})).status,404);
+ const runDetail=await (await fetch(registryUrl,{headers:{authorization:'Bearer '+tokens[4]}})).json();
+ assert.equal(runDetail.run.id,registered.id);
+ assert.equal(runDetail.review.reviewId,review.reviewId);
+ assert.deepEqual(runDetail.decisions,[decision]);
  const editUrl=url.replace(/investigations$/,'investigation-edit')+'?id='+original.id;
  const edit=(data,index)=>fetch(editUrl,{method:'POST',headers:{authorization:'Bearer '+tokens[index],
   'content-type':'application/json'},body:JSON.stringify(data)});

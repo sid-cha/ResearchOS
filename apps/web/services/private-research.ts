@@ -6,13 +6,13 @@ let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 
 export async function openPrivateResearch(
     assertion: string | null,
-    resource: "saved-studies" | "investigations" | "investigation-edit" | "investigation-evidence" | "research-records",
+    resource: "saved-studies" | "investigations" | "investigation-edit" | "investigation-evidence" | "research-records" | "research-runs",
 ): Promise<Failure | { status: "ok"; request: (params: URLSearchParams, edit?: Record<string, unknown>) => Promise<Failure | { status: "ok"; body: unknown }> }> {
     const { STUDY_IDENTITY_ISSUER, STUDY_IDENTITY_AUDIENCE, STUDY_IDENTITY_JWKS_URL,
         STUDY_API_ORIGIN } = process.env;
     const mapping = resource === "saved-studies" ? process.env.STUDY_SUBJECT_CREDENTIALS :
         resource === "investigation-edit" ? process.env.INVESTIGATION_EDIT_SUBJECT_CREDENTIALS :
-            resource === "research-records" ? process.env.RESEARCH_RECORDS_SUBJECT_CREDENTIALS :
+            (resource === "research-records" || resource === "research-runs") ? process.env.RESEARCH_RECORDS_SUBJECT_CREDENTIALS :
                 process.env.INVESTIGATION_SUBJECT_CREDENTIALS;
     if (!STUDY_IDENTITY_ISSUER || !STUDY_IDENTITY_AUDIENCE || !STUDY_IDENTITY_JWKS_URL ||
         !mapping || !STUDY_API_ORIGIN) {

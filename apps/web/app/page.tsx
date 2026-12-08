@@ -9,6 +9,7 @@ export default function Home() {
                 <a href="/investigations" className="inline-block underline underline-offset-4">Investigations</a>
                 <a href="/evidence" className="inline-block underline underline-offset-4">Evidence</a>
                 <a href="/research-records" className="inline-block underline underline-offset-4">Research records</a>
+                <a href="/research-runs" className="inline-block underline underline-offset-4">Research runs</a>
             </div>
         </main>
     );

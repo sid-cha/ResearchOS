@@ -12,9 +12,9 @@ const digest=/^[a-f0-9]{64}$/;
 const studyId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const actionValid=record=>{
  const {operation,runId,studyOwnerId,investigationOwnerId}=record;
- if(['investigations','investigation-evidence','research-records'].includes(operation)){
+ if(['investigations','investigation-evidence','research-records','research-runs'].includes(operation)){
   return studyOwnerId===undefined&&typeof investigationOwnerId==='string'&&identifier.test(investigationOwnerId)&&
-   (runId===null||typeof runId==='string'&&investigationId.test(runId));
+   (runId===null||typeof runId==='string'&&(operation==='research-runs'?digest:investigationId).test(runId));
  }
  if(investigationOwnerId!==undefined)return false;
  if(operation==='saved-studies'){
