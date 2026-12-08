@@ -116,7 +116,7 @@ export function createResearchApi({filename,sources=makeSources(),store=createRe
    coverage:{requested:symbols.length,available:records.filter(record=>record.observations.some(metric=>metric.status==='available')).length,
     universe:'requested subset of ten pilot symbols',completeMarket:false}};
  }
- async function runMonitor({monitor,signal}){
+ async function runMonitor({monitor,signal,checkpoint}){
   const summary={evaluated:0,triggered:0,ready:0,unavailable:0,warmingUp:0,alertsCreated:0,alertsUpdated:0,alertsResolved:0,suppressed:0};
   for(let offset=0;offset<monitor.symbols.length;offset+=2){
    if(signal.aborted)throw fail('Monitoring run cancelled',409);
@@ -129,6 +129,7 @@ export function createResearchApi({filename,sources=makeSources(),store=createRe
     result.ruleName=monitor.name;result.category='Scheduled research';
     summary.evaluated++;summary[result.status==='warming_up'?'warmingUp':result.status]++;
     if(signal.aborted)throw fail('Monitoring run cancelled',409);
+    if(checkpoint)await checkpoint();
     const saved=await store.recordEvaluation(result,{now:now(),cooldownSeconds:monitor.rule.cooldownSeconds??300});
     if(saved.action==='created')summary.alertsCreated++;
     if(saved.action==='updated')summary.alertsUpdated++;
@@ -238,6 +239,13 @@ export function createResearchApi({filename,sources=makeSources(),store=createRe
   }
   return true;
  }
+ handleResearch.runSavedScreenMonitor=({scheduleId,screen,symbols},checkpoint)=>{
+  const validated=validateScreen(screen,{metricIds:METRIC_IDS});
+  const target=checkedSymbols(symbols);
+  if(validated.symbols?.length&&target.some(symbol=>!validated.symbols.includes(symbol)))throw fail('Monitor symbols exceed the saved screen scope');
+  return runMonitor({monitor:{symbols:target,name:validated.name,rule:{...validated,id:'monitor:'+scheduleId}},
+   signal:{aborted:false},checkpoint});
+ };
  handleResearch.start=()=>monitors.start();
  handleResearch.close=()=>monitors.close();
  return handleResearch;

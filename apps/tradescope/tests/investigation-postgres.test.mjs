@@ -1,4 +1,4 @@
-import {createResearchJobQueue,prepareResearchJobsSchema,runEvidenceJob} from '../lib/research-jobs.mjs';
+import {createResearchJobQueue,prepareResearchJobsSchema,runResearchJob} from '../lib/research-jobs.mjs';
 import {createSharedResearchStore,openSharedAlertInvestigation,prepareSharedResearchSchema} from '../lib/shared-research.mjs';
 import {createResearchUniverse} from '../lib/research-universe.mjs';
 import {createResearchStore} from '../lib/research-store.mjs';
@@ -30,6 +30,7 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  const root=await mkdtemp(join(tmpdir(),'researchos-investigation-'));
  t.after(async()=>{
   try{
+   await pool.query('DELETE FROM researchos_screen_schedules WHERE workspace=$1',[workspaceId]);
    await pool.query('DELETE FROM researchos_jobs WHERE workspace=$1',[workspaceId]);
    await pool.query('DELETE FROM researchos_shared_research WHERE workspace=$1',[workspaceId]);
    await pool.query('DELETE FROM researchos_investigation_evidence WHERE workspace=$1',[workspaceId]);
@@ -87,7 +88,7 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  const jobs=createResearchJobQueue(pool,scope);
  const enqueued=await jobs.enqueueEvidenceBackfill('first-backfill');
  assert.equal((await jobs.enqueueEvidenceBackfill('first-backfill')).id,enqueued.id);
- assert.equal((await runEvidenceJob(jobs,archive)).status,'complete');
+ assert.equal((await runResearchJob(jobs,{archive})).status,'complete');
  const cancelled=await jobs.enqueueEvidenceBackfill('cancelled-backfill');
  const active=await jobs.claim();
  assert.equal(active.id,cancelled.id);
@@ -95,6 +96,15 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  assert.equal((await jobs.cancel(active.id)).status,'cancelled');
  assert.equal(await jobs.heartbeat(active),false);
  assert.equal(await jobs.finish(active,{}),null);
+ const schedule=await jobs.scheduleScreen({screen:{id:'fixture'},symbols:['AAPL']},5);
+ assert.equal((await jobs.dispatchDueScreen()).kind,'screen-monitor');
+ assert.equal(await jobs.dispatchDueScreen(),null);
+ const monitor=await runResearchJob(jobs,{runScreen:async payload=>{
+  assert.equal(payload.scheduleId,schedule.id);
+  return {alertsCreated:1};
+ }});
+ assert.deepEqual(monitor.result,{alertsCreated:1});
+ assert.equal((await jobs.pauseSchedule(schedule.id)).enabled,false);
 
  const shared=createSharedResearchStore(pool,scope);
  const universeFile=join(root,'universe.json'),researchFile=join(root,'research.json');
@@ -138,7 +148,7 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  const url='http://127.0.0.1:'+server.address().port+'/api/private-research/investigations';
  const read=(query='',index=0)=>fetch(url+query,{headers:{authorization:'Bearer '+tokens[index]}});
  assert.equal((await fetch(url)).status,401);
- assert.deepEqual((await (await read('?status=OPEN&search=aapl')).json()).investigations.map(row=>row.id),[original.id]);
+ assert.deepEqual((await (await read('?status=OPEN&search=aapl')).json()).investigations.map(row=>row.id).sort(),[original.id,linked.id].sort());
  assert.equal((await read('?id='+original.id,1)).status,404);
  assert.equal((await read('?ownerId=alice')).status,404);
  assert.equal((await (await read('?id='+original.id)).json()).investigation.revision,2);

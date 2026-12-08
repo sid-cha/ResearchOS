@@ -1,4 +1,7 @@
-import {prepareResearchJobsSchema,createResearchJobQueue,runEvidenceJob} from '../lib/research-jobs.mjs';
+import {createResearchApi} from '../lib/research-api.mjs';
+import {createSharedResearchStore} from '../lib/shared-research.mjs';
+import {RESEARCH_SYMBOLS} from '../lib/research-catalog.mjs';
+import {prepareResearchJobsSchema,createResearchJobQueue,runResearchJob} from '../lib/research-jobs.mjs';
 import {createInvestigationEvidenceStore} from '../lib/investigation-evidence.mjs';
 import {randomUUID} from 'node:crypto';
 import {link,open,rm} from 'node:fs/promises';
@@ -30,9 +33,9 @@ async function restore(filename,snapshot){
 
 async function run([command,...args]){
  if(command==='export-local'&&args.length===1)return investigationSnapshot(await readJson(args[0]));
- const arity={stage:3,verify:3,'export-stage':2,restore:4,history:3,revision:4,compare:5,authority:2,activate:3,pause:3,'backfill-evidence':2,'search-evidence':3,'enqueue-backfill':3,'run-job':2,'list-jobs':2,'cancel-job':3};
+ const arity={stage:3,verify:3,'export-stage':2,restore:4,history:3,revision:4,compare:5,authority:2,activate:3,pause:3,'backfill-evidence':2,'search-evidence':3,'enqueue-backfill':3,'run-job':2,'list-jobs':2,'cancel-job':3,'schedule-screen':4,'pause-screen':3,'tick-jobs':2};
  if(!Object.hasOwn(arity,command)||args.length!==arity[command]){
-  throw new Error('Usage: investigation-transfer.mjs export-local FILE | {stage,verify} WORKSPACE OWNER FILE | export-stage WORKSPACE OWNER | restore WORKSPACE OWNER NEW_FILE SHA256 | history WORKSPACE OWNER CASE | revision WORKSPACE OWNER CASE REV | compare WORKSPACE OWNER CASE FROM TO | authority WORKSPACE OWNER | {activate,pause} WORKSPACE OWNER SHA256 | backfill-evidence WORKSPACE OWNER | search-evidence WORKSPACE OWNER AS_OF | enqueue-backfill WORKSPACE OWNER KEY | {run-job,list-jobs} WORKSPACE OWNER | cancel-job WORKSPACE OWNER ID');
+  throw new Error('Usage: investigation-transfer.mjs export-local FILE | {stage,verify} WORKSPACE OWNER FILE | export-stage WORKSPACE OWNER | restore WORKSPACE OWNER NEW_FILE SHA256 | history WORKSPACE OWNER CASE | revision WORKSPACE OWNER CASE REV | compare WORKSPACE OWNER CASE FROM TO | authority WORKSPACE OWNER | {activate,pause} WORKSPACE OWNER SHA256 | backfill-evidence WORKSPACE OWNER | search-evidence WORKSPACE OWNER AS_OF | enqueue-backfill WORKSPACE OWNER KEY | {run-job,list-jobs} WORKSPACE OWNER | cancel-job WORKSPACE OWNER ID | schedule-screen WORKSPACE OWNER SCREEN MINUTES | pause-screen WORKSPACE OWNER ID | tick-jobs WORKSPACE OWNER');
  }
  const connectionString=process.env.RESEARCHOS_INVESTIGATION_STAGING_DATABASE_URL;
  if(!connectionString)throw new Error('Configure the private investigation staging database URL');
@@ -40,7 +43,7 @@ async function run([command,...args]){
  const pool=new pg.Pool({connectionString,connectionTimeoutMillis:5000,statement_timeout:10000});
  try{
   const store=createPostgresInvestigationStore(pool,{workspaceId,ownerId});
-  if(['enqueue-backfill','run-job','list-jobs','cancel-job'].includes(command)){
+  if(['enqueue-backfill','run-job','list-jobs','cancel-job','schedule-screen','pause-screen','tick-jobs'].includes(command)){
    const jobs=createResearchJobQueue(pool,{workspaceId,ownerId});
    if(command==='enqueue-backfill'){
     await prepareResearchJobsSchema(pool);
@@ -48,7 +51,20 @@ async function run([command,...args]){
    }
    if(command==='list-jobs')return await jobs.list();
    if(command==='cancel-job')return await jobs.cancel(value);
-   return await runEvidenceJob(jobs,createInvestigationEvidenceStore(pool,{workspaceId,ownerId}));
+   if(command==='pause-screen')return await jobs.pauseSchedule(value);
+   const scope={workspaceId,ownerId};
+   const {research}=createSharedResearchStore(pool,scope);
+   if(command==='schedule-screen'){
+    await prepareResearchJobsSchema(pool);
+    const screen=await research.getScreen(value);
+    const symbols=screen.symbols??RESEARCH_SYMBOLS;
+    if(!symbols.length||symbols.some(symbol=>!RESEARCH_SYMBOLS.includes(symbol)))throw new Error('Use supported pilot symbols');
+    return await jobs.scheduleScreen({screen,symbols},Number(extra[0]));
+   }
+   if(command==='tick-jobs')await jobs.dispatchDueScreen();
+   const api=createResearchApi({filename:'/unused/research.json',store:research});
+   return await runResearchJob(jobs,{archive:createInvestigationEvidenceStore(pool,scope),
+    runScreen:api.runSavedScreenMonitor});
   }
   if(command==='backfill-evidence'||command==='search-evidence'){
    const evidence=createInvestigationEvidenceStore(pool,{workspaceId,ownerId});
