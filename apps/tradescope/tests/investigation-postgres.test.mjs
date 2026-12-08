@@ -1,3 +1,4 @@
+import {createResearchRunRegistry,prepareResearchRunSchema} from '../lib/research-run-registry.mjs';
 import {createResearchJobQueue,prepareResearchJobsSchema,runResearchJob} from '../lib/research-jobs.mjs';
 import {createSharedResearchStore,openSharedAlertInvestigation,prepareSharedResearchSchema} from '../lib/shared-research.mjs';
 import {createResearchUniverse} from '../lib/research-universe.mjs';
@@ -30,6 +31,8 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  const root=await mkdtemp(join(tmpdir(),'researchos-investigation-'));
  t.after(async()=>{
   try{
+   await pool.query('DELETE FROM researchos_run_reviews WHERE workspace=$1',[workspaceId]);
+   await pool.query('DELETE FROM researchos_run_registry WHERE workspace=$1',[workspaceId]);
    await pool.query('DELETE FROM researchos_screen_schedules WHERE workspace=$1',[workspaceId]);
    await pool.query('DELETE FROM researchos_jobs WHERE workspace=$1',[workspaceId]);
    await pool.query('DELETE FROM researchos_shared_research WHERE workspace=$1',[workspaceId]);
@@ -41,6 +44,7 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  await prepareInvestigationSchema(pool);
  await prepareResearchJobsSchema(pool);
  await prepareSharedResearchSchema(pool);
+ await prepareResearchRunSchema(pool);
  const journal=join(root,'cases.json'),transfer=join(root,'transfer.json');
  const local=createCaseStore(journal);
  const original=await local.create({symbol:'AAPL',event:{id:'event-1',headline:'Fixture event',source:'Fixture'}});
@@ -85,6 +89,19 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  assert.equal((await command('backfill-evidence',workspaceId,'alice')).evidenceIndexed,0);
 
  const scope={workspaceId,ownerId:'alice'};
+ const registry=createResearchRunRegistry(pool,archive,scope);
+ const report={study:'stress',status:'available',methodVersion:'stress-fixture-v1',inputSha256:'d'.repeat(64),portfolioReturn:-.1};
+ const runInput={name:'Fixture',asOf:future,report,evidence:found.evidence};
+ const registered=await registry.register(runInput);
+ assert.equal((await registry.register(runInput)).id,registered.id);
+ assert.equal((await registry.list('stress')).length,1);
+ const review=await registry.review(registered.id);
+ assert.equal(review.status,'evidence-checks-passed');
+ const decision=await registry.decide(registered.id,review.reviewId,'accept-for-research','Evidence checked');
+ assert.deepEqual(await registry.decisions(registered.id),[decision]);
+ await assert.rejects(registry.decide(registered.id,review.reviewId,'reject','Different decision'),{status:409});
+ const cutoffRun=await registry.register({...runInput,asOf:'2000-01-01T00:00:00.000Z'});
+ assert.equal((await registry.review(cutoffRun.id)).status,'needs-review');
  const jobs=createResearchJobQueue(pool,scope);
  const enqueued=await jobs.enqueueEvidenceBackfill('first-backfill');
  assert.equal((await jobs.enqueueEvidenceBackfill('first-backfill')).id,enqueued.id);

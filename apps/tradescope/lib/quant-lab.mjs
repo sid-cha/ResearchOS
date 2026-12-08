@@ -44,7 +44,7 @@ const fields={
  'event-study':['caseId','eventId','cutoff','symbol','benchmark','actual','expectation','expectedAt','consensusSource'],
  stress:['caseId','eventId','cutoff','weights','horizon','lossLimit','shocks','returnBasis','baseCurrency'],
  factors:['asOf','weights','benchmark','sector','factorCsv','momentumCsv'],
- allocation:['asOf','weights','maxWeight','turnoverLimit','costBps'],
+ allocation:['asOf','weights','maxWeight','turnoverLimit','costBps','holdoutSessions'],
  strategy:['asOf','symbol','costBps','momentumSessions','reversionZ','includeRobustness','bootstrapBlockSessions','bootstrapSeed'],
  volatility:['asOf','symbol'],
  pairs:['asOf','symbol','benchmark','costBps','borrowBps'],
@@ -157,10 +157,17 @@ async function inputs(body,{detail,macroRelease,today}){
  }
  if(mode==='factors'||mode==='allocation'){
   const weights=weightsOf(body.weights);
-  if(mode==='allocation')return {mode,through:asOf,weights,symbols:Object.keys(weights),
+  if(mode==='allocation'){
+   if(body.holdoutSessions!==undefined&&(!Number.isInteger(body.holdoutSessions)||
+      body.holdoutSessions<0||body.holdoutSessions>120||body.holdoutSessions===1)){
+    throw failure('Choose zero or 2–120 allocation holdout sessions');
+   }
+   return {mode,through:asOf,weights,symbols:Object.keys(weights),
+   ...(body.holdoutSessions?{holdoutSessions:body.holdoutSessions}:{}),
    maxWeight:bounds(body.maxWeight,.05,1,'Maximum weight must be between 5% and 100%'),
    turnoverLimit:bounds(body.turnoverLimit,0,1,'Turnover limit must be between 0% and 100%'),
    costBps:bounds(body.costBps,0,1000,'One-way cost must be between 0 and 1000 bps')};
+  }
   if(body.factorCsv!=null){
    if(typeof body.factorCsv!=='string'||body.factorCsv.length<20||body.factorCsv.length>85000||
       body.momentumCsv!=null&&(typeof body.momentumCsv!=='string'||body.momentumCsv.length>25000))
