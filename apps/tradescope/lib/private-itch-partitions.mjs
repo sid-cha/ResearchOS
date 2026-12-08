@@ -12,6 +12,8 @@ import {streamNasdaqItchFrames} from './nasdaq-itch.mjs';
 import {createNasdaqItchProjection} from './nasdaq-itch-import.mjs';
 import {boundedRead,privateRoot} from './private-mbo-store.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from './market-core.mjs';
+import {normalizeMboOrder,simulateMboSweep} from './mbo-simulation.mjs';
+import {topOfBookMetrics} from './mbo-liquidity.mjs';
 import {compareMboReferenceBook,parseMboReferenceBook} from './mbo-reconciliation.mjs';
 import {encodeMboEvents,validateMboInstrument} from './mbo-dataset.mjs';
 
@@ -324,4 +326,75 @@ export async function archivePrivateItchPartitions(root,id,{sourceCutoff,python=
   throw new Error('Partition archive response does not match the requested range');
  }
  return {...report,sourceAxis:sourceAxis(session),coverageScope:'verified-partitions-in-supplied-capture'};
+}
+
+export async function runPrivateItchExecutionSensitivity(root,id,configuration,{cli=defaultMarketCoreBinary()}={}){
+ const session=await readSession(root,id);
+ const {fromSource,throughSource,order,cases}=configuration??{};
+ if(!configuration||Object.keys(configuration).length!==4||
+    !Array.isArray(cases)||cases.length<2||cases.length>12){
+  throw new Error('Specify an order, source window and 2 to 12 execution cases');
+ }
+ const base=normalizeMboOrder(order);
+ const names=new Set();
+ const assumptions=cases.map(row=>{
+  if(!row||typeof row!=='object'||Array.isArray(row)||
+     Object.keys(row).some(key=>!['name','latencyNs','feeBps','slippageTicks'].includes(key))||
+     typeof row.name!=='string'||!row.name.trim()||row.name.length>80||names.has(row.name)||
+     typeof row.latencyNs!=='string'||!/^(0|[1-9][0-9]{0,18})$/.test(row.latencyNs)){
+   throw new Error('Each execution case requires a unique name and exact nonnegative latency');
+  }
+  names.add(row.name);
+  return {name:row.name,latencyNs:row.latencyNs,order:normalizeMboOrder({...base,
+   feeBps:row.feeBps??base.feeBps,slippageTicks:row.slippageTicks??base.slippageTicks})};
+ });
+ const from=frameAt(session,fromSource),through=frameAt(session,throughSource);
+ if(through<from)throw new Error('Execution source window is reversed');
+ const entries=session.manifest.partitions;
+ const start=entries.findLastIndex(part=>part.firstFrame<=from);
+ const end=entries.findLastIndex(part=>part.firstFrame<=through);
+ if(end-start>=32)throw new Error('Narrow the execution window to at most 32 partitions');
+ const first=await readPartition(session,start);
+ const decisionIndex=first.ordinals.lastIndexOf(from);
+ if(decisionIndex<0)throw new Error('Choose an observed book frame for the order decision');
+ const decision=first.events[decisionIndex];
+ const arrivals=assumptions.map(row=>BigInt(decision.eventTimeNs)+BigInt(row.latencyNs));
+ const results=Array(cases.length).fill(null);
+ let unfilled=results.length;
+ for(let i=start;i<=end&&unfilled;i++){
+  const {events,ordinals}=i===start?first:await readPartition(session,i);
+  const cutoffs=new Map();
+  for(let eventIndex=i===start?decisionIndex:0;eventIndex<events.length;eventIndex++){
+   if(ordinals[eventIndex]>through)break;
+   if(ordinals[eventIndex]===ordinals[eventIndex+1])continue;
+   const eventTime=BigInt(events[eventIndex].eventTimeNs);
+   for(const [caseIndex,arrival] of arrivals.entries()){
+    if(results[caseIndex]!==null||arrival>eventTime)continue;
+    results[caseIndex]={sequence:events[eventIndex].sequence,sourceFrame:ordinals[eventIndex]};
+    unfilled--;
+    if(!cutoffs.has(eventIndex))cutoffs.set(eventIndex,[]);
+    cutoffs.get(eventIndex).push(caseIndex);
+   }
+   if(!unfilled)break;
+  }
+  if(cutoffs.size){
+   const prior=i===0?null:(await readPartition(session,i-1)).checkpoint;
+   const indices=[...cutoffs.keys()];
+   const books=await reconstructMbo(cli,encodeMboEvents(events.slice(0,indices.at(-1)+1)),
+    indices.map(index=>events[index]),prior);
+   for(const [index,book] of books.entries()){
+    for(const caseIndex of cutoffs.get(indices[index])){
+     results[caseIndex].status='evaluated';
+     results[caseIndex].book=topOfBookMetrics(book);
+     results[caseIndex].simulation=simulateMboSweep(book,assumptions[caseIndex].order);
+    }
+   }
+  }
+ }
+ const evidence={schemaVersion:1,kind:'private-itch-execution-sensitivity',datasetId:id,manifestSha256:session.manifestSha256,
+  sourceAxis:sourceAxis(session),fromSource,throughSource,decisionSequence:decision.sequence,
+  decisionTimeNs:decision.eventTimeNs,scope:'independent-hypothetical-displayed-depth-sweeps',
+  cases:assumptions.map((row,i)=>({...row,arrivalTimeNs:String(arrivals[i]),
+   result:results[i]??{status:'arrival-outside-observed-window'}}))};
+ return {...evidence,evidenceSha256:digest(JSON.stringify(evidence))};
 }

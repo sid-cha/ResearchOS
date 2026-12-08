@@ -1,6 +1,6 @@
 import {basename,dirname,join,resolve} from 'node:path';
 import {boundedRead,privateRoot} from '../lib/private-mbo-store.mjs';
-import {archivePrivateItchPartitions,auditPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
+import {archivePrivateItchPartitions,auditPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
 
 async function readLocal(filename){
  const path=resolve(filename);
@@ -19,6 +19,8 @@ try{
   report=await auditPrivateItchPartitions(root,args[0]);
  }else if(command==='replay'&&root&&args.length===2&&/^[1-9][0-9]*$/.test(args[1])){
   report=await replayPrivateItchPartition(root,args[0],Number(args[1]));
+ }else if(command==='sensitivity'&&root&&args.length===2){
+  report=await runPrivateItchExecutionSensitivity(root,args[0],JSON.parse(await readLocal(args[1])));
  }else if(command==='archive'&&root&&args.length===1){
   report=await archivePrivateItchPartitions(root,args[0]);
  }else if(command==='archive-query'&&root&&args.length===2){
@@ -32,7 +34,7 @@ try{
  }else if(command==='source-cutoff'&&root&&args.length===2){
   report=await replayPrivateItchSourceCutoff(root,args[0],args[1]);
  }else{
-  throw new Error('Usage: private-itch-partitions.mjs (ingest|ingest-moldudp64) STORE CAPTURE METADATA [PARTITION_EVENTS] | audit STORE ID | replay STORE ID SEQUENCE | source-cutoff STORE ID SOURCE_SEQUENCE | reconcile STORE ID REFERENCE_JSON | verify-source STORE ID CAPTURE | archive STORE ID | archive-query STORE ID SOURCE_SEQUENCE');
+  throw new Error('Usage: private-itch-partitions.mjs (ingest|ingest-moldudp64) STORE CAPTURE METADATA [PARTITION_EVENTS] | audit STORE ID | replay STORE ID SEQUENCE | source-cutoff STORE ID SOURCE_SEQUENCE | reconcile STORE ID REFERENCE_JSON | verify-source STORE ID CAPTURE | archive STORE ID | archive-query STORE ID SOURCE_SEQUENCE | sensitivity STORE ID CONFIG_JSON');
  }
  process.stdout.write(JSON.stringify(report,null,2)+'\n');
 }catch(error){

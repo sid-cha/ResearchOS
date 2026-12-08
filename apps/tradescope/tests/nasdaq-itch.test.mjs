@@ -7,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {streamNasdaqItchFrames,readNasdaqItchFrames} from '../lib/nasdaq-itch.mjs';
-import {archivePrivateItchPartitions,auditPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
+import {archivePrivateItchPartitions,auditPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from '../lib/market-core.mjs';
 import {encodeMboEvents} from '../lib/mbo-dataset.mjs';
 import {decodeNasdaqItchDataset} from '../lib/nasdaq-itch-import.mjs';
@@ -278,6 +278,18 @@ test('streamed MoldUDP64 partitions check continuity and replay exact 64-bit sou
  assert.equal(replacement.book.sequence,5);
  const unchanged=await replayPrivateItchSourceCutoff(root,settings.datasetId,String(sequences+8n));
  assert.equal(unchanged.sourceFrame,8);
+ const config={fromSource:String(sequences+6n),throughSource:String(sequences+8n),
+  order:{side:'sell',quantity:15},cases:[
+   {name:'instant',latencyNs:'0'},{name:'delayed',latencyNs:'1',feeBps:10},
+   {name:'late',latencyNs:'10'}
+  ]};
+ const sensitivity=await runPrivateItchExecutionSensitivity(root,settings.datasetId,config);
+ assert.deepEqual(sensitivity.cases.map(row=>row.result.status),['evaluated','evaluated','arrival-outside-observed-window']);
+ assert.deepEqual(sensitivity.cases.slice(0,2).map(row=>row.result.simulation.filledQuantity),[15,12]);
+ assert.deepEqual(sensitivity.cases.slice(0,2).map(row=>row.result.sequence),[5,6]);
+ assert(sensitivity.cases[1].result.simulation.feeTicks>0);
+ assert.deepEqual(await runPrivateItchExecutionSensitivity(root,settings.datasetId,config),sensitivity);
+
  await assert.rejects(replayPrivateItchSourceCutoff(root,settings.datasetId,String(sequences+9n)),/outside/);
  const reference={schemaVersion:1,kind:'private-itch-partition-reference',sourceSha256:report.source.sha256,
   sourceAxis:'moldudp64-message-sequence',depthLevels:1,snapshots:[
