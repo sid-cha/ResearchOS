@@ -1,10 +1,11 @@
+import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {mkdir,open,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,resolve} from 'node:path';
 import {streamNasdaqItchFrames} from './nasdaq-itch.mjs';
 import {createNasdaqItchProjection} from './nasdaq-itch-import.mjs';
-import {privateRoot} from './private-mbo-store.mjs';
+import {boundedRead,privateRoot} from './private-mbo-store.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from './market-core.mjs';
 import {encodeMboEvents,validateMboInstrument} from './mbo-dataset.mjs';
 
@@ -96,4 +97,80 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
   if(created)await rm(target,{recursive:true,force:true});
   throw error;
  }finally{await file.close();}
+}
+
+const sha256=/^[a-f0-9]{64}$/;
+const positive=value=>Number.isSafeInteger(value)&&value>0;
+
+async function readSession(root,id){
+ if(typeof id!=='string'||!datasetId.test(id))throw new Error('Invalid partition dataset ID');
+ const directory=await privateRoot(join(await privateRoot(root),id));
+ const {manifestSha256,...manifest}=JSON.parse(await boundedRead(join(directory,manifestName)));
+ if(manifestSha256!==digest(JSON.stringify(manifest))||manifest.schemaVersion!==1||
+    manifest.kind!=='private-itch-partitions'||manifest.datasetId!==id||
+    !Array.isArray(manifest.partitions)||!manifest.partitions.length||manifest.partitions.length>8192){
+  throw new Error('Invalid ITCH partition manifest');
+ }
+ let sequence=0,frame=0;
+ for(const [index,part] of manifest.partitions.entries()){
+  if(part.name!=='part-'+(index+1)+'.json'||typeof part.sha256!=='string'||!sha256.test(part.sha256)||
+     part.firstSequence!==sequence+1||!positive(part.lastSequence)||part.lastSequence<part.firstSequence||
+     part.lastSequence-part.firstSequence>=4096||!positive(part.firstFrame)||part.firstFrame<=frame||
+     !positive(part.lastFrame)||part.lastFrame<part.firstFrame){
+   throw new Error('Invalid ITCH partition range');
+  }
+  sequence=part.lastSequence;
+  frame=part.lastFrame;
+ }
+ if(manifest.coverage?.sequence!==sequence||!positive(manifest.coverage.frameCount)||manifest.coverage.frameCount<frame){
+  throw new Error('ITCH partition coverage disagrees with the manifest ranges');
+ }
+ return {directory,manifest,manifestSha256};
+}
+
+async function readPartition(session,index){
+ const entry=session.manifest.partitions[index];
+ const bytes=await boundedRead(join(session.directory,entry.name),12*1024*1024);
+ if(digest(bytes)!==entry.sha256)throw new Error('ITCH partition digest mismatch: '+entry.name);
+ const {schemaVersion,index:ordinal,previousSha256,events,ordinals,checkpoint}=JSON.parse(bytes);
+ const eventCount=entry.lastSequence-entry.firstSequence+1;
+ if(schemaVersion!==1||ordinal!==index+1||
+    previousSha256!==(session.manifest.partitions[index-1]?.sha256??null)||
+    !Array.isArray(events)||events.length!==eventCount||!Array.isArray(ordinals)||ordinals.length!==eventCount||
+    ordinals[0]!==entry.firstFrame||ordinals.at(-1)!==entry.lastFrame||
+    ordinals.some((value,i)=>!positive(value)||(i>0&&value<ordinals[i-1]))||
+    events.some((event,i)=>event?.sequence!==entry.firstSequence+i)||
+    checkpoint?.sequence!==entry.lastSequence||checkpoint.eventTimeNs!==events.at(-1).eventTimeNs||
+    checkpoint.status!=='ready'||!Array.isArray(checkpoint.bids)||!Array.isArray(checkpoint.asks)){
+  throw new Error('Invalid ITCH partition contents: '+entry.name);
+ }
+ return {events,ordinals,checkpoint};
+}
+
+export async function auditPrivateItchPartitions(root,id,{cli=defaultMarketCoreBinary()}={}){
+ const session=await readSession(root,id);
+ let previous=null;
+ for(let i=0;i<session.manifest.partitions.length;i++){
+  const {events,checkpoint}=await readPartition(session,i);
+  const [replayed]=await reconstructMbo(cli,encodeMboEvents(events),[events.at(-1)],previous);
+  if(!isDeepStrictEqual(replayed,checkpoint))throw new Error('ITCH checkpoint replay mismatch at partition '+(i+1));
+  previous=replayed;
+ }
+ return {schemaVersion:1,kind:'private-itch-partition-audit',datasetId:id,manifestSha256:session.manifestSha256,
+  partitions:session.manifest.partitions.length,throughSequence:previous.sequence,
+  completeMessageDay:session.manifest.coverage.completeMessageDay,transportContinuity:session.manifest.source.transportContinuity};
+}
+
+export async function replayPrivateItchPartition(root,id,sequence,{cli=defaultMarketCoreBinary()}={}){
+ if(!positive(sequence))throw new Error('Choose a positive event sequence');
+ const session=await readSession(root,id);
+ const i=session.manifest.partitions.findIndex(part=>sequence>=part.firstSequence&&sequence<=part.lastSequence);
+ if(i<0)throw new Error('Sequence is outside the ITCH partition coverage');
+ const {events,ordinals}=await readPartition(session,i);
+ const cutoff=sequence-events[0].sequence;
+ if(ordinals[cutoff]===ordinals[cutoff+1])throw new Error('Sequence falls inside an atomic ITCH frame');
+ const previous=i===0?null:(await readPartition(session,i-1)).checkpoint;
+ const [book]=await reconstructMbo(cli,encodeMboEvents(events.slice(0,cutoff+1)),[events[cutoff]],previous);
+ return {schemaVersion:1,kind:'private-itch-partition-replay',datasetId:id,manifestSha256:session.manifestSha256,
+  partition:i+1,sourceFrame:ordinals[cutoff],book};
 }
