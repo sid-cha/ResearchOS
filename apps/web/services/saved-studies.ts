@@ -61,7 +61,7 @@ export async function readSavedStudies(
         if (typeof credential !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(credential)) {
             return { status: "forbidden" };
         }
-        async function request(id?: string) {
+        const request = async (id?: string) => {
             const url = new URL("/api/private-research/saved-studies", origin);
             if (id) url.searchParams.set("id", id);
             else url.searchParams.set("mode", selection.mode);
@@ -81,7 +81,7 @@ export async function readSavedStudies(
             }
             if (!id && Array.isArray(body.runs)) return { status: "ok" as const, runs: body.runs as StudySummary[] };
             return { status: "unavailable" as const };
-        }
+        };
 
         if (selection.compare) {
             const [left, right] = await Promise.all(selection.compare.map(id => request(id)));
