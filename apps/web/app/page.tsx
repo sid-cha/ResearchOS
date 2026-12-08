@@ -6,6 +6,7 @@ export default function Home() {
                     ResearchOS
                 </p>
                 <a href="/saved-studies" className="mt-10 inline-block underline underline-offset-4 lg:mt-0">Saved studies</a>
+                <a href="/investigations" className="inline-block underline underline-offset-4">Investigations</a>
             </div>
         </main>
     );

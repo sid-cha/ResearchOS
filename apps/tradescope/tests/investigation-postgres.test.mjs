@@ -84,5 +84,7 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  assert.equal((await (await read('?id='+original.id)).json()).investigation.revision,2);
  assert.equal((await (await read('?id='+original.id+'&history=1')).json()).history.length,2);
  assert.equal((await (await read('?id='+original.id+'&revision=1')).json()).document.revision,1);
- assert.equal((await verifyPrivateWorkspaceAudit(auditPath)).entries,4);
+ assert.equal((await (await read('?id='+original.id+'&from=1&to=2')).json()).comparison.evidenceAdded.length,1);
+ assert.equal((await read('?id='+original.id+'&from=1&to=2',1)).status,404);
+ assert.equal((await verifyPrivateWorkspaceAudit(auditPath)).entries,5);
 });

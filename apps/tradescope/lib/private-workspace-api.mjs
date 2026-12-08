@@ -8,6 +8,7 @@ import {createPrivateWorkspaceAudit} from './private-workspace-audit.mjs';
 const prefix='/api/private-research/';
 const loopback=new Set(['127.0.0.1','::1','::ffff:127.0.0.1']);
 const studyId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const revisionNumber=/^[1-9][0-9]{0,14}$/;
 const studyModes=new Set(['strategy','stress']);
 const summaryId=/^[a-f0-9]{64}$/;
 const reply=(res,status,payload,headers={})=>{
@@ -85,14 +86,17 @@ export function createPrivateWorkspaceApi({
     const list=!id&&new Set(keys).size===keys.length&&keys.every(key=>['status','search'].includes(key))&&
      (status==='ALL'||STATUSES.has(status))&&search.length<=100;
     const revision=params.get('revision');
-    const detail=investigationId.test(id??'')&&(keys.length===1||
-     keys.length===2&&(params.get('history')==='1'||/^[1-9][0-9]{0,14}$/.test(revision??'')));
+    const from=params.get('from'),to=params.get('to');
+    const compare=keys.length===3&&revisionNumber.test(from??'')&&revisionNumber.test(to??'')&&Number(from)<Number(to);
+    const detail=investigationId.test(id??'')&&(keys.length===1||compare||
+     keys.length===2&&(params.get('history')==='1'||revisionNumber.test(revision??'')));
     if(list||detail){
      const {workspaceId,investigationOwnerId}=principal;
      const store=await investigations({workspaceId,ownerId:investigationOwnerId});
      let result;
      try{
       if(list)result={investigations:await store.list({status,search})};
+      else if(compare)result={comparison:await store.compare(id,Number(from),Number(to))};
       else if(revision)result=await store.revision(id,Number(revision));
       else if(params.has('history'))result={history:await store.history(id)};
       else result={investigation:await store.get(id)};
