@@ -204,23 +204,27 @@ const defaultGlobalEvents=createGlobalEventCollector({
 export function createServer({marketStream = createMarketStream({key:KEY,secret:SECRET,symbols:DEFAULT_SYMBOLS}), deliveryOptions = {}, researchApi = createResearchApi({filename:researchFile,monitorFilename:monitorFile,sources:sharedSources}), intelligenceApi = handleIntelligence, caseStore = defaultCaseStore, regulatoryApi = defaultRegulatoryApi, discoveryApi=defaultDiscoveryApi, monitorChartApi=defaultMonitorChartApi, intradayChartApi=defaultIntradayChartApi, predictiveBaselineApi=defaultPredictiveBaselineApi, crisisAtlasApi=defaultCrisisAtlasApi, macroVintageApi=defaultMacroVintageApi,backtestApi=defaultBacktestApi,climateApi=defaultCpcEnsoApi,transmissionApi=defaultTransmissionApi,regionalClimateApi=defaultRegionalClimateApi,commodityApi=defaultCommodityApi,commodityWorkbench=defaultCommodityWorkbench,fundamentalsApi=defaultFundamentalsApi,marketHubApi=defaultMarketHubApi,portfolioRiskApi=defaultPortfolioRiskApi,quantLabApi=null,providerControlApi=defaultProviderControlApi,transmissionDossierApi=defaultTransmissionDossierApi,fredExplorerApi=defaultFredExplorerApi,evidenceLedgerApi=defaultEvidenceLedgerApi,geoExposureApi=defaultGeoExposureApi,facilityVerificationApi=defaultFacilityVerificationApi,exposureProofApi=defaultExposureProofApi,eventIntelligenceApi=defaultEventIntelligenceApi,captureService=null,globalEvents=defaultGlobalEvents,precursorApi=null,agentDesk=null,agentValidation=null,outcomeArchive=null,facilityExposure=null,relationshipVerifier=null,entityGraph=null} = {}){
  const studyReadDatabase=process.env.RESEARCHOS_STUDY_READ_DATABASE_URL;
  const investigationReadDatabase=process.env.RESEARCHOS_INVESTIGATION_READ_DATABASE_URL;
+ const investigationWriteDatabase=process.env.RESEARCHOS_INVESTIGATION_WRITE_DATABASE_URL;
  const readPools=new Map();
- function privateReadPool(connectionString){
-  if(!readPools.has(connectionString)){
-   readPools.set(connectionString,import('pg').then(({default:{Pool}})=>{
+ function privateDatabasePool(connectionString,readOnly=true){
+  const key=(readOnly?'read:':'write:')+connectionString;
+  if(!readPools.has(key)){
+   readPools.set(key,import('pg').then(({default:{Pool}})=>{
     const pool=new Pool({connectionString,max:4,connectionTimeoutMillis:5000,
-     statement_timeout:5000,options:'-c default_transaction_read_only=on'});
+     statement_timeout:5000,options:readOnly?'-c default_transaction_read_only=on':undefined});
     pool.on('error',()=>console.error('Private workspace database connection closed unexpectedly'));
     return pool;
    }));
   }
-  return readPools.get(connectionString);
+  return readPools.get(key);
  }
  const privateWorkspaceApi=createPrivateWorkspaceApi({
   savedStudies:studyReadDatabase?async scope=>
-   createPostgresQuantRunStore(await privateReadPool(studyReadDatabase),scope):undefined,
+   createPostgresQuantRunStore(await privateDatabasePool(studyReadDatabase),scope):undefined,
   investigations:investigationReadDatabase?async scope=>
-   createPostgresInvestigationStore(await privateReadPool(investigationReadDatabase),scope):undefined
+   createPostgresInvestigationStore(await privateDatabasePool(investigationReadDatabase),scope):undefined,
+  investigationEdits:investigationWriteDatabase?async scope=>
+   createPostgresInvestigationStore(await privateDatabasePool(investigationWriteDatabase,false),scope):undefined
  });
  const capture=captureService||createMarketCapture({stream:marketStream,
   dir:process.env.MARKET_CAPTURE_PATH||path.join(ROOT,'.local-data','market-captures'),

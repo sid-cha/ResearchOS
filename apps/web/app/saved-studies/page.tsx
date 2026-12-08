@@ -5,6 +5,8 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Saved studies | ResearchOS" };
 
 const messages = {
+    conflict: "The record changed. Reopen the latest revision.",
+    invalid: "The request was invalid.",
     "sign-in": "Sign in through your research workspace to view saved studies.",
     forbidden: "Your account does not have access to this study workspace.",
     missing: "This study is unavailable in your workspace.",

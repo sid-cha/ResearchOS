@@ -1,17 +1,18 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
-export type Failure = { status: "sign-in" | "forbidden" | "missing" | "unavailable" };
+export type Failure = { status: "sign-in" | "forbidden" | "missing" | "unavailable" | "conflict" | "invalid" };
 
 let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 
 export async function openPrivateResearch(
     assertion: string | null,
-    resource: "saved-studies" | "investigations",
-): Promise<Failure | { status: "ok"; request: (params: URLSearchParams) => Promise<Failure | { status: "ok"; body: unknown }> }> {
+    resource: "saved-studies" | "investigations" | "investigation-edit",
+): Promise<Failure | { status: "ok"; request: (params: URLSearchParams, edit?: Record<string, unknown>) => Promise<Failure | { status: "ok"; body: unknown }> }> {
     const { STUDY_IDENTITY_ISSUER, STUDY_IDENTITY_AUDIENCE, STUDY_IDENTITY_JWKS_URL,
         STUDY_API_ORIGIN } = process.env;
     const mapping = resource === "saved-studies" ? process.env.STUDY_SUBJECT_CREDENTIALS :
-        process.env.INVESTIGATION_SUBJECT_CREDENTIALS;
+        resource === "investigation-edit" ? process.env.INVESTIGATION_EDIT_SUBJECT_CREDENTIALS :
+            process.env.INVESTIGATION_SUBJECT_CREDENTIALS;
     if (!STUDY_IDENTITY_ISSUER || !STUDY_IDENTITY_AUDIENCE || !STUDY_IDENTITY_JWKS_URL ||
         !mapping || !STUDY_API_ORIGIN) {
         return { status: "unavailable" };
@@ -49,18 +50,21 @@ export async function openPrivateResearch(
         if (typeof credential !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(credential)) {
             return { status: "forbidden" };
         }
-        return { status: "ok", request: async params => {
+        return { status: "ok", request: async (params, edit) => {
             try {
                 const url = new URL("/api/private-research/" + resource, origin);
                 url.search = params.toString();
                 const response = await fetch(url, {
-                    headers: { authorization: "Bearer " + credential },
+                    headers: { authorization: "Bearer " + credential, ...(edit ? { "Content-Type": "application/json" } : {}) },
+                    ...(edit ? { method: "POST", body: JSON.stringify(edit) } : {}),
                     cache: "no-store",
                     redirect: "error",
                     signal: AbortSignal.timeout(7000),
                 });
                 if (response.status === 404) return { status: "missing" };
                 if (response.status === 401 || response.status === 403) return { status: "forbidden" };
+                if (edit && response.status === 409) return { status: "conflict" };
+                if (edit && [400, 413, 415, 422].includes(response.status)) return { status: "invalid" };
                 if (!response.ok) return { status: "unavailable" };
                 const body = await response.json();
                 return body?.schemaVersion === 1 ? { status: "ok", body } : { status: "unavailable" };

@@ -1,3 +1,5 @@
+import { editInvestigation } from "./actions";
+import { openPrivateResearch } from "@/services/private-research";
 import { headers } from "next/headers";
 import { readInvestigations, statuses } from "@/services/investigations";
 
@@ -5,6 +7,8 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Investigations | ResearchOS" };
 
 const messages = {
+    conflict: "The record changed. Reopen the latest revision.",
+    invalid: "The request was invalid.",
     "sign-in": "Sign in through your research workspace to view investigations.",
     forbidden: "Your account does not have access to this investigation workspace.",
     missing: "This investigation or revision is unavailable in your workspace.",
@@ -28,6 +32,15 @@ export default async function InvestigationsPage({
         Array.isArray(id) || Array.isArray(revision) || Array.isArray(compareFrom) ? { status: "missing" as const } :
         await readInvestigations(headers().get("x-researchos-identity"), { id, revision, status, search, compareFrom });
     const document = result.status === "ok" && result.view === "detail" ? result.document : undefined;
+
+    const editable = document && !revision &&
+        (await openPrivateResearch(headers().get("x-researchos-identity"), "investigation-edit")).status === "ok";
+    const editStatus = typeof searchParams.edit === "string" ? searchParams.edit : "";
+    const fieldClass = "rounded border border-gray-500 bg-transparent p-2";
+    const editKeys = document && <>
+        <input type="hidden" name="id" value={document.id} />
+        <input type="hidden" name="expectedRevision" value={document.revision} />
+    </>;
 
     return <main className="mx-auto min-h-screen max-w-4xl px-6 py-12">
         <nav aria-label="Research navigation" className="mb-6 flex gap-4 text-sm underline underline-offset-4">
@@ -66,6 +79,51 @@ export default async function InvestigationsPage({
                     {result.sha256 && <p className="break-all text-sm">SHA-256 {result.sha256}</p>}
                     {revision && <a className="underline" href={caseLink(result.document.id)}>Current revision</a>}
                 </div>
+                {editStatus === "ok" && <p role="status">Investigation saved.</p>}
+                {editStatus in messages && Object.hasOwn(messages, editStatus) &&
+                    <p role="status">{messages[editStatus as keyof typeof messages]}</p>}
+                {editable && document && <details className="rounded border border-gray-500 p-4">
+                    <summary className="cursor-pointer font-medium">Edit investigation</summary>
+                    <div className="mt-4 space-y-6">
+                        <form action={editInvestigation} className="grid gap-3">
+                            {editKeys}
+                            <input type="hidden" name="operation" value="update" />
+                            <label className="grid gap-1">Status
+                                <select className={fieldClass} name="status" defaultValue={document.status}>
+                                    {statuses.map(value => <option value={value} key={value}>{label(value)}</option>)}
+                                </select>
+                            </label>
+                            <label className="grid gap-1">Priority
+                                <select className={fieldClass} name="priority" defaultValue={document.priority}>
+                                    {["LOW", "MEDIUM", "HIGH"].map(value => <option value={value} key={value}>{label(value)}</option>)}
+                                </select>
+                            </label>
+                            <label className="grid gap-1">Assessment
+                                <textarea className={fieldClass} name="summary" maxLength={4000} defaultValue={document.summary} />
+                            </label>
+                            <button className="justify-self-start rounded border border-current px-3 py-2" type="submit">Save assessment</button>
+                        </form>
+                        <form action={editInvestigation} className="grid gap-3">
+                            {editKeys}
+                            <input type="hidden" name="operation" value="note" />
+                            <label className="grid gap-1">Analyst note
+                                <textarea className={fieldClass} name="body" maxLength={5000} required />
+                            </label>
+                            <button className="justify-self-start rounded border border-current px-3 py-2" type="submit">Add note</button>
+                        </form>
+                        <form action={editInvestigation} className="grid gap-3">
+                            {editKeys}
+                            <input type="hidden" name="operation" value="evidence" />
+                            <label className="grid gap-1">Evidence label
+                                <input className={fieldClass} name="label" maxLength={220} required />
+                            </label>
+                            <label className="grid gap-1">Source URL
+                                <input className={fieldClass} name="url" type="url" maxLength={2048} required />
+                            </label>
+                            <button className="justify-self-start rounded border border-current px-3 py-2" type="submit">Attach evidence</button>
+                        </form>
+                    </div>
+                </details>}
                 {result.document.summary && <p className="whitespace-pre-wrap">{result.document.summary}</p>}
                 <section>
                     <h2 className="mb-2 text-xl font-semibold">Evidence</h2>

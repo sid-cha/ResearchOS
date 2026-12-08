@@ -234,3 +234,10 @@ Configure `RESEARCHOS_INVESTIGATION_READ_DATABASE_URL` with a SELECT-only role o
 
 
 The Next.js `/investigations` page adds filtered browsing, source and evidence links, analyst notes, and historical revision inspection. It uses the same signed gateway assertion as saved studies and its own `INVESTIGATION_SUBJECT_CREDENTIALS` mapping to owner-scoped investigation tokens. Set the existing `STUDY_IDENTITY_*` and `STUDY_API_ORIGIN` values for the shared verification and backend. Rendered investigation data is served dynamically with no-store caching.
+
+
+### Hosted investigation edits
+
+The current revision supports saving status, priority and assessment, adding attributed notes, and attaching evidence links. Configure `RESEARCHOS_INVESTIGATION_WRITE_DATABASE_URL` with a separate writer role on the staged investigation tables. Grant a dedicated service token the `investigation-edit` scope with `investigationOwnerId`, and bind verified gateway subjects to those tokens via `INVESTIGATION_EDIT_SUBJECT_CREDENTIALS` on Next.js. The browser submits through Next.js server actions and receives no database credentials or service tokens.
+
+The write endpoint takes a case ID and expected revision. It records the edit and revision snapshot in one PostgreSQL transaction. Stale revisions receive HTTP 409. The repository supplies note attribution from the credential policy. Existing TradeScope local writes remain active until an operator rehearses and switches authority for a workspace.

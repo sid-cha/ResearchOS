@@ -29,8 +29,8 @@
               "properties": {
                 "tokenSha256": {"$ref": "#/$defs/hash"},
                 "scopes": {
-                  "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true,
-                  "items": {"enum": ["catalog", "report-summary", "saved-studies", "investigations"]}
+                  "type": "array", "minItems": 1, "maxItems": 5, "uniqueItems": true,
+                  "items": {"enum": ["catalog", "report-summary", "saved-studies", "investigations", "investigation-edit"]}
                 },
                 "investigationOwnerId": {"$ref": "#/$defs/id"},
                 "studyOwnerId": {"$ref": "#/$defs/id"},
@@ -46,7 +46,7 @@
                   "else": {"not": {"required": ["studyOwnerId"]}}
                 },
                 {
-                  "if": {"properties": {"scopes": {"contains": {"const": "investigations"}}}},
+                  "if": {"properties": {"scopes": {"contains": {"enum": ["investigations", "investigation-edit"]}}}},
                   "then": {"required": ["investigationOwnerId"]},
                   "else": {"not": {"required": ["investigationOwnerId"]}}
                 }
@@ -57,7 +57,7 @@
         "if": {"properties": {"grants": {"maxItems": 0}}},
         "then": {
           "properties": {
-            "credentials": {"items": {"properties": {"scopes": {"items": {"enum": ["saved-studies", "investigations"]}}}}}
+            "credentials": {"items": {"properties": {"scopes": {"items": {"enum": ["saved-studies", "investigations", "investigation-edit"]}}}}}
           }
         }
       }

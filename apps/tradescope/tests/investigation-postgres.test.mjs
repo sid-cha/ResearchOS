@@ -61,15 +61,16 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  await assert.rejects(store.importSnapshot(snapshot),{status:409});
  assert.deepEqual((await store.get(original.id)).evidence.length,1);
 
- const tokens=[randomBytes(32).toString('base64url'),randomBytes(32).toString('base64url')];
+ const tokens=Array.from({length:4},()=>randomBytes(32).toString('base64url'));
  const policyPath=join(root,'policy.json'),auditPath=join(root,'audit.jsonl');
  await writeFile(policyPath,JSON.stringify({schemaVersion:1,workspaces:[{
   id:workspaceId,dataRoot:root,runRoot:root,grants:[],credentials:tokens.map((token,index)=>({
-   tokenSha256:createHash('sha256').update(token).digest('hex'),scopes:['investigations'],
-   investigationOwnerId:index?'bob':'alice'
+   tokenSha256:createHash('sha256').update(token).digest('hex'),scopes:[index<2?'investigations':'investigation-edit'],
+   investigationOwnerId:index%2?'bob':'alice'
   }))
  }]}),{mode:0o600});
- const api=createPrivateWorkspaceApi({policyPath,auditPath,investigations:scope=>createPostgresInvestigationStore(pool,scope)});
+ const repository=scope=>createPostgresInvestigationStore(pool,scope);
+ const api=createPrivateWorkspaceApi({policyPath,auditPath,investigations:repository,investigationEdits:repository});
  const server=createServer(async(req,res)=>{
   if(!await api(req,res,new URL(req.url,'http://localhost')))res.writeHead(404).end();
  });
@@ -87,4 +88,22 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  assert.equal((await (await read('?id='+original.id+'&from=1&to=2')).json()).comparison.evidenceAdded.length,1);
  assert.equal((await read('?id='+original.id+'&from=1&to=2',1)).status,404);
  assert.equal((await verifyPrivateWorkspaceAudit(auditPath)).entries,5);
+ const editUrl=url.replace(/investigations$/,'investigation-edit')+'?id='+original.id;
+ const edit=(data,index)=>fetch(editUrl,{method:'POST',headers:{authorization:'Bearer '+tokens[index],
+  'content-type':'application/json'},body:JSON.stringify(data)});
+ const note={action:'note',expectedRevision:2,body:'Reviewed the evidence'};
+ assert.equal((await edit(note,0)).status,405);
+ assert.equal((await edit(note,3)).status,404);
+ assert.equal((await edit({...note,author:'untrusted'},2)).status,400);
+ const saved=await edit(note,2);
+ assert.equal(saved.status,200);
+ const edited=(await saved.json()).investigation;
+ assert.equal(edited.revision,3);
+ assert.equal(edited.notes[0].author,'alice');
+ assert.equal((await edit(note,2)).status,409);
+ assert.equal((await store.revision(original.id,2)).document.notes.length,0);
+ assert.equal((await edit({action:'update',expectedRevision:3,status:'IN_REVIEW'},2)).status,200);
+ assert.equal((await edit({action:'evidence',expectedRevision:4,label:'New source',url:'https://example.com/new'},2)).status,200);
+ assert.equal((await read('?id='+original.id+'&revision=5')).status,200);
+ assert.equal((await read('?id='+original.id,2)).status,404);
 });
