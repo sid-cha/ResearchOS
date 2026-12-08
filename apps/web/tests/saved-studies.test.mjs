@@ -3,6 +3,7 @@ import test from "node:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { readSavedStudies } from "../services/saved-studies.ts";
 
+import { openPrivateResearch } from "../services/private-research.ts";
 import { readInvestigations } from "../services/investigations.ts";
 
 test("private research routes require a signed, mapped identity before calling the private API", async t => {
@@ -10,6 +11,7 @@ test("private research routes require a signed, mapped identity before calling t
     const audience = "researchos";
     const credential = "a".repeat(43);
     const investigationCredential = "b".repeat(43);
+    const writeCredential = "c".repeat(43);
     const caseId = "CASE-f457d98d-f2b6-444e-9d6e-80d7ce7a76a5";
     Object.assign(process.env, {
         STUDY_IDENTITY_ISSUER: issuer,
@@ -17,6 +19,7 @@ test("private research routes require a signed, mapped identity before calling t
         STUDY_IDENTITY_JWKS_URL: issuer + "/keys",
         STUDY_SUBJECT_CREDENTIALS: JSON.stringify({ researcher: credential }),
         INVESTIGATION_SUBJECT_CREDENTIALS: JSON.stringify({ researcher: investigationCredential }),
+        INVESTIGATION_EDIT_SUBJECT_CREDENTIALS: JSON.stringify({ editor: writeCredential }),
         STUDY_API_ORIGIN: "http://127.0.0.1:8000",
     });
     const { publicKey, privateKey } = await generateKeyPair("RS256");
@@ -32,6 +35,13 @@ test("private research routes require a signed, mapped identity before calling t
         if (url.href === issuer + "/keys") return Response.json({ keys: [jwk] });
         apiCalls++;
         assert.equal(url.origin, "http://127.0.0.1:8000");
+        if (url.pathname === "/api/private-research/investigation-edit") {
+            assert.equal(options.headers.authorization, "Bearer " + writeCredential);
+            assert.equal(options.method, "POST");
+            assert.equal(url.searchParams.get("id"), caseId);
+            assert.deepEqual(JSON.parse(options.body), { action: "note", expectedRevision: 1, body: "Evidence reviewed" });
+            return Response.json({ error: "Conflict" }, { status: 409 });
+        }
         if (url.pathname === "/api/private-research/investigations") {
             assert.deepEqual(options.headers, { authorization: "Bearer " + investigationCredential });
             assert.equal(options.cache, "no-store");
@@ -86,4 +96,11 @@ test("private research routes require a signed, mapped identity before calling t
     assert.equal(detail.history.length, 1);
     assert.deepEqual(detail.comparison.changedFields, ["status"]);
     assert.equal(apiCalls, 10);
+    assert.deepEqual(await openPrivateResearch(mapped, "investigation-edit"), { status: "forbidden" });
+    const editor = await openPrivateResearch(await sign("editor"), "investigation-edit");
+    assert.equal(editor.status, "ok");
+    assert.deepEqual(await editor.request(new URLSearchParams({ id: caseId }), {
+        action: "note", expectedRevision: 1, body: "Evidence reviewed",
+    }), { status: "conflict" });
+    assert.equal(apiCalls, 11);
 });
