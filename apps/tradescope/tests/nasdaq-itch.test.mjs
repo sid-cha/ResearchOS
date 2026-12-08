@@ -7,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {streamNasdaqItchFrames,readNasdaqItchFrames} from '../lib/nasdaq-itch.mjs';
-import {archivePrivateItchPartitions,auditPrivateItchPartitions,benchmarkPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,samplePrivateItchLiquidity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
+import {archivePrivateItchPartitions,attestPrivateItchPartitionIdentity,auditPrivateItchPartitions,benchmarkPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,samplePrivateItchLiquidity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
 import {reviewPrivateItchPartitionStudy,runPrivateItchPartitionStudy} from '../lib/private-itch-partition-study.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from '../lib/market-core.mjs';
 import {encodeMboEvents} from '../lib/mbo-dataset.mjs';
@@ -273,6 +273,12 @@ test('streamed MoldUDP64 partitions check continuity and replay exact 64-bit sou
  const report=await publishPrivateItchPartitions(root,path,settings,{format:'moldudp64',partitionEvents:2});
  const baseline=decodeNasdaqItchDataset(sequencedCapture,settings,{format:'moldudp64'});
  assert.deepEqual(report.source.transport,baseline.normalized.sourceFrames.transport);
+ const identity={provider:'Nasdaq',dataset:'TotalView-ITCH 5.0',providerSymbol:'EXAMPLE',
+  instrument:report.instrument,assetClass:'equity',validFrom:'2025-01-01T00:00:00Z',validTo:null,
+  knownAt:'2025-01-01T00:00:00Z',evidenceRef:'fixture'};
+ const attest=entry=>attestPrivateItchPartitionIdentity(root,settings.datasetId,{schemaVersion:1,entries:[entry]});
+ assert.equal((await attest(identity)).manifestSha256,report.manifestSha256);
+ await assert.rejects(attest({...identity,knownAt:'2025-01-08T00:00:00Z'}),/point-in-time/);
  const replacement=await replayPrivateItchSourceCutoff(root,settings.datasetId,String(sequences+6n));
  assert.equal(replacement.sourceAxis,'moldudp64-message-sequence');
  assert.equal(replacement.sourceFrame,7);

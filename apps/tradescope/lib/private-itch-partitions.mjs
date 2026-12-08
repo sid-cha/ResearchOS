@@ -13,6 +13,7 @@ import {streamNasdaqItchFrames} from './nasdaq-itch.mjs';
 import {createNasdaqItchProjection} from './nasdaq-itch-import.mjs';
 import {boundedRead,privateRoot} from './private-mbo-store.mjs';
 import {createMarketCoreCapabilityProbe,defaultMarketCoreBinary,reconstructMbo,withMarketCoreCheckpointChain} from './market-core.mjs';
+import {createMboIdentityRegistry} from './mbo-identity.mjs';
 import {normalizeMboOrder,simulateMboSweep} from './mbo-simulation.mjs';
 import {topOfBookMetrics} from './mbo-liquidity.mjs';
 import {compareMboReferenceBook,parseMboReferenceBook} from './mbo-reconciliation.mjs';
@@ -199,6 +200,17 @@ export async function describePrivateItchPartitions(root,id){
  const {coverage,instrument,source}=manifest;
  return {id,manifestSha256,sourceSha256:source.sha256,instrument,session:coverage.session,completeMessageDay:coverage.completeMessageDay,
   transportContinuity:source.transportContinuity,sourceThrough:String(source.transport?.lastSequence??coverage.frameCount)};
+}
+
+export async function attestPrivateItchPartitionIdentity(root,id,registryInput){
+ const partition=await describePrivateItchPartitions(root,id);
+ const registry=createMboIdentityRegistry(registryInput);
+ const match=registry.attest({
+  source:{provider:'Nasdaq',dataset:'TotalView-ITCH 5.0'},instrument:partition.instrument,
+  session:partition.session,datasetSha256:partition.manifestSha256
+ },partition.instrument.symbol);
+ return {schemaVersion:1,kind:'private-itch-partition-identity',datasetId:id,
+  manifestSha256:partition.manifestSha256,registrySha256:match.registrySha256,identity:match.identity};
 }
 
 export async function auditPrivateItchPartitions(root,id,{cli=defaultMarketCoreBinary()}={}){

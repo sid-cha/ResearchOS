@@ -3,7 +3,7 @@ import {basename,dirname,join,resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {boundedRead,privateRoot} from './private-mbo-store.mjs';
 import {
- archivePrivateItchPartitions,describePrivateItchPartitions,reconcilePrivateItchPartitions,
+ archivePrivateItchPartitions,attestPrivateItchPartitionIdentity,describePrivateItchPartitions,reconcilePrivateItchPartitions,
  runPrivateItchExecutionSensitivity,verifyPrivateItchPartitionSource
 } from './private-itch-partitions.mjs';
 
@@ -24,10 +24,17 @@ export async function runPrivateItchPartitionStudy(root,planFilename){
  const absolute=resolve(planFilename);
  const directory=await privateRoot(dirname(absolute));
  const plan=JSON.parse(await boundedRead(join(directory,basename(absolute)),64*1024));
- if(!exact(plan,['schemaVersion','hypothesis','holdoutFrom','order','cases','sessions'])||
+ const hasRegistry=plan&&Object.hasOwn(plan,'identityRegistry');
+ if(!exact(plan,['schemaVersion','hypothesis','holdoutFrom','order','cases','sessions',...(hasRegistry?['identityRegistry']:[])])||
+    (hasRegistry&&!pathString(plan.identityRegistry))||
     plan.schemaVersion!==1||typeof plan.hypothesis!=='string'||!plan.hypothesis.trim()||plan.hypothesis.length>500||
     !Array.isArray(plan.cases)||plan.cases.length!==2||!Array.isArray(plan.sessions)||plan.sessions.length<3||plan.sessions.length>5){
   throw new Error('Specify a version 1 study, hypothesis, fixed order, two execution cases and three to five sessions');
+ }
+ let registry;
+ if(hasRegistry){
+  const filename=resolve(directory,plan.identityRegistry);
+  registry=JSON.parse(await boundedRead(join(await privateRoot(dirname(filename)),basename(filename))));
  }
  const ids=new Set(),captures=new Set();
  const sessions=[];
@@ -52,12 +59,13 @@ export async function runPrivateItchPartitionStudy(root,planFilename){
   }
   previousEnd=end;
   first??=manifest;
-  sessions.push({row,manifest,period:sessions.length<holdoutIndex?'training':'holdout'});
+  const identity=registry?await attestPrivateItchPartitionIdentity(root,row.datasetId,registry):null;
+  sessions.push({row,manifest,identity,period:sessions.length<holdoutIndex?'training':'holdout'});
  }
 
  const results=[];
- for(const {row,manifest,period} of sessions){
-  const result={manifest,period,status:'capture-unverified',source:null,reconciliation:null,archive:null,sensitivity:null,
+ for(const {row,manifest,identity,period} of sessions){
+  const result={manifest,period,...(identity?{identity}:{}),status:'capture-unverified',source:null,reconciliation:null,archive:null,sensitivity:null,
    deltaCostTicks:null};
   results.push(result);
   try{
