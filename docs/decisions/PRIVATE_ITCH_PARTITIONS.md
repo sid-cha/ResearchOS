@@ -37,3 +37,5 @@ When the CLI advertises checkpoint-chain support, audit runs continuously in one
 Use `observe STORE ID CONFIG_JSON` to sample published quote and depth features. The configuration has a `depthLevels` count from 1 to 20 and up to 32 increasing `sourceCutoffs` as exact decimal strings. The report includes spread, top-of-book and depth imbalance, and depth levels at the last observed book event through each requested cutoff. Unavailable quote metrics stay null. Depth rows exclude order IDs.
 
 Use `identity STORE ID REGISTRY_JSON` to check the session against the point-in-time instrument identity registry. A study plan can also provide `identityRegistry`. The study then checks that one registry entry covers each session and was known at its start, and binds the registry fingerprints to the evidence.
+
+For gzip-compressed captures use `ingest-gzip` or `ingest-moldudp64-gzip`. Decompression streams into the same frame validation path. The manifest source hash and byte count refer to the original compressed file, so use that file for source verification and independent reference binding.

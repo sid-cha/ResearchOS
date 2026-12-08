@@ -3,6 +3,13 @@ import {reviewPrivateItchPartitionStudy,runPrivateItchPartitionStudy} from '../l
 import {boundedRead,privateRoot} from '../lib/private-mbo-store.mjs';
 import {archivePrivateItchPartitions,attestPrivateItchPartitionIdentity,auditPrivateItchPartitions,benchmarkPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,samplePrivateItchLiquidity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
 
+const ingestFormats={
+ ingest:{format:'payload',compression:'none'},
+ 'ingest-gzip':{format:'payload',compression:'gzip'},
+ 'ingest-moldudp64':{format:'moldudp64',compression:'none'},
+ 'ingest-moldudp64-gzip':{format:'moldudp64',compression:'gzip'}
+};
+
 async function readLocal(filename){
  const path=resolve(filename);
  return boundedRead(join(await privateRoot(dirname(path)),basename(path)),4*1024*1024);
@@ -11,11 +18,11 @@ async function readLocal(filename){
 try{
  const [command,root,...args]=process.argv.slice(2);
  let report;
- if(['ingest','ingest-moldudp64'].includes(command)&&root&&[2,3].includes(args.length)&&
+ if(Object.hasOwn(ingestFormats,command)&&root&&[2,3].includes(args.length)&&
     (args[2]===undefined||/^[1-9][0-9]{0,3}$/.test(args[2]))){
   const [capture,metadata,limit]=args;
   const settings=JSON.parse(await readLocal(metadata));
-  report=await publishPrivateItchPartitions(root,capture,settings,{format:command==='ingest'?'payload':'moldudp64',partitionEvents:limit===undefined?4096:Number(limit)});
+  report=await publishPrivateItchPartitions(root,capture,settings,{...ingestFormats[command],partitionEvents:limit===undefined?4096:Number(limit)});
  }else if(command==='benchmark'&&root&&args.length===1){
   report=await benchmarkPrivateItchPartitions(root,args[0]);
  }else if(command==='audit'&&root&&args.length===1){
@@ -47,7 +54,7 @@ try{
  }else if(command==='source-cutoff'&&root&&args.length===2){
   report=await replayPrivateItchSourceCutoff(root,args[0],args[1]);
  }else{
-  throw new Error('Usage: private-itch-partitions.mjs (ingest|ingest-moldudp64) STORE CAPTURE METADATA [PARTITION_EVENTS] | audit STORE ID | benchmark STORE ID | replay STORE ID SEQUENCE | source-cutoff STORE ID SOURCE_SEQUENCE | reconcile STORE ID REFERENCE_JSON | verify-source STORE ID CAPTURE | archive STORE ID | archive-query STORE ID SOURCE_SEQUENCE | sensitivity STORE ID CONFIG_JSON | study STORE PLAN_JSON | review-study STORE PLAN_JSON EVIDENCE_JSON | observe STORE ID CONFIG_JSON | identity STORE ID REGISTRY_JSON');
+  throw new Error('Usage: private-itch-partitions.mjs (ingest|ingest-gzip|ingest-moldudp64|ingest-moldudp64-gzip) STORE CAPTURE METADATA [PARTITION_EVENTS] | audit STORE ID | benchmark STORE ID | replay STORE ID SEQUENCE | source-cutoff STORE ID SOURCE_SEQUENCE | reconcile STORE ID REFERENCE_JSON | verify-source STORE ID CAPTURE | archive STORE ID | archive-query STORE ID SOURCE_SEQUENCE | sensitivity STORE ID CONFIG_JSON | study STORE PLAN_JSON | review-study STORE PLAN_JSON EVIDENCE_JSON | observe STORE ID CONFIG_JSON | identity STORE ID REGISTRY_JSON');
  }
  process.stdout.write(JSON.stringify(report,null,2)+'\n');
 }catch(error){

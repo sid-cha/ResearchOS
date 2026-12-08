@@ -1,6 +1,7 @@
 import {execFile} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
-import {Readable} from 'node:stream';
+import {PassThrough,Readable} from 'node:stream';
+import {createGunzip} from 'node:zlib';
 import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
@@ -35,6 +36,19 @@ async function persistPrivateFile(filename,bytes){
  finally{await file.close();}
 }
 
+async function* decompressCapture(chunks){
+ const output=new PassThrough();
+ const completion=pipeline(Readable.from(chunks),createGunzip(),output).then(()=>null,error=>error);
+ try{
+  yield* output;
+  const error=await completion;
+  if(error)throw error;
+ }finally{
+  output.destroy();
+  await completion;
+ }
+}
+
 function assertStableCapture(before,after,bytes){
  if(bytes!==before.size||after.size!==before.size||after.mtimeNs!==before.mtimeNs||after.ctimeNs!==before.ctimeNs){
   throw new Error('ITCH capture changed during read');
@@ -43,10 +57,12 @@ function assertStableCapture(before,after,bytes){
 
 
 export async function publishPrivateItchPartitions(root,filename,settings,{
- format='payload',partitionEvents=4096,cli=defaultMarketCoreBinary()
+ format='payload',compression='none',partitionEvents=4096,cli=defaultMarketCoreBinary()
 }={}){
  const projection=createNasdaqItchProjection(settings);
- if(!['payload','moldudp64'].includes(format))throw new Error('Unknown ITCH capture format');
+ if(!['payload','moldudp64'].includes(format)||!['none','gzip'].includes(compression)){
+  throw new Error('Unknown ITCH capture format or compression');
+ }
  if(!datasetId.test(settings.datasetId)||!Number.isInteger(partitionEvents)||partitionEvents<2||partitionEvents>4096){
   throw new Error('Choose a valid study dataset ID and 2 to 4096 events per partition');
  }
@@ -102,8 +118,9 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
    ordinals=[];
   }
 
-  const transportStream=format==='moldudp64'?streamMoldUdpCapture(chunks()):null;
-  for await(const frame of streamNasdaqItchFrames(transportStream?.payloads??chunks())){
+  const source=compression==='gzip'?decompressCapture(chunks()):chunks();
+  const transportStream=format==='moldudp64'?streamMoldUdpCapture(source):null;
+  for await(const frame of streamNasdaqItchFrames(transportStream?.payloads??source)){
    const projected=projection.consume(frame);
    if(events.length+projected.length>partitionEvents)await publish();
    for(const event of projected){
@@ -122,7 +139,7 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
   const manifest={schemaVersion:1,kind:'private-itch-partitions',datasetId:settings.datasetId,
    instrument,
    source:{format:transport?'itch-moldudp64-v1':'itch-file-ordinal-v1',sha256:sourceHash.digest('hex'),bytes:String(sourceBytes),
-    capturedAt:settings.capturedAt,rightsReference:settings.rightsReference,
+    capturedAt:settings.capturedAt,rightsReference:settings.rightsReference,compression,
     transportContinuity:transport?'checked-in-supplied-capture':'unverified',...(transport?{transport}:{})},
    coverage,partitions};
   const report={...manifest,manifestSha256:digest(JSON.stringify(manifest))};

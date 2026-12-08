@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {gzipSync} from 'node:zlib';
 import {mkdtemp,open,readFile,readdir,rm,truncate,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -324,6 +325,19 @@ test('streamed MoldUDP64 partitions check continuity and replay exact 64-bit sou
  await writeFile(path,Buffer.concat([datagram(sequences,prefix),datagram(sequences+7n,[execution])]));
  await assert.rejects(publishPrivateItchPartitions(root,path,{...settings,datasetId:'gap'},{format:'moldudp64',partitionEvents:2}),/discontinuity/);
  assert(!(await readdir(root)).includes('gap'));
+ const packed=join(root,'capture.gz');
+ await writeFile(packed,gzipSync(sequencedCapture));
+ const compressed=await publishPrivateItchPartitions(root,packed,{...settings,datasetId:'gzip-fixture'},
+  {format:'moldudp64',compression:'gzip',partitionEvents:2});
+ assert.equal(compressed.source.compression,'gzip');
+ assert.deepEqual(compressed.source.transport,report.source.transport);
+ assert.notEqual(compressed.source.sha256,report.source.sha256);
+ assert.deepEqual(compressed.partitions,report.partitions);
+ assert.equal((await verifyPrivateItchPartitionSource(root,'gzip-fixture',packed)).matched,true);
+ await writeFile(packed,gzipSync(sequencedCapture).subarray(0,-5));
+ await assert.rejects(publishPrivateItchPartitions(root,packed,{...settings,datasetId:'bad-gzip'},
+  {format:'moldudp64',compression:'gzip',partitionEvents:2}));
+ assert(!(await readdir(root)).includes('bad-gzip'));
 });
 
 test('streamed payload capture ingests beyond the previous 16 MiB limit',
