@@ -109,6 +109,10 @@ export function createCaseStore(filename) {
  }
  const write=fn=>{const p=serial.then(async()=>{await load();const candidate=copy(cache);const result=fn(candidate);await save(candidate);cache=candidate;return copy(result);});serial=p.catch(()=>{});return p;};
  const read=async fn=>{await serial;await load();return copy(fn(cache));};
+ return createCaseRepository({read,write});
+}
+
+export function createCaseRepository({read,write}){
  const find=(d,id)=>{const c=d.cases.find(x=>x.id===id);if(!c)throw err('Investigation not found',404);return c;};
  function normalizeEvent(input){
   if(!input || typeof input!=='object' || Array.isArray(input))throw err('An event record is required');

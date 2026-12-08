@@ -199,3 +199,35 @@ The private `/saved-studies` route shows strategy and stress journals, opens the
 - `STUDY_API_ORIGIN` as the TradeScope origin over HTTPS or numeric loopback HTTP.
 
 The page verifies issuer, audience, signature and expiry on every request. Requests to TradeScope carry the mapped service credential. The browser receives neither the credential mapping nor the service credential. Rehearse against the actual gateway and a private staging journal before hosted rollout.
+
+### Shared investigation repository
+
+This package adds twelve capabilities to the existing investigation workflow:
+
+1. PostgreSQL journals keyed by workspace and owner, reusing the case model.
+2. Transactional revision checks for concurrent case edits.
+3. Versioned, checksum-bearing exports of existing local investigations.
+4. Idempotent staging that rejects conflicting investigation IDs before publishing.
+5. Local-to-staging parity checks using the entire ordered journal.
+6. Export of the staged journal.
+7. Checksum-approved restoration to a new, operator-only local file.
+8. A revision ledger preserving the case, evidence, notes and audit trail at each committed revision.
+9. Revision comparison showing changed fields and added evidence IDs.
+10. Private investigation listing with status and search filters.
+11. Private detail, revision-history and historical-revision reads.
+12. Hash-linked auditing of successful scoped reads when an audit journal is configured.
+
+Run the migration CLI with `RESEARCHOS_INVESTIGATION_STAGING_DATABASE_URL`. Use operator-only input and output directories outside the checkout.
+
+```sh
+umask 077
+node apps/tradescope/scripts/investigation-transfer.mjs export-local /private/cases.json > /private/case-transfer.json
+node apps/tradescope/scripts/investigation-transfer.mjs stage WORKSPACE OWNER /private/case-transfer.json
+node apps/tradescope/scripts/investigation-transfer.mjs verify WORKSPACE OWNER /private/cases.json
+node apps/tradescope/scripts/investigation-transfer.mjs export-stage WORKSPACE OWNER > /private/staged-cases.json
+node apps/tradescope/scripts/investigation-transfer.mjs restore WORKSPACE OWNER /private/restored-cases.json SHA256
+```
+
+The CLI also supports `history WORKSPACE OWNER CASE`, `revision WORKSPACE OWNER CASE REV`, and `compare WORKSPACE OWNER CASE FROM TO`. Imported cases retain the recorded revision and its audit trail. The revision ledger starts at the imported revision because the local file contains only the current document. History returns the latest 100 revision identifiers and fingerprints.
+
+Configure `RESEARCHOS_INVESTIGATION_READ_DATABASE_URL` with a SELECT-only role on the two investigation tables and grant the credential the `investigations` scope with `investigationOwnerId`. `GET /api/private-research/investigations` accepts optional `status` and `search`. Use `?id=CASE_ID`, `?id=CASE_ID&history=1`, or `?id=CASE_ID&revision=N` for a single case. The bearer credential supplies the workspace and owner. TradeScope continues writing investigations to its existing local journal while hosted edit authorization and cutover remain pending.

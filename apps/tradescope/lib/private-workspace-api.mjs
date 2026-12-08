@@ -1,3 +1,5 @@
+import {investigationId} from './investigation-postgres.mjs';
+import {STATUSES} from './cases.mjs';
 import {loadMboExperiment} from './mbo-experiments.mjs';
 import {readPrivateMbo} from './private-mbo-store.mjs';
 import {bearerTokenHash,loadPrivateWorkspacePolicy,workspacePrincipalAt} from './private-workspace-policy.mjs';
@@ -51,7 +53,7 @@ async function runSummary(principal,id) {
 
 export function createPrivateWorkspaceApi({
  policyPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_POLICY,
- auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies
+ auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies,investigations
 }={}) {
  let activeReads=0;
  const audit=auditPath?createPrivateWorkspaceAudit(auditPath):null;
@@ -77,6 +79,30 @@ export function createPrivateWorkspaceApi({
    }
    const id=url.searchParams.get('id');
    const mode=url.searchParams.get('mode');
+   if(route==='investigations'&&investigations&&principal.scopes.has('investigations')){
+    const params=url.searchParams,keys=[...params.keys()];
+    const status=params.get('status')??'ALL',search=params.get('search')??'';
+    const list=!id&&new Set(keys).size===keys.length&&keys.every(key=>['status','search'].includes(key))&&
+     (status==='ALL'||STATUSES.has(status))&&search.length<=100;
+    const revision=params.get('revision');
+    const detail=investigationId.test(id??'')&&(keys.length===1||
+     keys.length===2&&(params.get('history')==='1'||/^[1-9][0-9]{0,14}$/.test(revision??'')));
+    if(list||detail){
+     const {workspaceId,investigationOwnerId}=principal;
+     const store=await investigations({workspaceId,ownerId:investigationOwnerId});
+     let result;
+     try{
+      if(list)result={investigations:await store.list({status,search})};
+      else if(revision)result=await store.revision(id,Number(revision));
+      else if(params.has('history'))result={history:await store.history(id)};
+      else result={investigation:await store.get(id)};
+     }catch(error){if(error.status!==404)throw error;}
+     if(result){
+      if(audit)await audit({workspaceId,investigationOwnerId,operation:route,runId:id});
+      reply(res,200,{schemaVersion:1,...result});return true;
+     }
+    }
+   }
    if(route==='saved-studies'&&savedStudies&&principal.scopes.has('saved-studies')&&
       url.searchParams.size===1&&(studyModes.has(mode)||studyId.test(id??''))) {
     const {workspaceId,studyOwnerId}=principal;

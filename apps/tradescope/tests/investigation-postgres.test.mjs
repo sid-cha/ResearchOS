@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
+import test from 'node:test';
+import pg from 'pg';
+import {createCaseStore} from '../lib/cases.mjs';
+import {createPostgresInvestigationStore,prepareInvestigationSchema} from '../lib/investigation-postgres.mjs';
+import {createPrivateWorkspaceApi} from '../lib/private-workspace-api.mjs';
+import {verifyPrivateWorkspaceAudit} from '../lib/private-workspace-audit.mjs';
+
+const database=process.env.RESEARCHOS_STUDY_TEST_DATABASE_URL;
+const cli=fileURLToPath(new URL('../scripts/investigation-transfer.mjs',import.meta.url));
+const exec=promisify(execFile);
+
+test('investigation migration, revision ledger and owner-scoped HTTP reads share the existing case model',
+ {skip:!database},async t=>{
+ const pool=new pg.Pool({connectionString:database});
+ const workspaceId=randomUUID();
+ const root=await mkdtemp(join(tmpdir(),'researchos-investigation-'));
+ t.after(async()=>{
+  try{
+   await pool.query('DELETE FROM researchos_investigation_revisions WHERE workspace=$1',[workspaceId]);
+   await pool.query('DELETE FROM researchos_investigation_journals WHERE workspace=$1',[workspaceId]);
+  }finally{await pool.end();await rm(root,{recursive:true,force:true});}
+ });
+ await prepareInvestigationSchema(pool);
+ const journal=join(root,'cases.json'),transfer=join(root,'transfer.json');
+ const local=createCaseStore(journal);
+ const original=await local.create({symbol:'AAPL',event:{id:'event-1',headline:'Fixture event',source:'Fixture'}});
+ const command=async(...args)=>JSON.parse((await exec(process.execPath,[cli,...args],{
+  env:{...process.env,RESEARCHOS_INVESTIGATION_STAGING_DATABASE_URL:database}
+ })).stdout);
+ const snapshot=await command('export-local',journal);
+ await writeFile(transfer,JSON.stringify(snapshot),{mode:0o600});
+ assert.deepEqual(await command('stage',workspaceId,'alice',transfer),{imported:1,alreadyPresent:0});
+ assert.deepEqual(await command('stage',workspaceId,'alice',transfer),{imported:0,alreadyPresent:1});
+ assert.equal((await command('verify',workspaceId,'alice',journal)).verified,true);
+ const restore=join(root,'restored.json');
+ await assert.rejects(command('restore',workspaceId,'alice',restore,'0'.repeat(64)),/approved checksum/);
+ await command('restore',workspaceId,'alice',restore,snapshot.snapshotSha256);
+ assert.deepEqual(await createCaseStore(restore).get(original.id),original);
+ await assert.rejects(command('restore',workspaceId,'alice',restore,snapshot.snapshotSha256),/EEXIST/);
+
+ const store=createPostgresInvestigationStore(pool,{workspaceId,ownerId:'alice'});
+ const otherConnection=createPostgresInvestigationStore(pool,{workspaceId,ownerId:'alice'});
+ const race=await Promise.allSettled([
+  store.addEvidence(original.id,{expectedRevision:1,url:'https://example.com/evidence',label:'Citation'}),
+  otherConnection.addEvidence(original.id,{expectedRevision:1,url:'https://example.com/second',label:'Second'})
+ ]);
+ assert.equal(race.filter(row=>row.status==='fulfilled').length,1);
+ assert.equal(race.find(row=>row.status==='rejected').reason.status,409);
+ assert.deepEqual((await store.revision(original.id,1)).document,original);
+ assert.deepEqual((await store.history(original.id)).map(row=>row.revision),[2,1]);
+ assert.equal((await store.compare(original.id,1,2)).evidenceAdded.length,1);
+ await assert.rejects(store.importSnapshot(snapshot),{status:409});
+ assert.deepEqual((await store.get(original.id)).evidence.length,1);
+
+ const tokens=[randomBytes(32).toString('base64url'),randomBytes(32).toString('base64url')];
+ const policyPath=join(root,'policy.json'),auditPath=join(root,'audit.jsonl');
+ await writeFile(policyPath,JSON.stringify({schemaVersion:1,workspaces:[{
+  id:workspaceId,dataRoot:root,runRoot:root,grants:[],credentials:tokens.map((token,index)=>({
+   tokenSha256:createHash('sha256').update(token).digest('hex'),scopes:['investigations'],
+   investigationOwnerId:index?'bob':'alice'
+  }))
+ }]}),{mode:0o600});
+ const api=createPrivateWorkspaceApi({policyPath,auditPath,investigations:scope=>createPostgresInvestigationStore(pool,scope)});
+ const server=createServer(async(req,res)=>{
+  if(!await api(req,res,new URL(req.url,'http://localhost')))res.writeHead(404).end();
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const url='http://127.0.0.1:'+server.address().port+'/api/private-research/investigations';
+ const read=(query='',index=0)=>fetch(url+query,{headers:{authorization:'Bearer '+tokens[index]}});
+ assert.equal((await fetch(url)).status,401);
+ assert.deepEqual((await (await read('?status=OPEN&search=aapl')).json()).investigations.map(row=>row.id),[original.id]);
+ assert.equal((await read('?id='+original.id,1)).status,404);
+ assert.equal((await read('?ownerId=alice')).status,404);
+ assert.equal((await (await read('?id='+original.id)).json()).investigation.revision,2);
+ assert.equal((await (await read('?id='+original.id+'&history=1')).json()).history.length,2);
+ assert.equal((await (await read('?id='+original.id+'&revision=1')).json()).document.revision,1);
+ assert.equal((await verifyPrivateWorkspaceAudit(auditPath)).entries,4);
+});
