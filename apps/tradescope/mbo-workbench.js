@@ -371,6 +371,33 @@ function renderPrivateValidation(evidence){
     row.sequence,row.matched?'Matched':'Mismatch',row.differences.join(', ')||'—'])));
  }
 }
+function renderPartitionStudy(evidence){
+ const {sessions,training,holdout,instrument}=evidence;
+ if(!['supplied-evidence-matched','incomplete'].includes(evidence.status)||
+    !Array.isArray(sessions)||sessions.length<3||sessions.length>5||
+    !training||!holdout||typeof instrument?.id!=='string'||typeof evidence.hypothesis!=='string'){
+  throw Error('Invalid partition study report.');
+ }
+ const summary=period=>period.comparablePairs+' of '+period.sessions+' comparable';
+ privateStatus.textContent=evidence.status==='supplied-evidence-matched'
+  ?'Supplied capture, queue and archive evidence matched.':'Some sessions could not be verified.';
+ privateOut.append(element('p',evidence.hypothesis),metrics([
+  ['Instrument',instrument.id],['Holdout starts',evidence.holdoutFrom],
+  ['Training pairs',summary(training)],['Holdout pairs',summary(holdout)],
+  ['Training cost difference (tick × shares)',training.totalDeltaCostTicks??'Unavailable'],
+  ['Holdout cost difference (tick × shares)',holdout.totalDeltaCostTicks??'Unavailable']
+ ]),table(['Session','Period','Evidence','Transport','Variant cost difference (tick × shares)'],
+  sessions.map(row=>[row.manifest.id,row.period,row.status.replaceAll('-',' '),
+   row.manifest.transportContinuity==='checked-in-supplied-capture'?'Checked within capture':'Unverified',
+   row.deltaCostTicks??'Unavailable'])));
+ const rows=sessions.flatMap(row=>(row.sensitivity?.cases??[]).map(item=>[
+  row.manifest.id,item.name,item.latencyNs,item.order.feeBps,item.result.sequence??'Unavailable',
+  item.result.simulation?.filledQuantity??'Unavailable',
+  item.result.simulation?.feeTicks??'Unavailable'
+ ]));
+ if(rows.length)privateOut.append(element('h3','Execution cases'),
+  table(['Session','Case','Latency (ns)','Fee (bps)','Sequence','Shares filled','Net fee (tick × shares)'],rows));
+}
 clearPrivate.addEventListener('click',()=>{
  privateFile.value='';
  clearPrivateReport();
@@ -389,6 +416,10 @@ privateFile.addEventListener('change',async()=>{
   if(generation!==privateGeneration)return;
   if(evidence.kind==='private-mbo-catalog-status'){
    renderPrivateCatalog(evidence);
+   return;
+  }
+  if(evidence.kind==='private-itch-partition-study'){
+   renderPartitionStudy(evidence);
    return;
   }
   if(evidence.kind==='private-itch-validation'){
