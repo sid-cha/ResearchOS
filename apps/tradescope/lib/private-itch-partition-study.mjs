@@ -93,3 +93,40 @@ export async function runPrivateItchPartitionStudy(root,planFilename){
   training:summarize(results,'training'),holdout:summarize(results,'holdout')};
  return {...evidence,evidenceSha256:fingerprint(evidence)};
 }
+
+export async function reviewPrivateItchPartitionStudy(root,planFilename,evidenceFilename){
+ const absolute=resolve(evidenceFilename);
+ const directory=await privateRoot(dirname(absolute));
+ const {evidenceSha256,...expected}=JSON.parse(await boundedRead(join(directory,basename(absolute)),8*1024*1024));
+ if(expected.kind!=='private-itch-partition-study'||expected.schemaVersion!==1||
+    evidenceSha256!==fingerprint(expected)){
+  throw new Error('Invalid partition study evidence fingerprint');
+ }
+ const replayed=await runPrivateItchPartitionStudy(root,planFilename);
+ const matched=replayed.evidenceSha256===evidenceSha256;
+ const controls=[];
+ if(matched&&replayed.status==='supplied-evidence-matched'){
+  for(const row of replayed.sessions){
+   const {fromSource,throughSource}=row.sensitivity;
+   const fixed={order:replayed.order,fromSource,throughSource};
+   const rerun=await runPrivateItchExecutionSensitivity(root,row.manifest.id,{
+    ...fixed,cases:[
+     {name:'zero-fee',latencyNs:'0',feeBps:0},
+     {name:'one-bp',latencyNs:'0',feeBps:1},
+     {name:'after-cutoff',latencyNs:'86400000000000',feeBps:0}
+    ]
+   });
+   const [zero,fee,late]=rerun.cases.map(item=>item.result);
+   const fillParity=zero.status==='evaluated'&&fee.status==='evaluated'&&zero.sequence===fee.sequence&&
+    isDeepStrictEqual(zero.simulation.fills,fee.simulation.fills);
+   const feeMonotonicity=fillParity&&fee.simulation.feeTicks>=zero.simulation.feeTicks;
+   controls.push({datasetId:row.manifest.id,period:row.period,evidenceSha256:rerun.evidenceSha256,
+    fillParity,feeMonotonicity,postCutoffAbstention:late.status==='arrival-outside-observed-window'});
+  }
+ }
+ const status=!matched?'evidence-mismatch':replayed.status!=='supplied-evidence-matched'?'incomplete':
+  controls.every(row=>row.fillParity&&row.feeMonotonicity&&row.postCutoffAbstention)?'controls-passed':'controls-failed';
+ const evidence={schemaVersion:1,kind:'private-itch-partition-study-review',status,studySha256:evidenceSha256,
+  replayedStudySha256:replayed.evidenceSha256,controls,scope:'deterministic-reproduction-and-execution-controls'};
+ return {...evidence,evidenceSha256:fingerprint(evidence)};
+}

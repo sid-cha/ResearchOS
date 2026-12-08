@@ -27,3 +27,5 @@ The study verifies exact original bytes, the end-of-messages marker, independent
 Open the study JSON in Quant Lab’s private research file viewer to inspect the training and holdout coverage, per-session evidence, and modeled fills locally.
 
 The native CLI supports checkpoints with up to 32,768 open orders while keeping each replay input partition at 4,096 events. Ingest checks the engine capability and stops before publishing a checkpoint the running build cannot restore.
+
+Use `review-study STORE PLAN_JSON EVIDENCE_JSON` to reproduce a previous report and run fixed zero-fee, higher-fee, and post-cutoff controls. The review checks fill parity for fee-only changes and expects abstention when modeled arrival is beyond the cutoff. A changed report or source, incomplete evidence, or failed control exits nonzero.

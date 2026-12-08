@@ -8,7 +8,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {streamNasdaqItchFrames,readNasdaqItchFrames} from '../lib/nasdaq-itch.mjs';
 import {archivePrivateItchPartitions,auditPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
-import {runPrivateItchPartitionStudy} from '../lib/private-itch-partition-study.mjs';
+import {reviewPrivateItchPartitionStudy,runPrivateItchPartitionStudy} from '../lib/private-itch-partition-study.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from '../lib/market-core.mjs';
 import {encodeMboEvents} from '../lib/mbo-dataset.mjs';
 import {decodeNasdaqItchDataset} from '../lib/nasdaq-itch-import.mjs';
@@ -385,12 +385,19 @@ test('partition study verifies original captures, separates holdout and withhold
  assert.deepEqual(report.training,{sessions:2,verifiedSessions:2,comparablePairs:2,totalDeltaCostTicks:'20100'});
  assert.deepEqual(report.holdout,{sessions:1,verifiedSessions:1,comparablePairs:1,totalDeltaCostTicks:'10050'});
  assert(!JSON.stringify(report).includes(root));
+ const evidencePath=join(root,'evidence.json');
+ await writeFile(evidencePath,JSON.stringify(report));
+ const review=await reviewPrivateItchPartitionStudy(root,filename,evidencePath);
+ assert.equal(review.status,'controls-passed');
+ assert.equal(review.controls.length,3);
+ assert(review.controls.every(row=>row.fillParity&&row.feeMonotonicity&&row.postCutoffAbstention));
  await writeFile(join(root,sessions[2].capture),'wrong bytes');
  const partial=await runPrivateItchPartitionStudy(root,filename);
  assert.equal(partial.status,'incomplete');
  assert.equal(partial.sessions[2].status,'source-mismatch');
  assert.equal(partial.holdout.totalDeltaCostTicks,null);
  assert.deepEqual(partial.training,report.training);
+ assert.equal((await reviewPrivateItchPartitionStudy(root,filename,evidencePath)).status,'evidence-mismatch');
 });
 
 test('partition replay restores checkpoints with more open orders than one event partition',
