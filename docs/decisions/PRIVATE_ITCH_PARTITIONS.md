@@ -25,3 +25,5 @@ Use `study STORE PLAN_JSON` to run a descriptive paired execution study over thr
 The study verifies exact original bytes, the end-of-messages marker, independent queue checkpoints, and the archive before running the execution comparison. A cost delta includes price and fees only where both arms fill the full requested quantity. Positive deltas are adverse to the order side. The report gives separate training and holdout totals and withholds a total when any pair is unavailable. Capture paths are excluded. The report records the supplied evidence and describes the two fixed cases without fitting a model or claiming statistical significance.
 
 Open the study JSON in Quant Lab’s private research file viewer to inspect the training and holdout coverage, per-session evidence, and modeled fills locally.
+
+The native CLI supports checkpoints with up to 32,768 open orders while keeping each replay input partition at 4,096 events. Ingest checks the engine capability and stops before publishing a checkpoint the running build cannot restore.

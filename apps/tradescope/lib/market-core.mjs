@@ -88,6 +88,8 @@ export function createMarketCoreCapabilityProbe(cli = defaultMarketCoreBinary())
   const {partitionAuditVersion,maxAuditPartitions} = output;
   const audit = partitionAuditVersion===1 && Number.isSafeInteger(maxAuditPartitions) && maxAuditPartitions>0
    ? {partitionAuditVersion,maxAuditPartitions} : {};
-  return {protocolVersion,checkpointVersion,maxEvents,maxFrames,...audit};
+  const checkpointCapacity=Number.isSafeInteger(output.maxCheckpointOrders)&&output.maxCheckpointOrders>0
+   ? {maxCheckpointOrders:output.maxCheckpointOrders} : {};
+  return {protocolVersion,checkpointVersion,maxEvents,maxFrames,...audit,...checkpointCapacity};
  }});
 }

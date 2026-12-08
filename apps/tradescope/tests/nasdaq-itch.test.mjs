@@ -392,3 +392,17 @@ test('partition study verifies original captures, separates holdout and withhold
  assert.equal(partial.holdout.totalDeltaCostTicks,null);
  assert.deepEqual(partial.training,report.training);
 });
+
+test('partition replay restores checkpoints with more open orders than one event partition',
+ {skip:!process.env.REQUIRE_MARKET_CORE},async t=>{
+ const root=await mkdtemp(join(tmpdir(),'itch-deep-book-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const path=join(root,'deep.bin');
+ const orders=Array.from({length:4100},(_,i)=>add(i+3,1,i+1,'B',1,'EXAMPLE',1000000));
+ await writeFile(path,Buffer.concat([system(1,'O'),directory(2,1,'EXAMPLE'),...orders,system(4200,'C')]));
+ const report=await publishPrivateItchPartitions(root,path,settings,{partitionEvents:2050});
+ assert.equal(report.partitions.length,3);
+ const snapshot=await replayPrivateItchSourceCutoff(root,settings.datasetId,String(orders.length+3));
+ assert.equal(snapshot.book.bids[0].orders.length,4100);
+ assert.equal((await auditPrivateItchPartitions(root,settings.datasetId)).throughSequence,4101);
+});

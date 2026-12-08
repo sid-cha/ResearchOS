@@ -161,7 +161,7 @@ void OrderBook::restore(const Snapshot& checkpoint) {
                 Event event{checkpoint.sequence, checkpoint.event_time_ns, Action::add,
                     order.id, side, level.price_ticks, order.quantity};
                 validate(event);
-                if (++order_count > 4096 || restored.locations_.contains(order.id)) {
+                if (++order_count > max_checkpoint_orders || restored.locations_.contains(order.id)) {
                     throw std::invalid_argument("Duplicate or excessive checkpoint orders");
                 }
                 restored.add(event);

@@ -11,7 +11,7 @@ import {streamMoldUdpCapture} from './nasdaq-moldudp64.mjs';
 import {streamNasdaqItchFrames} from './nasdaq-itch.mjs';
 import {createNasdaqItchProjection} from './nasdaq-itch-import.mjs';
 import {boundedRead,privateRoot} from './private-mbo-store.mjs';
-import {defaultMarketCoreBinary,reconstructMbo} from './market-core.mjs';
+import {createMarketCoreCapabilityProbe,defaultMarketCoreBinary,reconstructMbo} from './market-core.mjs';
 import {normalizeMboOrder,simulateMboSweep} from './mbo-simulation.mjs';
 import {topOfBookMetrics} from './mbo-liquidity.mjs';
 import {compareMboReferenceBook,parseMboReferenceBook} from './mbo-reconciliation.mjs';
@@ -50,6 +50,11 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
     !settings.rightsReference.trim()||settings.rightsReference.length>160||/[\x00-\x1f\x7f]/.test(settings.rightsReference)){
   throw new Error('Use an exact UTC capture timestamp and a bounded rights reference');
  }
+ const capability=await createMarketCoreCapabilityProbe(cli)();
+ if(capability.status!=='available'||partitionEvents>capability.maxEvents){
+  throw new Error('Build a compatible MarketCore CLI for the selected partition size');
+ }
+ const maxCheckpointOrders=capability.maxCheckpointOrders??capability.maxEvents;
  const target=join(await privateRoot(root),settings.datasetId);
  const file=await openCapture(filename);
  let created=false;
@@ -73,6 +78,8 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
    if(partitions.length>=8192)throw new Error('ITCH study exceeds the partition count limit');
    const [next]=await reconstructMbo(cli,encodeMboEvents(events),[events.at(-1)],checkpoint);
    if(next.status!=='ready')throw new Error('MarketCore did not produce a ready checkpoint');
+   const openOrders=[...next.bids,...next.asks].reduce((count,level)=>count+level.orders.length,0);
+   if(openOrders>maxCheckpointOrders)throw new Error('MarketCore checkpoint exceeds the supported open-order count');
    const index=partitions.length+1;
    const name='part-'+index+'.json';
    const record={schemaVersion:1,index,previousSha256,events,ordinals,checkpoint:next};
@@ -386,11 +393,9 @@ export async function runPrivateItchExecutionSensitivity(root,id,configuration,{
   }
   if(cutoffs.size){
    const prior=i===0?null:(await readPartition(session,i-1)).checkpoint;
-   const indices=[...cutoffs.keys()];
-   const books=await reconstructMbo(cli,encodeMboEvents(events.slice(0,indices.at(-1)+1)),
-    indices.map(index=>events[index]),prior);
-   for(const [index,book] of books.entries()){
-    for(const caseIndex of cutoffs.get(indices[index])){
+   for(const [index,caseIndices] of cutoffs){
+    const [book]=await reconstructMbo(cli,encodeMboEvents(events.slice(0,index+1)),[events[index]],prior);
+    for(const caseIndex of caseIndices){
      results[caseIndex].status='evaluated';
      results[caseIndex].book=topOfBookMetrics(book);
      results[caseIndex].simulation=simulateMboSweep(book,assumptions[caseIndex].order);

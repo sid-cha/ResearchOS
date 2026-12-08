@@ -130,7 +130,7 @@ Snapshot read_checkpoint(Line& buffer) {
         throw std::invalid_argument("Unknown checkpoint format");
     }
     const auto count = header[4] == "0" ? 0 : integer(header[4]);
-    if (count > static_cast<std::int64_t>(max_events)) throw std::invalid_argument("Checkpoint order limit exceeded");
+    if (count > static_cast<std::int64_t>(max_checkpoint_orders)) throw std::invalid_argument("Checkpoint order limit exceeded");
     Snapshot snapshot{integer(header[1]),integer(header[2]),header[3] == "ready",{},{}};
     for (std::int64_t i = 0; i < count; ++i) {
         const auto row = fields<4>(read_line(buffer));
@@ -209,7 +209,8 @@ int main(int argc, char** argv) {
         if (mode == "--capabilities" && argc == 2) {
             std::cout << R"({"schemaVersion":1,"engine":"market-core-cpp","engineVersion":")"
                       << MARKET_CORE_VERSION
-                      << R"(","protocolVersion":1,"checkpointVersion":1,"partitionAuditVersion":1,"maxAuditPartitions":8,"maxEvents":4096,"maxFrames":128})"
+                      << R"(","protocolVersion":1,"checkpointVersion":1,"partitionAuditVersion":1,"maxAuditPartitions":8,"maxEvents":4096,"maxFrames":128,"maxCheckpointOrders":)"
+                      << max_checkpoint_orders << '}'
                       << '\n';
             return 0;
         }
