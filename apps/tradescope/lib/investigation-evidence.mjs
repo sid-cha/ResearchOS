@@ -87,9 +87,10 @@ export function createInvestigationEvidenceStore(pool,{workspaceId,ownerId}){
    if(!result.rowCount)throw fail('Evidence revision unavailable',404);
    return decode(result.rows[0]);
   },
-  async search({asOf,symbol='',source='',eventId='',limit=50}={}){
+  async search({asOf,symbol='',source='',eventId='',caseFilter='',limit=50}={}){
    const cutoff=timestamp(asOf);
    if(!cutoff||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(asOf)||
+      (caseFilter!==''&&!caseId.test(caseFilter))||
       ![symbol,source,eventId].every(value=>typeof value==='string'&&value.length<=160)||
       !Number.isInteger(limit)||limit<1||limit>100)throw fail('Invalid evidence search filters');
    const result=await pool.query(`
@@ -97,12 +98,12 @@ export function createInvestigationEvidenceStore(pool,{workspaceId,ownerId}){
       SELECT DISTINCT ON (case_id,evidence_id) case_id,case_revision,ordinal,document,fingerprint,available_at
       FROM researchos_investigation_evidence
       WHERE ${scoped} AND available_at<=$3 AND ($4='' OR symbol=$4)
-       AND ($5='' OR source=$5) AND ($6='' OR document::jsonb->>'eventId'=$6)
+       AND ($5='' OR source=$5) AND ($6='' OR document::jsonb->>'eventId'=$6) AND ($8='' OR case_id=$8)
       ORDER BY case_id,evidence_id,case_revision DESC,ordinal
     )
     SELECT ordinal,document,fingerprint FROM eligible
     ORDER BY available_at DESC,case_id,case_revision DESC,ordinal LIMIT $7
-   `,[...keys,cutoff,symbol,source,eventId,limit+1]);
+   `,[...keys,cutoff,symbol,source,eventId,limit+1,caseFilter]);
    return {asOf:cutoff,truncated:result.rows.length>limit,evidence:result.rows.slice(0,limit).map(decode)};
   }
  };

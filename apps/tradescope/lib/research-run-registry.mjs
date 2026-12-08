@@ -65,10 +65,10 @@ export function createResearchRunRegistry(pool,archive,{workspaceId,ownerId}){
  }
  return {
   get,
-  async list(kind=''){
+  async list(kind='',caseFilter=''){
    if(kind&&!['replay','strategy','stress','event-study','event-execution-study'].includes(kind))throw fail('Invalid research run type');
    const {rows}=await pool.query('SELECT id,document FROM researchos_run_registry WHERE '+where+
-    " AND ($3='' OR kind=$3) ORDER BY as_of DESC,id LIMIT 50",[...keys,kind]);
+    " AND ($3='' OR kind=$3) AND ($4='' OR EXISTS (SELECT 1 FROM jsonb_array_elements(document::jsonb->'evidence') link WHERE link->>'caseId'=$4)) ORDER BY as_of DESC,id LIMIT 50",[...keys,kind,caseFilter]);
    return rows.map(row=>decode(row,row.id));
   },
   async register({name,asOf,report,evidence=[]}={}){

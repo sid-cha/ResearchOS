@@ -49,6 +49,17 @@ export function createResearchJobQueue(pool,{workspaceId,ownerId}){
    [...keys,randomUUID(),JSON.stringify(payload),intervalMinutes]);
    return result.rows[0];
   },
+  async listSchedules(){
+   return (await pool.query(`SELECT id,payload,interval_minutes,next_run_at,enabled
+    FROM researchos_screen_schedules WHERE ${where} ORDER BY next_run_at,id LIMIT 100`,keys)).rows;
+  },
+  async resumeSchedule(id){
+   if(!uuid.test(id??''))throw new Error('Invalid schedule ID');
+   const result=await pool.query(`UPDATE researchos_screen_schedules SET enabled=true,
+    next_run_at=CASE WHEN enabled THEN next_run_at ELSE now() END
+    WHERE ${where} AND id=$3 RETURNING id,enabled`,[...keys,id]);
+   return result.rows[0]??null;
+  },
   async pauseSchedule(id){
    if(!uuid.test(id??''))throw new Error('Invalid schedule ID');
    const result=await pool.query(`UPDATE researchos_screen_schedules SET enabled=false

@@ -46,6 +46,8 @@ export default async function InvestigationsPage({
         <nav aria-label="Research navigation" className="mb-6 flex gap-4 text-sm underline underline-offset-4">
             <a href="/">ResearchOS</a>
             {id && <a href="/investigations">All investigations</a>}
+            {typeof searchParams.alert === "string" && /^ALERT-[a-f0-9-]{36}$/.test(searchParams.alert) &&
+                <a href={"/alerts?" + new URLSearchParams({ id: searchParams.alert })}>Back to alert</a>}
         </nav>
         <h1 className="mb-5 text-3xl font-semibold tracking-tight">{document?.title ?? "Investigations"}</h1>
         {result.status !== "ok" ? <p>{messages[result.status]}</p> : result.view === "list" ? (
@@ -124,6 +126,12 @@ export default async function InvestigationsPage({
                         </form>
                     </div>
                 </details>}
+                <div className="flex flex-wrap gap-4 text-sm underline">
+                    <a href={"/evidence?" + new URLSearchParams({
+                        caseFilter: result.document.id, asOf: result.document.updatedAt,
+                    })}>Find this case’s evidence</a>
+                    <a href={"/research-runs?" + new URLSearchParams({ caseFilter: result.document.id })}>Related research runs</a>
+                </div>
                 {result.document.summary && <p className="whitespace-pre-wrap">{result.document.summary}</p>}
                 <section>
                     <h2 className="mb-2 text-xl font-semibold">Evidence</h2>

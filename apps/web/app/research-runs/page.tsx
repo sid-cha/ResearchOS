@@ -10,11 +10,13 @@ type Detail = { run?: Run; runs?: Run[]; review?: { status: string; reviewId: st
     checks: { fingerprint: string; integrity: boolean; availableAtCutoff: boolean }[] };
     decisions?: { sha256: string; disposition: string; note: string }[] };
 
-export default async function ResearchRunsPage({ searchParams }: { searchParams: { id?: string | string[] } }) {
+export default async function ResearchRunsPage({ searchParams }: { searchParams: { id?: string | string[]; caseFilter?: string } }) {
     const access = await openPrivateResearch(headers().get("x-researchos-identity"), "research-runs");
     const id = searchParams.id;
+    const caseFilter = typeof searchParams.caseFilter === "string" && /^CASE-[a-f0-9-]{36}$/.test(searchParams.caseFilter)
+        ? searchParams.caseFilter : undefined;
     const result = access.status !== "ok" ? access :
-        id === undefined ? await access.request(new URLSearchParams()) :
+        id === undefined ? await access.request(new URLSearchParams(caseFilter ? { caseFilter } : {})) :
         typeof id === "string" && /^[a-f0-9]{64}$/.test(id)
             ? await access.request(new URLSearchParams({ id })) : { status: "missing" };
     const detail = result.status === "ok" && "body" in result ? result.body as Detail : undefined;
@@ -22,7 +24,8 @@ export default async function ResearchRunsPage({ searchParams }: { searchParams:
     return <main className="mx-auto min-h-screen max-w-4xl px-6 py-12">
         <nav className="flex gap-4 text-sm underline">
             <a href="/">ResearchOS</a>
-            {id && <a href="/research-runs">All runs</a>}
+            {id && <a href={caseFilter ? "/research-runs?" + new URLSearchParams({ caseFilter }) : "/research-runs"}>Back to runs</a>}
+            {caseFilter && <a href={"/investigations?" + new URLSearchParams({ id: caseFilter })}>Back to investigation</a>}
         </nav>
         <h1 className="my-5 text-3xl font-semibold tracking-tight">{detail?.run?.name ?? "Research runs"}</h1>
         {detail?.run ? <article className="space-y-6">
@@ -57,7 +60,7 @@ export default async function ResearchRunsPage({ searchParams }: { searchParams:
             </section>
         </article> : detail?.runs?.length ? <ul className="divide-y divide-gray-500">
             {detail.runs.map(run => <li className="py-3" key={run.id}>
-                <a className="font-medium underline" href={"/research-runs?" + new URLSearchParams({ id: run.id })}>{run.name}</a>
+                <a className="font-medium underline" href={"/research-runs?" + new URLSearchParams({ id: run.id, ...(caseFilter ? { caseFilter } : {}) })}>{run.name}</a>
                 <p className="text-sm">{run.kind} · {run.asOf}</p>
             </li>)}
         </ul> : <p role="status">{detail ? "No registered runs." :

@@ -1,3 +1,4 @@
+import {createResearchJobQueue} from './lib/research-jobs.mjs';
 import {createResearchRunRegistry} from './lib/research-run-registry.mjs';
 import {createSharedResearchStore} from './lib/shared-research.mjs';
 import {createInvestigationEvidenceStore} from './lib/investigation-evidence.mjs';
@@ -231,6 +232,13 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   researchRuns:investigationReadDatabase?async scope=>{
    const pool=await privateDatabasePool(investigationReadDatabase);
    return createResearchRunRegistry(pool,createInvestigationEvidenceStore(pool,scope),scope);
+  }:undefined,
+  researchOperations:investigationReadDatabase?async scope=>
+   createResearchJobQueue(await privateDatabasePool(investigationReadDatabase),scope):undefined,
+  researchOperationsWrite:investigationWriteDatabase?async scope=>{
+   const pool=await privateDatabasePool(investigationWriteDatabase,false);
+   return {...createSharedResearchStore(pool,scope),jobs:createResearchJobQueue(pool,scope),
+    investigations:createPostgresInvestigationStore(pool,scope,{requireActive:true})};
   }:undefined,
   sharedResearch:investigationReadDatabase?async scope=>
    createSharedResearchStore(await privateDatabasePool(investigationReadDatabase),scope):undefined,
