@@ -47,3 +47,5 @@ The Jira checkpoint from December 7, 2026 records KAN-186 as In Progress. Review
 
 
 The private workspace API now has an optional saved-study read scope (KAN-104, KAN-124). See `private-workspace-api.mjs`, `private-workspace-policy.mjs`, `private-workspace-audit.mjs`, and the policy schema. Service credentials bind reads to one workspace and study owner. HTTP regression coverage checks anonymous and unscoped requests, cross-owner and cross-workspace reads, write refusal, cache headers, and audit failure. Hosted user identity and Next.js workflow parity remain open.
+
+The Next.js shell adds a read-only saved-study view under KAN-104 and KAN-124. It verifies a gateway assertion and resolves the verified subject to an owner-scoped TradeScope credential server-side. Integration tests cover missing, invalid, expired, wrong-audience and unmapped identities, plus successful list and detail requests. A rehearsal with the actual gateway and a private staged journal remains open.
