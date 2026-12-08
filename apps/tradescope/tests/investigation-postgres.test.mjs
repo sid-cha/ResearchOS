@@ -70,7 +70,8 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
   }))
  }]}),{mode:0o600});
  const repository=scope=>createPostgresInvestigationStore(pool,scope);
- const api=createPrivateWorkspaceApi({policyPath,auditPath,investigations:repository,investigationEdits:repository});
+ const api=createPrivateWorkspaceApi({policyPath,auditPath,investigations:repository,
+  investigationEdits:scope=>createPostgresInvestigationStore(pool,scope,{requireActive:true})});
  const server=createServer(async(req,res)=>{
   if(!await api(req,res,new URL(req.url,'http://localhost')))res.writeHead(404).end();
  });
@@ -93,7 +94,15 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
   'content-type':'application/json'},body:JSON.stringify(data)});
  const note={action:'note',expectedRevision:2,body:'Reviewed the evidence'};
  assert.equal((await edit(note,0)).status,405);
- assert.equal((await edit(note,3)).status,404);
+ assert.equal((await edit(note,2)).status,403);
+ await assert.rejects(command('activate',workspaceId,'alice','0'.repeat(64)),/changed since approval/);
+ const approval=await command('authority',workspaceId,'alice');
+ assert.equal(approval.active,false);
+ await command('activate',workspaceId,'alice',approval.snapshotSha256);
+ assert.equal((await command('authority',workspaceId,'alice')).active,true);
+ assert.equal((await edit(note,3)).status,403);
+ await assert.rejects(command('restore',workspaceId,'alice',join(root,'active.json'),approval.snapshotSha256),/Pause hosted writes/);
+ await assert.rejects(command('stage',workspaceId,'alice',transfer),/Pause hosted writes/);
  assert.equal((await edit({...note,author:'untrusted'},2)).status,400);
  const saved=await edit(note,2);
  assert.equal(saved.status,200);
@@ -106,4 +115,11 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  assert.equal((await edit({action:'evidence',expectedRevision:4,label:'New source',url:'https://example.com/new'},2)).status,200);
  assert.equal((await read('?id='+original.id+'&revision=5')).status,200);
  assert.equal((await read('?id='+original.id,2)).status,404);
+ await assert.rejects(command('pause',workspaceId,'alice',approval.snapshotSha256),/changed since approval/);
+ const latest=await command('authority',workspaceId,'alice');
+ await command('pause',workspaceId,'alice',latest.snapshotSha256);
+ assert.equal((await edit({...note,expectedRevision:5},2)).status,403);
+ const rollback=join(root,'rollback.json');
+ await command('restore',workspaceId,'alice',rollback,latest.snapshotSha256);
+ assert.equal((await createCaseStore(rollback).get(original.id)).revision,5);
 });

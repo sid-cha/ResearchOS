@@ -38,6 +38,10 @@ export async function prepareInvestigationSchema(pool){
   workspace text NOT NULL, owner_id text NOT NULL, journal text NOT NULL,
   PRIMARY KEY(workspace,owner_id)
  );
+ ALTER TABLE researchos_investigation_journals
+  ADD COLUMN IF NOT EXISTS hosted_writes boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS authority_changed_at timestamptz,
+  ADD COLUMN IF NOT EXISTS authority_snapshot_sha256 text;
  CREATE TABLE IF NOT EXISTS researchos_investigation_revisions (
   workspace text NOT NULL, owner_id text NOT NULL, case_id text NOT NULL, revision bigint NOT NULL,
   document text NOT NULL, digest text NOT NULL,
@@ -47,25 +51,28 @@ export async function prepareInvestigationSchema(pool){
  `);
 }
 
-export function createPostgresInvestigationStore(pool,{workspaceId,ownerId}){
+export function createPostgresInvestigationStore(pool,{workspaceId,ownerId},{requireActive=false}={}){
  if(![workspaceId,ownerId].every(value=>typeof value==='string'&&scopeId.test(value)))throw fault('Invalid workspace or owner',422);
  const keys=[workspaceId,ownerId];
  const where='workspace=$1 AND owner_id=$2';
- const select='SELECT journal FROM researchos_investigation_journals WHERE '+where;
+ const select='SELECT journal,hosted_writes,authority_changed_at,authority_snapshot_sha256 FROM researchos_investigation_journals WHERE '+where;
  const decode=row=>row?validateInvestigationJournal(JSON.parse(row.journal)):structuredClone(empty);
  async function read(action){
   return action(decode((await pool.query(select,keys)).rows[0]));
  }
- async function write(action){
+ async function write(action,{requireExisting=false}={}){
   const client=await pool.connect();
   let releaseError;
   try{
    await client.query('BEGIN');
-   await client.query('INSERT INTO researchos_investigation_journals VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+   if(!requireExisting)await client.query('INSERT INTO researchos_investigation_journals (workspace,owner_id,journal) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
     [...keys,JSON.stringify(empty)]);
-   const current=decode((await client.query(select+' FOR UPDATE',keys)).rows[0]);
+   const row=(await client.query(select+' FOR UPDATE',keys)).rows[0];
+   if(!row)throw fault('Investigation workspace has no staged journal',404);
+   if(requireActive&&row.hosted_writes!==true)throw fault('Hosted investigation writes are paused',403);
+   const current=decode(row);
    const before=new Map(current.cases.map(row=>[row.id,structuredClone(row)]));
-   const result=await action(current);
+   const result=await action(current,{client,row});
    validateInvestigationJournal(current);
    let changed=false;
    for(const row of current.cases){
@@ -97,6 +104,35 @@ export function createPostgresInvestigationStore(pool,{workspaceId,ownerId}){
  return {
   ...createCaseRepository({read,write}),
   revision,
+  async authority(){
+   const row=(await pool.query(select,keys)).rows[0];
+   if(!row)throw fault('Investigation workspace has no staged journal',404);
+   const snapshot=investigationSnapshot(decode(row));
+   return {active:row.hosted_writes,changedAt:row.authority_changed_at,
+    authoritySnapshotSha256:row.authority_snapshot_sha256,snapshotSha256:snapshot.snapshotSha256,count:snapshot.cases.length};
+  },
+  async withPausedSnapshot(expectedSha256,action){
+   return write(async(journal,{row})=>{
+    if(row.hosted_writes)throw fault('Pause hosted writes before restoring a local journal',409);
+    const snapshot=investigationSnapshot(journal);
+    if(snapshot.snapshotSha256!==expectedSha256)throw fault('Staged snapshot differs from the approved checksum',409);
+    return action(snapshot);
+   },{requireExisting:true});
+  },
+  async setAuthority(active,expectedSha256){
+   if(typeof active!=='boolean'||typeof expectedSha256!=='string'||!/^[a-f0-9]{64}$/.test(expectedSha256)){
+    throw fault('Supply the approved staged snapshot SHA-256',422);
+   }
+   return write(async(journal,{client,row})=>{
+    const snapshot=investigationSnapshot(journal);
+    if(!row||snapshot.snapshotSha256!==expectedSha256)throw fault('Staged journal changed since approval',409);
+    if(row.hosted_writes!==active){
+     await client.query('UPDATE researchos_investigation_journals SET hosted_writes=$3, authority_changed_at=now(), authority_snapshot_sha256=$4 WHERE '+where,
+      [...keys,active,expectedSha256]);
+    }
+    return {active,snapshotSha256:expectedSha256,count:snapshot.cases.length};
+   },{requireExisting:true});
+  },
   async compare(id,from,to){
    if(from>=to)throw fault('Choose increasing investigation revisions',400);
    const [left,right]=await Promise.all([revision(id,from),revision(id,to)]);
@@ -118,7 +154,8 @@ export function createPostgresInvestigationStore(pool,{workspaceId,ownerId}){
   async importSnapshot(snapshot){
    const copy=investigationSnapshot({schema:1,cases:snapshot?.cases});
    if(!isDeepStrictEqual(copy,snapshot))throw fault('Investigation snapshot checksum or format mismatch',422);
-   return write(journal=>{
+   return write((journal,{row})=>{
+    if(row.hosted_writes)throw fault('Pause hosted writes before staging investigations',409);
     const before=new Map(journal.cases.map(row=>[row.id,row]));
     const added=[];
     for(const row of copy.cases){

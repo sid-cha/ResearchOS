@@ -28,9 +28,9 @@ async function restore(filename,snapshot){
 
 async function run([command,...args]){
  if(command==='export-local'&&args.length===1)return investigationSnapshot(await readJson(args[0]));
- const arity={stage:3,verify:3,'export-stage':2,restore:4,history:3,revision:4,compare:5};
+ const arity={stage:3,verify:3,'export-stage':2,restore:4,history:3,revision:4,compare:5,authority:2,activate:3,pause:3};
  if(!Object.hasOwn(arity,command)||args.length!==arity[command]){
-  throw new Error('Usage: investigation-transfer.mjs export-local FILE | {stage,verify} WORKSPACE OWNER FILE | export-stage WORKSPACE OWNER | restore WORKSPACE OWNER NEW_FILE SHA256 | history WORKSPACE OWNER CASE | revision WORKSPACE OWNER CASE REV | compare WORKSPACE OWNER CASE FROM TO');
+  throw new Error('Usage: investigation-transfer.mjs export-local FILE | {stage,verify} WORKSPACE OWNER FILE | export-stage WORKSPACE OWNER | restore WORKSPACE OWNER NEW_FILE SHA256 | history WORKSPACE OWNER CASE | revision WORKSPACE OWNER CASE REV | compare WORKSPACE OWNER CASE FROM TO | authority WORKSPACE OWNER | {activate,pause} WORKSPACE OWNER SHA256');
  }
  const connectionString=process.env.RESEARCHOS_INVESTIGATION_STAGING_DATABASE_URL;
  if(!connectionString)throw new Error('Configure the private investigation staging database URL');
@@ -43,18 +43,21 @@ async function run([command,...args]){
    await prepareInvestigationSchema(pool);
    return await store.importSnapshot(snapshot);
   }
+  if(command==='authority')return await store.authority();
+  if(command==='activate'||command==='pause')return await store.setAuthority(command==='activate',value);
   if(command==='history')return await store.history(value);
   if(command==='revision')return await store.revision(value,Number(extra[0]));
   if(command==='compare')return await store.compare(value,Number(extra[0]),Number(extra[1]));
-  const snapshot=await store.exportSnapshot({requireExisting:true});
+  const snapshot=command==='restore'?null:await store.exportSnapshot({requireExisting:true});
   if(command==='export-stage')return snapshot;
   if(command==='verify'){
    if(investigationSnapshot(await readJson(value)).snapshotSha256!==snapshot.snapshotSha256)throw new Error('Local and staged journals differ');
    return {verified:true,count:snapshot.cases.length,snapshotSha256:snapshot.snapshotSha256};
   }
-  if(extra[0]!==snapshot.snapshotSha256)throw new Error('Staged snapshot differs from the approved checksum');
-  await restore(value,snapshot);
-  return {restored:true,count:snapshot.cases.length,snapshotSha256:snapshot.snapshotSha256};
+  return await store.withPausedSnapshot(extra[0],async approved=>{
+   await restore(value,approved);
+   return {restored:true,count:approved.cases.length,snapshotSha256:approved.snapshotSha256};
+  });
  }finally{await pool.end();}
 }
 try{process.stdout.write(JSON.stringify(await run(process.argv.slice(2)))+'\n');}

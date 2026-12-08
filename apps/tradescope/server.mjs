@@ -156,7 +156,7 @@ const defaultMacroVintageApi=createMacroVintageApi({service:sharedMacroVintage})
 const sharedLongHistoryMarket=createLongHistoryMarket();
 const defaultBacktestApi=createHistoricalBacktestApi({service:createHistoricalBacktest({macro:sharedMacroVintage,marketSources:directorySources,longHistoryMarket:sharedLongHistoryMarket})});
 const caseFile = process.env.CASE_STORE_PATH || path.join(ROOT,'.local-data','cases.json');
-const defaultCaseStore = createCaseStore(caseFile);
+const defaultCaseStore = createCaseStore(caseFile,{readOnly:process.env.RESEARCHOS_LOCAL_INVESTIGATIONS_READ_ONLY==='true'});
 const researchFile=process.env.RESEARCH_STORE_PATH||path.join(ROOT,'.local-data','research.json');
 const monitorFile=process.env.MONITOR_STORE_PATH||path.join(ROOT,'.local-data','monitors.json');
 const corporateFile=process.env.CORPORATE_STORE_PATH||path.join(ROOT,'.local-data','corporate-alerts.json');
@@ -224,7 +224,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   investigations:investigationReadDatabase?async scope=>
    createPostgresInvestigationStore(await privateDatabasePool(investigationReadDatabase),scope):undefined,
   investigationEdits:investigationWriteDatabase?async scope=>
-   createPostgresInvestigationStore(await privateDatabasePool(investigationWriteDatabase,false),scope):undefined
+   createPostgresInvestigationStore(await privateDatabasePool(investigationWriteDatabase,false),scope,{requireActive:true}):undefined
  });
  const capture=captureService||createMarketCapture({stream:marketStream,
   dir:process.env.MARKET_CAPTURE_PATH||path.join(ROOT,'.local-data','market-captures'),

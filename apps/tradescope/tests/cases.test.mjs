@@ -49,3 +49,15 @@ test('case API supports create, browse, patch, note, evidence and JSON export',a
  r=await req('/api/cases?status=CLOSED');assert.equal(r.body.cases.length,0);
  r=await req('/api/cases/no-such-id');assert.equal(r.status,404);
 });
+
+test('read-only local case journals retain reads and reject all mutations',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'readonly-cases-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const filename=join(root,'cases.json');
+ const original=await createCaseStore(filename).create({symbol:'AAPL',event:{id:'source',headline:'Fixture',source:'Test'}});
+ const readOnly=createCaseStore(filename,{readOnly:true});
+ assert.deepEqual(await readOnly.get(original.id),original);
+ await assert.rejects(readOnly.update(original.id,{expectedRevision:1,status:'CLOSED'}),{status:403});
+ await assert.rejects(readOnly.addNote(original.id,{expectedRevision:1,body:'Blocked'}),{status:403});
+ assert.deepEqual(await createCaseStore(filename).get(original.id),original);
+});

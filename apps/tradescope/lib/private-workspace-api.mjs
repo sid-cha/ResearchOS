@@ -113,7 +113,7 @@ export function createPrivateWorkspaceApi({
      const investigation=await investigationEdit(req,store,id,investigationOwnerId);
      reply(res,200,{schemaVersion:1,investigation});
     }catch(error){
-     if(![400,404,409,413,415,422].includes(error.status))throw error;
+     if(![400,403,404,409,413,415,422].includes(error.status))throw error;
      reply(res,error.status,{error:error.message});
     }
     return true;

@@ -241,3 +241,22 @@ The Next.js `/investigations` page adds filtered browsing, source and evidence l
 The current revision supports saving status, priority and assessment, adding attributed notes, and attaching evidence links. Configure `RESEARCHOS_INVESTIGATION_WRITE_DATABASE_URL` with a separate writer role on the staged investigation tables. Grant a dedicated service token the `investigation-edit` scope with `investigationOwnerId`, and bind verified gateway subjects to those tokens via `INVESTIGATION_EDIT_SUBJECT_CREDENTIALS` on Next.js. The browser submits through Next.js server actions and receives no database credentials or service tokens.
 
 The write endpoint takes a case ID and expected revision. It records the edit and revision snapshot in one PostgreSQL transaction. Stale revisions receive HTTP 409. The repository supplies note attribution from the credential policy. Existing TradeScope local writes remain active until an operator rehearses and switches authority for a workspace.
+
+To rehearse cutover, restart every standalone writer of the journal with
+`RESEARCHOS_LOCAL_INVESTIGATIONS_READ_ONLY=true`. Confirm the local workspace can read
+the current journal and rejects edits. Copy the frozen journal to the private
+migration directory if needed, then stage and verify it. Prepare the investigation
+schema with the staging role before enabling hosted writes.
+
+```sh
+node apps/tradescope/scripts/investigation-transfer.mjs authority WORKSPACE OWNER
+node apps/tradescope/scripts/investigation-transfer.mjs activate WORKSPACE OWNER APPROVED_SHA256
+```
+
+Hosted mutations require activation. Activation and edits serialize on the same
+database row, and the approved checksum must match the journal at activation.
+Use the same `authority` command to obtain the latest checksum for rollback.
+Run `pause WORKSPACE OWNER LATEST_SHA256` before restoring a new local file.
+If edits changed the journal after approval, obtain and review a fresh checksum.
+Restore holds the workspace lock and requires hosted writes to be paused.
+Verify and install the restored journal before enabling standalone writes again.
