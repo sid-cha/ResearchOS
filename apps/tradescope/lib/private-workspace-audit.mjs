@@ -8,8 +8,16 @@ const limit=4096;
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const identifier=/^[a-z0-9][a-z0-9-]{0,63}$/;
 const digest=/^[a-f0-9]{64}$/;
-const actionValid=record=>['catalog','run-summary'].includes(record.operation)&&
- (record.operation==='catalog'?record.runId===null:typeof record.runId==='string'&&digest.test(record.runId));
+const studyId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const actionValid=record=>{
+ const {operation,runId,studyOwnerId}=record;
+ if(operation==='saved-studies'){
+  return typeof studyOwnerId==='string'&&identifier.test(studyOwnerId)&&
+   (runId===null||typeof runId==='string'&&studyId.test(runId));
+ }
+ return studyOwnerId===undefined&&(operation==='catalog'?runId===null:
+  operation==='run-summary'&&typeof runId==='string'&&digest.test(runId));
+};
 
 async function auditPath(filename) {
  if(typeof filename!=='string'||!isAbsolute(filename))throw new Error('An absolute private audit path is required');
@@ -52,7 +60,8 @@ export function createPrivateWorkspaceAudit(filename,{now=()=>new Date()}={}) {
     throw new Error('Invalid private audit entry');
    }
    const core={schemaVersion:1,sequence:entries+1,previousSha256:head,workspaceId:entry.workspaceId,
-    operation:entry.operation,runId:entry.runId,at:now().toISOString()};
+    operation:entry.operation,runId:entry.runId,at:now().toISOString(),
+    ...(entry.studyOwnerId===undefined?{}:{studyOwnerId:entry.studyOwnerId})};
    const file=await open(target,constants.O_WRONLY|constants.O_APPEND|constants.O_CREAT|
     (constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0),0o600);
    try {

@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'apps/tradescope/**'
+      - 'apps/web/**'
       - 'apps/ml/**'
       - 'contracts/market-data/**'
       - 'engines/market-core/**'
@@ -51,6 +52,20 @@ jobs:
       - name: Verify static public-asset allowlist
         working-directory: apps/tradescope
         run: npm run build:static
+  saved-studies-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit --incremental false
   quant-core:
     runs-on: ubuntu-latest
     timeout-minutes: 10

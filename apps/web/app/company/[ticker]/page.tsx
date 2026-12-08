@@ -50,14 +50,14 @@ export default async function CompanyPage({ params }: { params: { ticker: string
                 <div className="space-y-6">
                     <section>
                         <h2 className="text-xl font-semibold mb-3">Key Metrics</h2>
-                        <MetricsGrid metrics={metrics} />
+                        <MetricsGrid metrics={metrics ?? []} />
                     </section>
 
                     <section className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-800 overflow-hidden">
                         <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-800">
                             <h2 className="text-xl font-semibold">Financial Statements</h2>
                         </div>
-                        <StatementsTable statements={statements} />
+                        <StatementsTable statements={statements ?? []} />
                     </section>
                 </div>
             </div>

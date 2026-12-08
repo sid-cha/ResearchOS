@@ -106,3 +106,57 @@ test('private workspace checks exact grants and credential scope on each read', 
  await assert.rejects(verifyPrivateWorkspaceAudit(auditPath),/integrity check/);
  assert.equal((await get('catalog',catalogOnly)).status,503);
 });
+
+test('saved studies bind journal reads to credential owner and workspace and require successful audit',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'researchos-private-studies-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const policyPath=join(root,'policy.json');
+ const auditPath=join(root,'audit.jsonl');
+ const alice=token(),bob=token(),other=token(),catalog=token();
+ const credential=(key,studyOwnerId)=>({tokenSha256:sha(key),scopes:['saved-studies'],studyOwnerId});
+ const alpha={id:'alpha',dataRoot:root,runRoot:root,grants:[],credentials:[credential(alice,'alice'),credential(bob,'bob')]};
+ const beta={...alpha,id:'beta',credentials:[credential(other,'alice')]};
+ const market={...alpha,id:'market',grants:[{datasetId:'fixture',datasetSha256:'a'.repeat(64)}],
+  credentials:[{tokenSha256:sha(catalog),scopes:['catalog']}]};
+ const policy={schemaVersion:1,workspaces:[alpha,beta,market]};
+ for(const invalid of [
+  {tokenSha256:sha(alice),scopes:['saved-studies']},
+  {tokenSha256:sha(alice),scopes:['saved-studies'],studyOwnerId:'../alice'},
+  {tokenSha256:sha(alice),scopes:['catalog']}
+ ]){
+  assert.throws(()=>parsePrivateWorkspacePolicy({schemaVersion:1,workspaces:[{...alpha,credentials:[invalid]}]}),
+   /Invalid private workspace policy/);
+ }
+ await writeFile(policyPath,JSON.stringify(policy),{mode:0o600});
+ const {createQuantRunStore}=await import('../lib/quant-runs.mjs');
+ const ownerStore=createQuantRunStore(join(root,'alpha-alice.json'));
+ const saved=await ownerStore.append('Research', {study:'strategy',status:'available',inputSha256:'b'.repeat(64)});
+ const api=createPrivateWorkspaceApi({policyPath,auditPath,
+  savedStudies:({workspaceId,ownerId})=>createQuantRunStore(join(root,workspaceId+'-'+ownerId+'.json'))});
+ const server=createServer(async(req,res)=>{
+  if(!await api(req,res,new URL(req.url,'http://localhost')))res.writeHead(404).end();
+ });
+ server.listen(0,'127.0.0.1');
+ await once(server,'listening');
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const url='http://127.0.0.1:'+server.address().port+'/api/private-research/saved-studies';
+ const get=(query,key,method='GET')=>fetch(url+query,{method,headers:key?{Authorization:'Bearer '+key}:{}});
+ const list='?mode=strategy';
+ const detail='?id='+saved.id;
+ assert.equal((await get(list)).status,401);
+ assert.equal((await get(list,catalog)).status,404);
+ assert.equal((await get(list,alice,'POST')).status,405);
+ assert.equal((await get(list+'&ownerId=bob',alice)).status,404);
+ assert.equal((await get(detail,bob)).status,404);
+ assert.equal((await get(detail,other)).status,404);
+ const listing=await get(list,alice);
+ assert.equal(listing.headers.get('cache-control'),'private, no-store');
+ assert.deepEqual((await listing.json()).runs.map(run=>run.id),[saved.id]);
+ assert.deepEqual((await (await get(detail,alice)).json()).study,await ownerStore.get(saved.id));
+ assert.equal((await verifyPrivateWorkspaceAudit(auditPath)).entries,2);
+ const audit=await readFile(auditPath,'utf8');
+ assert(audit.includes('"studyOwnerId":"alice"'));
+ assert(!audit.includes(alice));
+ await writeFile(auditPath,audit.replace('"studyOwnerId":"alice"','"studyOwnerId":"bob"'));
+ assert.equal((await get(detail,alice)).status,503);
+});

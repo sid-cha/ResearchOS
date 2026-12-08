@@ -111,6 +111,15 @@ node apps/tradescope/scripts/quant-study-transfer.mjs verify /private/quant-runs
 
 Staging creates the journal table if necessary and assigns the supplied workspace and owner. Verification is read-only and compares the complete ordered snapshot hash. Repeated staging is idempotent. A conflicting ID aborts the transaction. A journal with extra records fails verification. The TradeScope runtime uses its local journal. Hosted identity, production schema provisioning and cutover rehearsal are subsequent gates.
 
+For a rollback rehearsal, pause writes to the staged workspace, then inspect the staged snapshot and restore the approved checksum to a new private journal:
+
+```sh
+node apps/tradescope/scripts/quant-study-transfer.mjs inspect-stage WORKSPACE OWNER
+node apps/tradescope/scripts/quant-study-transfer.mjs restore /private/rollback/quant-runs.json WORKSPACE OWNER SNAPSHOT_SHA256
+```
+
+The restore verifies the snapshot and publishes a new owner-only journal. An existing destination or a changed PostgreSQL snapshot aborts the operation. Reopen and compare the restored journal before switching any runtime configuration.
+
 1. Export the selected local domain with schema version, record IDs, revisions, evidence hashes, source provenance and a capture boundary. Preserve an untouched backup of `.local-data` and the local-only `.env` separately.
 2. Import through a versioned, idempotent server importer into a staging namespace/transaction. Validate counts and hashes, references and owner assignment. A second import must not duplicate records or move timestamps.
 3. Compare local and central reads against the same fixtures and imported cases. Preserve normalized input evidence; do not recompute old cases using today's facts.
@@ -179,3 +188,14 @@ path before adding portfolio data providers and UI reports.
 Proceed with identity, event revision and corporate evidence compatibility now. Verify the optional Java boundary for newly registered instruments in this release. Then prioritize central identity/archive repositories and analyst workflow migration before hosted monitoring or multiple users. Keep the local app operational, migrate the Next shell after workflow parity, and bring Python into trusted research only after real deterministic implementations and evaluation replace its stubs.
 
 The integrating release's feature status and verification remain authoritative for what actually shipped: [TradeScope feature inventory](../apps/tradescope/docs/FEATURE_STATUS.md), [current requirements](../apps/tradescope/docs/NEXT_RESEARCH_INTELLIGENCE.md), [v0.9 verification](../apps/tradescope/docs/V09_VERIFICATION.md). The referenced consolidated roadmap DOCX was not supplied and is not represented as reviewed here.
+
+
+### Saved studies in the Next.js shell
+
+The private `/saved-studies` route shows strategy and stress journals, opens the saved report, and compares two studies of the same type side by side with their method and input fingerprints. The route expects an existing sign-in gateway to supply an RS256-signed JWT in `X-ResearchOS-Identity`. Configure the gateway to strip incoming copies of that header and send a short-lived assertion with a dedicated ResearchOS audience. Configure the Next server with:
+
+- `STUDY_IDENTITY_ISSUER`, `STUDY_IDENTITY_AUDIENCE` and `STUDY_IDENTITY_JWKS_URL` for the assertion.
+- `STUDY_SUBJECT_CREDENTIALS` as a private JSON mapping from verified subject to the corresponding owner-scoped TradeScope bearer token.
+- `STUDY_API_ORIGIN` as the TradeScope origin over HTTPS or numeric loopback HTTP.
+
+The page verifies issuer, audience, signature and expiry on every request. Requests to TradeScope carry the mapped service credential. The browser receives neither the credential mapping nor the service credential. Rehearse against the actual gateway and a private staging journal before hosted rollout.
