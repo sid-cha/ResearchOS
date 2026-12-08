@@ -7,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {streamNasdaqItchFrames,readNasdaqItchFrames} from '../lib/nasdaq-itch.mjs';
-import {auditPrivateItchPartitions,publishPrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff} from '../lib/private-itch-partitions.mjs';
+import {auditPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from '../lib/market-core.mjs';
 import {encodeMboEvents} from '../lib/mbo-dataset.mjs';
 import {decodeNasdaqItchDataset} from '../lib/nasdaq-itch-import.mjs';
@@ -249,12 +249,14 @@ test('streamed ITCH partitions preserve replacement atomicity and checkpoint par
  assert.deepEqual(records.at(-1).checkpoint,book);
  const audit=await auditPrivateItchPartitions(root,settings.datasetId);
  assert.equal(audit.throughSequence,events.at(-1).sequence);
+ assert.equal((await verifyPrivateItchPartitionSource(root,settings.datasetId,path)).matched,true);
  assert.deepEqual((await replayPrivateItchPartition(root,settings.datasetId,book.sequence)).book,book);
  const atomic=records.find(record=>record.ordinals.join(',')==='7,7');
  await assert.rejects(replayPrivateItchPartition(root,settings.datasetId,atomic.events[0].sequence),/atomic ITCH frame/);
  await assert.rejects(publishPrivateItchPartitions(root,path,settings),{code:'EEXIST'});
  assert.equal((await readdir(join(root,settings.datasetId))).length,records.length+1);
  await writeFile(path,bytes.subarray(0,-1));
+ assert.equal((await verifyPrivateItchPartitionSource(root,settings.datasetId,path)).matched,false);
  await assert.rejects(publishPrivateItchPartitions(root,path,{...settings,datasetId:'truncated'},{partitionEvents:2}),/Truncated/);
  assert(!(await readdir(root)).includes('truncated'));
  await writeFile(join(root,settings.datasetId,report.partitions[0].name),'{}');
@@ -277,6 +279,21 @@ test('streamed MoldUDP64 partitions check continuity and replay exact 64-bit sou
  const unchanged=await replayPrivateItchSourceCutoff(root,settings.datasetId,String(sequences+8n));
  assert.equal(unchanged.sourceFrame,8);
  await assert.rejects(replayPrivateItchSourceCutoff(root,settings.datasetId,String(sequences+9n)),/outside/);
+ const reference={schemaVersion:1,kind:'private-itch-partition-reference',sourceSha256:report.source.sha256,
+  sourceAxis:'moldudp64-message-sequence',depthLevels:1,snapshots:[
+   {sourceCutoff:String(sequences),status:'empty',bids:[],asks:[]},
+   {sourceCutoff:String(sequences+6n),status:'two-sided',
+    bids:[{priceTicks:1005000,quantity:15,orders:[{orderId:'102',quantity:15}]}],
+    asks:[{priceTicks:1010000,quantity:20,orders:[{orderId:'101',quantity:20}]}]}
+  ]};
+ const reconcile=()=>reconcilePrivateItchPartitions(root,settings.datasetId,Buffer.from(JSON.stringify(reference)));
+ assert.equal((await reconcile()).matched,true);
+ reference.snapshots[1].bids[0].orders[0].orderId='100';
+ const mismatch=await reconcile();
+ assert.equal(mismatch.matched,false);
+ assert.deepEqual(mismatch.checkpoints[1].differences,['bid-orders']);
+ reference.sourceSha256='0'.repeat(64);
+ await assert.rejects(reconcile(),/capture hash/);
  await writeFile(path,Buffer.concat([datagram(sequences,prefix),datagram(sequences+7n,[execution])]));
  await assert.rejects(publishPrivateItchPartitions(root,path,{...settings,datasetId:'gap'},{format:'moldudp64',partitionEvents:2}),/discontinuity/);
  assert(!(await readdir(root)).includes('gap'));

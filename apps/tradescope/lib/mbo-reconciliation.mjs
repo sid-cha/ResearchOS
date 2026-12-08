@@ -53,6 +53,28 @@ function sourceResolver(sourceAxis,sourceFrames,events) {
  };
 }
 
+export function parseMboReferenceBook(row,cutoffField,depthLevels,orderQueues){
+ if(!fields(row,[cutoffField,'status','bids','asks'])||!states.includes(row.status)){
+  throw new Error('Invalid reference snapshot fields or book status');
+ }
+ const seen=new Set();
+ return {status:row.status,bids:referenceLevels(row.bids,'bids',depthLevels,orderQueues,seen),
+  asks:referenceLevels(row.asks,'asks',depthLevels,orderQueues,seen)};
+}
+
+export function compareMboReferenceBook(dataset,book,row,depthLevels,orderQueues){
+ const {depth}=projectMboObservations(dataset,book,depthLevels);
+ const differs=(actual,reference)=>JSON.stringify(actual)!==JSON.stringify(reference);
+ const differences=differs(depth.status,row.status)?['status']:[];
+ for(const side of ['bids','asks']){
+  const levels=row[side].map(({priceTicks,quantity})=>({priceTicks,quantity}));
+  if(differs(depth[side],levels))differences.push(side);
+  if(orderQueues&&differs(book[side].slice(0,depthLevels).map(level=>level.orders),
+   row[side].map(level=>level.orders)))differences.push(side==='bids'?'bid-orders':'ask-orders');
+ }
+ return differences;
+}
+
 export async function reconcileMboReference(dataset, referenceBytes, cli=defaultMarketCoreBinary()) {
  const reference=JSON.parse(referenceBytes.toString('utf8'));
  const {manifest,events}=dataset;
@@ -73,33 +95,20 @@ export async function reconcileMboReference(dataset, referenceBytes, cli=default
  const resolveSource=sourceMode?sourceResolver(reference.sourceAxis,dataset.sourceFrames,events):null;
  let previous=0;
  const expected=snapshots.map(row=>{
-  if(!fields(row,[sourceMode?'sourceCutoff':'sequence','status','bids','asks'])||!states.includes(row.status)) {
-   throw new Error('Invalid reference snapshot fields or book status');
-  }
+  const expected=parseMboReferenceBook(row,sourceMode?'sourceCutoff':'sequence',depthLevels,orderQueues);
   const sequence=resolveSource?resolveSource(row.sourceCutoff):row.sequence;
   if (!bySequence.has(sequence)||(!sourceMode&&sequence<=previous)||!atomic(sequence)) {
    throw new Error('Reference snapshots require observed, increasing sequences and a valid book status');
   }
   previous=sequence;
-  const seen=new Set();
-  return {sequence,status:row.status,...(sourceMode?{sourceCutoff:row.sourceCutoff}:{}),
-   bids:referenceLevels(row.bids,'bids',depthLevels,orderQueues,seen),
-   asks:referenceLevels(row.asks,'asks',depthLevels,orderQueues,seen)};
+  return {sequence,...expected,...(sourceMode?{sourceCutoff:row.sourceCutoff}:{})};
  });
  const sequences=[...new Set(expected.map(row=>row.sequence))];
  const books=await reconstructMbo(cli,encodeMboEvents(events),sequences.map(sequence=>bySequence.get(sequence)));
  const booksBySequence=new Map(books.map(book=>[book.sequence,book]));
  const checkpoints=expected.map(row=>{
   const book=booksBySequence.get(row.sequence);
-  const {depth}=projectMboObservations(dataset,book,depthLevels);
-  const differs=(actual,reference)=>JSON.stringify(actual)!==JSON.stringify(reference);
-  const differences=differs(depth.status,row.status)?['status']:[];
-  for(const side of ['bids','asks']) {
-   const levels=row[side].map(({priceTicks,quantity})=>({priceTicks,quantity}));
-   if(differs(depth[side],levels))differences.push(side);
-   if(orderQueues&&differs(book[side].slice(0,depthLevels).map(level=>level.orders),
-    row[side].map(level=>level.orders)))differences.push(side==='bids'?'bid-orders':'ask-orders');
-  }
+  const differences=compareMboReferenceBook(dataset,book,row,depthLevels,orderQueues);
   return {sequence:book.sequence,...(sourceMode?{sourceCutoff:row.sourceCutoff}:{}),matched:differences.length===0,differences};
  });
  return {schemaVersion:1,kind:'private-mbo-reference-reconciliation',

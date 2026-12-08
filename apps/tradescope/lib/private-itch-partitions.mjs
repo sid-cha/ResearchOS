@@ -8,11 +8,25 @@ import {streamNasdaqItchFrames} from './nasdaq-itch.mjs';
 import {createNasdaqItchProjection} from './nasdaq-itch-import.mjs';
 import {boundedRead,privateRoot} from './private-mbo-store.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from './market-core.mjs';
+import {compareMboReferenceBook,parseMboReferenceBook} from './mbo-reconciliation.mjs';
 import {encodeMboEvents,validateMboInstrument} from './mbo-dataset.mjs';
 
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const datasetId=/^[a-z0-9][a-z0-9-]{0,63}$/;
 const manifestName='manifest.json';
+
+async function openCapture(filename){
+ const path=resolve(filename);
+ const sourcePath=join(await privateRoot(dirname(path)),basename(path));
+ return open(sourcePath,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
+}
+
+function assertStableCapture(before,after,bytes){
+ if(bytes!==before.size||after.size!==before.size||after.mtimeNs!==before.mtimeNs||after.ctimeNs!==before.ctimeNs){
+  throw new Error('ITCH capture changed during read');
+ }
+}
+
 
 export async function publishPrivateItchPartitions(root,filename,settings,{
  format='payload',partitionEvents=4096,cli=defaultMarketCoreBinary()
@@ -30,10 +44,8 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
     !settings.rightsReference.trim()||settings.rightsReference.length>160||/[\x00-\x1f\x7f]/.test(settings.rightsReference)){
   throw new Error('Use an exact UTC capture timestamp and a bounded rights reference');
  }
- const path=resolve(filename);
- const sourcePath=join(await privateRoot(dirname(path)),basename(path));
  const target=join(await privateRoot(root),settings.datasetId);
- const file=await open(sourcePath,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
+ const file=await openCapture(filename);
  let created=false;
  try{
   const before=await file.stat({bigint:true});
@@ -85,9 +97,7 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
   }
   if(events.length)await publish();
   const after=await file.stat({bigint:true});
-  if(sourceBytes!==before.size||after.size!==before.size||after.mtimeNs!==before.mtimeNs||after.ctimeNs!==before.ctimeNs){
-   throw new Error('ITCH capture changed during ingestion');
-  }
+  assertStableCapture(before,after,sourceBytes);
   const manifest={schemaVersion:1,kind:'private-itch-partitions',datasetId:settings.datasetId,
    instrument,
    source:{format:transport?'itch-moldudp64-v1':'itch-file-ordinal-v1',sha256:sourceHash.digest('hex'),bytes:String(sourceBytes),
@@ -165,7 +175,10 @@ async function readPartition(session,index){
 }
 
 export async function auditPrivateItchPartitions(root,id,{cli=defaultMarketCoreBinary()}={}){
- const session=await readSession(root,id);
+ return auditSession(await readSession(root,id),cli);
+}
+
+async function auditSession(session,cli){
  let previous=null;
  for(let i=0;i<session.manifest.partitions.length;i++){
   const {events,checkpoint}=await readPartition(session,i);
@@ -173,7 +186,7 @@ export async function auditPrivateItchPartitions(root,id,{cli=defaultMarketCoreB
   if(!isDeepStrictEqual(replayed,checkpoint))throw new Error('ITCH checkpoint replay mismatch at partition '+(i+1));
   previous=replayed;
  }
- return {schemaVersion:1,kind:'private-itch-partition-audit',datasetId:id,manifestSha256:session.manifestSha256,
+ return {schemaVersion:1,kind:'private-itch-partition-audit',datasetId:session.manifest.datasetId,manifestSha256:session.manifestSha256,
   partitions:session.manifest.partitions.length,throughSequence:previous.sequence,
   completeMessageDay:session.manifest.coverage.completeMessageDay,transportContinuity:session.manifest.source.transportContinuity};
 }
@@ -190,19 +203,27 @@ export async function replayPrivateItchPartition(root,id,sequence,{cli=defaultMa
 }
 
 export async function replayPrivateItchSourceCutoff(root,id,sourceCutoff,{cli=defaultMarketCoreBinary()}={}){
+ return replaySource(await readSession(root,id),sourceCutoff,cli);
+}
+
+const sourceAxis=session=>session.manifest.source.transport?'moldudp64-message-sequence':'file-frame-ordinal';
+
+function frameAt(session,sourceCutoff){
  if(typeof sourceCutoff!=='string'||!/^[1-9][0-9]{0,19}$/.test(sourceCutoff))throw new Error('Choose an exact source cutoff');
- const session=await readSession(root,id);
- const transport=session.manifest.source.transport;
- const origin=transport?BigInt(transport.firstSequence):1n;
+ const origin=BigInt(session.manifest.source.transport?.firstSequence??1);
  const frame=BigInt(sourceCutoff)-origin+1n;
  if(frame<1n||frame>BigInt(session.manifest.coverage.frameCount)){
   throw new Error('Source cutoff is outside the ITCH capture coverage');
  }
- const i=session.manifest.partitions.findLastIndex(part=>part.firstFrame<=Number(frame));
+ return Number(frame);
+}
+
+async function replaySource(session,sourceCutoff,cli){
+ const frame=frameAt(session,sourceCutoff);
+ const i=session.manifest.partitions.findLastIndex(part=>part.firstFrame<=frame);
  const {events,ordinals}=await readPartition(session,i);
- const cutoff=ordinals.findLastIndex(ordinal=>ordinal<=Number(frame));
- return {...await replayAt(session,i,events,ordinals,cutoff,cli),sourceCutoff,
-  sourceAxis:transport?'moldudp64-message-sequence':'file-frame-ordinal'};
+ const cutoff=ordinals.findLastIndex(ordinal=>ordinal<=frame);
+ return {...await replayAt(session,i,events,ordinals,cutoff,cli),sourceCutoff,sourceAxis:sourceAxis(session)};
 }
 
 async function replayAt(session,i,events,ordinals,cutoff,cli){
@@ -210,4 +231,57 @@ async function replayAt(session,i,events,ordinals,cutoff,cli){
  const [book]=await reconstructMbo(cli,encodeMboEvents(events.slice(0,cutoff+1)),[events[cutoff]],previous);
  return {schemaVersion:1,kind:'private-itch-partition-replay',datasetId:session.manifest.datasetId,
   manifestSha256:session.manifestSha256,partition:i+1,sourceFrame:ordinals[cutoff],book};
+}
+
+export async function reconcilePrivateItchPartitions(root,id,referenceBytes,{cli=defaultMarketCoreBinary()}={}){
+ const session=await readSession(root,id);
+ const reference=JSON.parse(referenceBytes);
+ const {schemaVersion,kind,sourceSha256,sourceAxis:axis,depthLevels,snapshots}=reference??{};
+ if(!reference||Object.keys(reference).length!==6||schemaVersion!==1||kind!=='private-itch-partition-reference'||
+    sourceSha256!==session.manifest.source.sha256||axis!==sourceAxis(session)||
+    !Number.isInteger(depthLevels)||depthLevels<1||depthLevels>20||
+    !Array.isArray(snapshots)||!snapshots.length||snapshots.length>32){
+  throw new Error('Reference must bind to the capture hash and contain 1 to 32 source checkpoints');
+ }
+ let previousFrame=0;
+ const expected=snapshots.map(row=>{
+  const book=parseMboReferenceBook(row,'sourceCutoff',depthLevels,true);
+  const frame=frameAt(session,row.sourceCutoff);
+  if(frame<=previousFrame)throw new Error('Reference source cutoffs must increase');
+  previousFrame=frame;
+  return {...book,sourceCutoff:row.sourceCutoff};
+ });
+ const audit=await auditSession(session,cli);
+ const checkpoints=[];
+ for(const row of expected){
+  const observed=await replaySource(session,row.sourceCutoff,cli);
+  const differences=compareMboReferenceBook(session,observed.book,row,depthLevels,true);
+  checkpoints.push({sourceCutoff:row.sourceCutoff,throughSequence:observed.book.sequence,sourceFrame:observed.sourceFrame,
+   matched:differences.length===0,differences});
+ }
+ const evidence={schemaVersion:1,kind:'private-itch-partition-reconciliation',datasetId:id,sourceSha256,
+  referenceSha256:digest(referenceBytes),sourceAxis:axis,depthLevels,audit,checkpoints,
+  matched:checkpoints.every(checkpoint=>checkpoint.matched),scope:'operator-supplied-checkpoints'};
+ return {...evidence,evidenceSha256:digest(JSON.stringify(evidence))};
+}
+
+export async function verifyPrivateItchPartitionSource(root,id,filename){
+ const session=await readSession(root,id);
+ const file=await openCapture(filename);
+ try{
+  const before=await file.stat({bigint:true});
+  if(!before.isFile()||before.size===0n)throw new Error('Expected a nonempty regular ITCH capture file');
+  const hash=createHash('sha256');
+  let bytes=0n;
+  for await(const chunk of file.createReadStream({autoClose:false})){
+   bytes+=BigInt(chunk.length);
+   hash.update(chunk);
+  }
+  assertStableCapture(before,await file.stat({bigint:true}),bytes);
+  const observedSha256=hash.digest('hex');
+  const source=session.manifest.source;
+  return {schemaVersion:1,kind:'private-itch-partition-source-verification',datasetId:id,
+   manifestSha256:session.manifestSha256,sourceSha256:source.sha256,observedSha256,
+   bytes:String(bytes),matched:observedSha256===source.sha256&&String(bytes)===source.bytes};
+ }finally{await file.close();}
 }
