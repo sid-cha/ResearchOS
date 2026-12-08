@@ -23,40 +23,64 @@ export function* readNasdaqItchFrames(bytes) {
   const length=bytes.readUInt16BE(offset);
   const end=offset+2+length;
   if(length<11||end>bytes.length)throw new Error('Malformed or truncated ITCH capture frame');
-  const frame=bytes.subarray(offset+2,end);
+  yield decodeFrame(bytes.subarray(offset+2,end),++ordinal);
+  offset=end;
+ }
+}
+
+function decodeFrame(frame,ordinal){
+  const length=frame.length;
   const type=character(frame,0);
   if(!Object.hasOwn(messageBytes,type)||length!==messageBytes[type])throw new Error('Unsupported ITCH message type or size');
   const nanoseconds=frame.readUIntBE(5,6);
   if(nanoseconds>=dayNanoseconds)throw new Error('ITCH timestamp exceeds the day');
-  const header={ordinal:++ordinal,type,nanoseconds,locate:frame.readUInt16BE(1)};
-  offset=end;
+  const header={ordinal,type,nanoseconds,locate:frame.readUInt16BE(1)};
   switch(type) {
    case 'S':
-    yield {...header,systemEvent:character(frame,11)};
-    break;
+    return {...header,systemEvent:character(frame,11)};
    case 'R':
-    yield {...header,symbol:frame.toString('latin1',11,19).replace(/ +$/,'')};
-    break;
+    return {...header,symbol:frame.toString('latin1',11,19).replace(/ +$/,'')};
    case 'A':case 'F':
-    yield {...header,orderId:reference(frame,11),side:orderSide(frame,19),quantity:frame.readUInt32BE(20),
+    return {...header,orderId:reference(frame,11),side:orderSide(frame,19),quantity:frame.readUInt32BE(20),
      symbol:frame.toString('latin1',24,32).replace(/ +$/,''),price:frame.readUInt32BE(32)};
-    break;
    case 'U':
-    yield {...header,orderId:reference(frame,11),replacementId:reference(frame,19),
+    return {...header,orderId:reference(frame,11),replacementId:reference(frame,19),
      quantity:frame.readUInt32BE(27),price:frame.readUInt32BE(31)};
-    break;
    case 'E':case 'X':
-    yield {...header,orderId:reference(frame,11),quantity:frame.readUInt32BE(19)};
-    break;
+    return {...header,orderId:reference(frame,11),quantity:frame.readUInt32BE(19)};
    case 'C':
-    yield {...header,orderId:reference(frame,11),quantity:frame.readUInt32BE(19),
+    return {...header,orderId:reference(frame,11),quantity:frame.readUInt32BE(19),
      printable:character(frame,31),executionPrice:frame.readUInt32BE(32)};
-    break;
    case 'D':
-    yield {...header,orderId:reference(frame,11)};
-    break;
+    return {...header,orderId:reference(frame,11)};
    default:
-    yield header;
+    return header;
   }
  }
+
+export async function* streamNasdaqItchFrames(chunks){
+ let ordinal=0;
+ for await(const frame of streamLengthPrefixedRecords(chunks,{min:11,max:50,label:'ITCH capture frame'})){
+  yield decodeFrame(frame,++ordinal);
+ }
+}
+
+export async function* streamLengthPrefixedRecords(chunks,{min,max,label}){
+ let trailing=Buffer.alloc(0),records=0;
+ for await(const chunk of chunks){
+  const bytes=trailing.length?Buffer.concat([trailing,chunk]):chunk;
+  let offset=0;
+  while(offset+2<=bytes.length){
+   const length=bytes.readUInt16BE(offset);
+   if(length<min||length>max)throw new Error('Malformed '+label+' length');
+   const end=offset+2+length;
+   if(end>bytes.length)break;
+   yield bytes.subarray(offset+2,end);
+   records++;
+   offset=end;
+  }
+  trailing=Buffer.from(bytes.subarray(offset));
+ }
+ if(trailing.length)throw new Error('Truncated '+label);
+ if(!records)throw new Error('Empty '+label+' stream');
 }

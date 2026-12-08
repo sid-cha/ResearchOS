@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <list>
 #include <map>
@@ -8,6 +9,8 @@
 #include <vector>
 
 namespace market_core {
+
+inline constexpr std::size_t max_checkpoint_orders = 32768;
 
 enum class Action { reset, add, replace, cancel, execute };
 enum class Side { bid, ask };

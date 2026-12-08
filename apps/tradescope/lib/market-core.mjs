@@ -1,4 +1,5 @@
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {encodeMboEvents} from './mbo-dataset.mjs';
 import {createNativeCapabilityProbe} from './native-capability.mjs';
@@ -18,6 +19,39 @@ export function reconstructMbo(cliPath, input, events, checkpoint = null) {
   book.sequence === events[index].sequence && book.eventTimeNs === events[index].eventTimeNs &&
   ['ready','awaiting_reset'].includes(book.status) && Array.isArray(book.bids) && Array.isArray(book.asks)
  ));
+}
+
+export async function withMarketCoreCheckpointChain(cli,operation){
+ const child=spawn(cli,['--checkpoint-chain'],{stdio:['pipe','pipe','ignore'],windowsHide:true});
+ const lines=createInterface({input:child.stdout,crlfDelay:Infinity});
+ const output=lines[Symbol.asyncIterator]();
+ const closed=new Promise(resolve=>{
+  child.once('error',()=>resolve(false));
+  child.once('close',code=>resolve(code===0));
+ });
+ const write=payload=>new Promise((resolve,reject)=>child.stdin.write(payload,error=>error?reject(error):resolve()));
+ child.stdin.on('error',()=>{});
+ let timer;
+ try{
+  await write('MBO-CHECKPOINT-CHAIN-1\n');
+  const result=await operation(async events=>{
+   timer=setTimeout(()=>child.kill(),5000);
+   try{
+    await write(String(events.length)+'\n'+encodeMboEvents(events));
+    const row=await output.next();
+    if(row.done)throw new Error('Missing MarketCore chain checkpoint');
+    return JSON.parse(row.value);
+   }finally{clearTimeout(timer);}
+  });
+  timer=setTimeout(()=>child.kill(),5000);
+  child.stdin.end();
+  if(!await closed)throw new Error('MarketCore checkpoint chain could not complete');
+  return result;
+ }finally{
+  clearTimeout(timer);
+  lines.close();
+  child.kill();
+ }
 }
 
 export function auditMboPartitions(cliPath,datasets) {
@@ -88,6 +122,9 @@ export function createMarketCoreCapabilityProbe(cli = defaultMarketCoreBinary())
   const {partitionAuditVersion,maxAuditPartitions} = output;
   const audit = partitionAuditVersion===1 && Number.isSafeInteger(maxAuditPartitions) && maxAuditPartitions>0
    ? {partitionAuditVersion,maxAuditPartitions} : {};
-  return {protocolVersion,checkpointVersion,maxEvents,maxFrames,...audit};
+  const checkpointCapacity=Number.isSafeInteger(output.maxCheckpointOrders)&&output.maxCheckpointOrders>0
+   ? {maxCheckpointOrders:output.maxCheckpointOrders} : {};
+  return {protocolVersion,checkpointVersion,maxEvents,maxFrames,...audit,...checkpointCapacity,
+   ...(output.checkpointChainVersion===1?{checkpointChainVersion:1}:{})};
  }});
 }

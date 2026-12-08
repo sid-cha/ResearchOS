@@ -325,7 +325,9 @@ const reviewScenario=byId('mboReviewScenario');
 let scenarioReport, scenarioConfiguration;
 const privateFile=byId('mboPrivateReportFile'), privateOut=byId('mboPrivateReportResult');
 const privateStatus=byId('mboPrivateReportStatus'), clearPrivate=byId('mboClearPrivateReport');
-let privateGeneration=0;
+const privateReview=byId('mboPrivateReview'),reviewFile=byId('mboPrivateReviewFile');
+const reviewStatus=byId('mboPrivateReviewStatus'),reviewOut=byId('mboPrivateReviewResult');
+let privateGeneration=0,reviewGeneration=0,loadedStudy=null;
 async function reportDigest(value){
  const bytes=new TextEncoder().encode(JSON.stringify(value));
  const digest=await crypto.subtle.digest('SHA-256',bytes);
@@ -333,6 +335,12 @@ async function reportDigest(value){
 }
 function clearPrivateReport(){
  privateGeneration++;
+ reviewGeneration++;
+ loadedStudy=null;
+ privateReview.hidden=true;
+ reviewFile.value='';
+ reviewStatus.textContent='';
+ reviewOut.replaceChildren();
  privateOut.replaceChildren();
  privateStatus.textContent='';
  clearPrivate.hidden=true;
@@ -371,6 +379,33 @@ function renderPrivateValidation(evidence){
     row.sequence,row.matched?'Matched':'Mismatch',row.differences.join(', ')||'—'])));
  }
 }
+function renderPartitionStudy(evidence){
+ const {sessions,training,holdout,instrument}=evidence;
+ if(!['supplied-evidence-matched','incomplete'].includes(evidence.status)||
+    !Array.isArray(sessions)||sessions.length<3||sessions.length>5||
+    !training||!holdout||typeof instrument?.id!=='string'||typeof evidence.hypothesis!=='string'){
+  throw Error('Invalid partition study report.');
+ }
+ const summary=period=>period.comparablePairs+' of '+period.sessions+' comparable';
+ privateStatus.textContent=evidence.status==='supplied-evidence-matched'
+  ?'Supplied capture, queue and archive evidence matched.':'Some sessions could not be verified.';
+ privateOut.append(element('p',evidence.hypothesis),metrics([
+  ['Instrument',instrument.id],['Holdout starts',evidence.holdoutFrom],
+  ['Training pairs',summary(training)],['Holdout pairs',summary(holdout)],
+  ['Training cost difference (tick × shares)',training.totalDeltaCostTicks??'Unavailable'],
+  ['Holdout cost difference (tick × shares)',holdout.totalDeltaCostTicks??'Unavailable']
+ ]),table(['Session','Period','Evidence','Transport','Variant cost difference (tick × shares)'],
+  sessions.map(row=>[row.manifest.id,row.period,row.status.replaceAll('-',' '),
+   row.manifest.transportContinuity==='checked-in-supplied-capture'?'Checked within capture':'Unverified',
+   row.deltaCostTicks??'Unavailable'])));
+ const rows=sessions.flatMap(row=>(row.sensitivity?.cases??[]).map(item=>[
+  row.manifest.id,item.name,item.latencyNs,item.order.feeBps,item.result.sequence??'Unavailable',
+  item.result.simulation?.filledQuantity??'Unavailable',
+  item.result.simulation?.feeTicks??'Unavailable'
+ ]));
+ if(rows.length)privateOut.append(element('h3','Execution cases'),
+  table(['Session','Case','Latency (ns)','Fee (bps)','Sequence','Shares filled','Net fee (tick × shares)'],rows));
+}
 clearPrivate.addEventListener('click',()=>{
  privateFile.value='';
  clearPrivateReport();
@@ -389,6 +424,12 @@ privateFile.addEventListener('change',async()=>{
   if(generation!==privateGeneration)return;
   if(evidence.kind==='private-mbo-catalog-status'){
    renderPrivateCatalog(evidence);
+   return;
+  }
+  if(evidence.kind==='private-itch-partition-study'){
+   renderPartitionStudy(evidence);
+   loadedStudy={sha256:evidenceSha256,sessions:evidence.sessions};
+   privateReview.hidden=false;
    return;
   }
   if(evidence.kind==='private-itch-validation'){
@@ -421,6 +462,41 @@ privateFile.addEventListener('change',async()=>{
   assumptions.append(...report.assumptions.map(note=>element('li',note)));
   privateOut.append(assumptions);
  }catch(error){if(generation===privateGeneration){privateOut.replaceChildren();privateStatus.textContent=error.message;}}
+});
+reviewFile.addEventListener('change',async()=>{
+ const generation=++reviewGeneration,study=loadedStudy;
+ reviewStatus.textContent='';
+ reviewOut.replaceChildren();
+ const file=reviewFile.files[0];
+ if(!file||!study)return;
+ try{
+  if(file.size>64*1024)throw Error('Study review exceeds 64 KiB.');
+  const {evidenceSha256,...review}=JSON.parse(await file.text());
+  if(review.schemaVersion!==1||review.kind!=='private-itch-partition-study-review'||
+     evidenceSha256!==await reportDigest(review)||review.studySha256!==study.sha256){
+   throw Error('Review integrity or study fingerprint did not match.');
+  }
+  if(generation!==reviewGeneration||study!==loadedStudy)return;
+  const reproduced=review.replayedStudySha256===study.sha256;
+  const controlStatus=['controls-passed','controls-failed'].includes(review.status);
+  if(!Array.isArray(review.controls)||(controlStatus&&
+     (!reproduced||review.controls.length!==study.sessions.length||
+      review.controls.some((row,i)=>row.datasetId!==study.sessions[i].manifest.id)||
+      (review.status==='controls-passed')!==review.controls.every(row=>
+       row.fillParity===true&&row.feeMonotonicity===true&&row.postCutoffAbstention===true)))||
+     (!controlStatus&&(review.controls.length||!['evidence-mismatch','incomplete'].includes(review.status)))){
+   throw Error('Invalid study review results.');
+  }
+  reviewStatus.textContent={
+   'controls-passed':'Study reproduced and all execution controls passed.',
+   'controls-failed':'Study reproduced, but one or more execution controls failed.',
+   'evidence-mismatch':'The replay did not reproduce this study.',
+   incomplete:'Study evidence is incomplete.'
+  }[review.status];
+  if(review.controls.length)reviewOut.append(table(['Session','Fee-only fill parity','Fee monotonicity','After-cutoff abstention'],
+   review.controls.map(row=>[row.datasetId,...[row.fillParity,row.feeMonotonicity,row.postCutoffAbstention]
+    .map(value=>value===true?'Passed':'Failed')])));
+ }catch(error){if(generation===reviewGeneration&&study===loadedStudy)reviewStatus.textContent=error.message;}
 });
 let executionSchedule;
 const queuedPassive=[];

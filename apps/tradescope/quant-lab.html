@@ -91,11 +91,17 @@
    <details>
     <summary>Open a private research report</summary>
     <p class="lab-muted">Open a research report, validation report, or dataset catalog from the private CLI. The file is read in this tab.</p>
-    <label for="mboPrivateReportFile">Private research JSON</label>
+    <label for="mboPrivateReportFile">Private research or Nasdaq study JSON</label>
     <input id="mboPrivateReportFile" type="file" accept=".json,application/json">
     <button id="mboClearPrivateReport" class="lab-button" type="button" hidden>Clear private report</button>
     <p id="mboPrivateReportStatus" class="lab-muted" role="status"></p>
     <div id="mboPrivateReportResult"></div>
+    <div id="mboPrivateReview" hidden>
+     <label for="mboPrivateReviewFile">Matching study review JSON</label>
+     <input id="mboPrivateReviewFile" type="file" accept=".json,application/json">
+     <p id="mboPrivateReviewStatus" class="lab-muted" role="status"></p>
+     <div id="mboPrivateReviewResult"></div>
+    </div>
    </details>
    <details>
     <summary>Run a stateful synthetic scenario</summary>
