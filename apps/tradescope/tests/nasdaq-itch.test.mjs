@@ -7,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {streamNasdaqItchFrames,readNasdaqItchFrames} from '../lib/nasdaq-itch.mjs';
-import {archivePrivateItchPartitions,auditPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
+import {archivePrivateItchPartitions,auditPrivateItchPartitions,benchmarkPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
 import {reviewPrivateItchPartitionStudy,runPrivateItchPartitionStudy} from '../lib/private-itch-partition-study.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from '../lib/market-core.mjs';
 import {encodeMboEvents} from '../lib/mbo-dataset.mjs';
@@ -412,4 +412,9 @@ test('partition replay restores checkpoints with more open orders than one event
  const snapshot=await replayPrivateItchSourceCutoff(root,settings.datasetId,String(orders.length+3));
  assert.equal(snapshot.book.bids[0].orders.length,4100);
  assert.equal((await auditPrivateItchPartitions(root,settings.datasetId)).throughSequence,4101);
+ const benchmark=await benchmarkPrivateItchPartitions(root,settings.datasetId);
+ assert.equal(benchmark.audit.throughSequence,4101);
+ assert(benchmark.eventsPerSecond>0);
+ assert(benchmark.partitionMilliseconds.p99>=benchmark.partitionMilliseconds.p50);
+ assert(benchmark.maxSampledNodeRssBytes>0);
 });

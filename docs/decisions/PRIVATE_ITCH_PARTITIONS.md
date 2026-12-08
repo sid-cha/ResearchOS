@@ -29,3 +29,5 @@ Open the study JSON in Quant Lab’s private research file viewer to inspect the
 The native CLI supports checkpoints with up to 32,768 open orders while keeping each replay input partition at 4,096 events. Ingest checks the engine capability and stops before publishing a checkpoint the running build cannot restore.
 
 Use `review-study STORE PLAN_JSON EVIDENCE_JSON` to reproduce a previous report and run fixed zero-fee, higher-fee, and post-cutoff controls. The review checks fill parity for fee-only changes and expects abstention when modeled arrival is beyond the cutoff. A changed report or source, incomplete evidence, or failed control exits nonzero.
+
+Use `benchmark STORE ID` to time a verified replay pass. It records throughput, partition p50/p95/p99 and sampled Node RSS. The elapsed time covers partition reads, digest checks, native process execution and checkpoint comparison. It excludes capture ingestion, archive generation, and the native processes' memory usage.

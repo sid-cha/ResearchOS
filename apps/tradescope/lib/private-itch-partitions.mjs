@@ -1,4 +1,5 @@
 import {execFile} from 'node:child_process';
+import {performance} from 'node:perf_hooks';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
@@ -198,17 +199,39 @@ export async function auditPrivateItchPartitions(root,id,{cli=defaultMarketCoreB
  return auditSession(await readSession(root,id),cli);
 }
 
-async function auditSession(session,cli){
+async function auditSession(session,cli,sample){
  let previous=null;
  for(let i=0;i<session.manifest.partitions.length;i++){
+  const begun=sample?performance.now():0;
   const {events,checkpoint}=await readPartition(session,i);
   const [replayed]=await reconstructMbo(cli,encodeMboEvents(events),[events.at(-1)],previous);
   if(!isDeepStrictEqual(replayed,checkpoint))throw new Error('ITCH checkpoint replay mismatch at partition '+(i+1));
   previous=replayed;
+  if(sample)sample(performance.now()-begun);
  }
  return {schemaVersion:1,kind:'private-itch-partition-audit',datasetId:session.manifest.datasetId,manifestSha256:session.manifestSha256,
   partitions:session.manifest.partitions.length,throughSequence:previous.sequence,
   completeMessageDay:session.manifest.coverage.completeMessageDay,transportContinuity:session.manifest.source.transportContinuity};
+}
+
+export async function benchmarkPrivateItchPartitions(root,id,{cli=defaultMarketCoreBinary()}={}){
+ const session=await readSession(root,id);
+ const times=[];
+ let maxSampledNodeRssBytes=process.memoryUsage().rss;
+ const start=performance.now();
+ const audit=await auditSession(session,cli,elapsed=>{
+  times.push(elapsed);
+  maxSampledNodeRssBytes=Math.max(maxSampledNodeRssBytes,process.memoryUsage().rss);
+ });
+ const elapsedMs=performance.now()-start;
+ times.sort((a,b)=>a-b);
+ const percentile=fraction=>times[Math.ceil(times.length*fraction)-1];
+ const engine=await createMarketCoreCapabilityProbe(cli)();
+ return {schemaVersion:1,kind:'private-itch-partition-benchmark',audit,engine,
+  runtime:{node:process.version,platform:process.platform,architecture:process.arch},
+  elapsedMs,eventsPerSecond:audit.throughSequence*1000/elapsedMs,
+  partitionMilliseconds:{p50:percentile(0.5),p95:percentile(0.95),p99:percentile(0.99),max:times.at(-1)},
+  maxSampledNodeRssBytes,scope:'partition-integrity-read-and-native-checkpoint-replay'};
 }
 
 export async function replayPrivateItchPartition(root,id,sequence,{cli=defaultMarketCoreBinary()}={}){
