@@ -16,6 +16,10 @@ The baseline and follow-up packages from [PR #25](https://github.com/sid-cha/Res
 
 Licensed provider, scale, scientific, browser acceptance and release qualification remain phase gates. Synthetic results establish the behavior of these workflows under the documented assumptions.
 
+## Checkpointed Nasdaq ingestion
+
+KAN-102, KAN-103, KAN-106 and KAN-107 add streaming payload and MoldUDP64 ingest, frame-atomic partition publication, native checkpoint audit and replay, exact source cutoffs, independent queue reconciliation, and Parquet/DuckDB source-cutoff queries. See `private-itch-partitions.mjs`, `private_mbo_archive.py`, and the [operator commands](decisions/PRIVATE_ITCH_PARTITIONS.md). Fixture checks include replay parity, 64-bit transport sequences, a payload capture over 16 MiB, and missing or damaged archive behavior. Representative throughput, full-session operator acceptance, simulation integration, and multi-session research remain open.
+
 ## Jira checkpoint
 
 The Jira checkpoint from December 7, 2026 records KAN-186 as In Progress. Review status records verified implementation available for review and does not imply consolidated acceptance.

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,readdir,rm,truncate,writeFile} from 'node:fs/promises';
+import {mkdtemp,open,readFile,readdir,rm,truncate,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -7,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {streamNasdaqItchFrames,readNasdaqItchFrames} from '../lib/nasdaq-itch.mjs';
-import {auditPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
+import {archivePrivateItchPartitions,auditPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from '../lib/market-core.mjs';
 import {encodeMboEvents} from '../lib/mbo-dataset.mjs';
 import {decodeNasdaqItchDataset} from '../lib/nasdaq-itch-import.mjs';
@@ -297,4 +297,45 @@ test('streamed MoldUDP64 partitions check continuity and replay exact 64-bit sou
  await writeFile(path,Buffer.concat([datagram(sequences,prefix),datagram(sequences+7n,[execution])]));
  await assert.rejects(publishPrivateItchPartitions(root,path,{...settings,datasetId:'gap'},{format:'moldudp64',partitionEvents:2}),/discontinuity/);
  assert(!(await readdir(root)).includes('gap'));
+});
+
+test('streamed payload capture ingests beyond the previous 16 MiB limit',
+ {skip:!process.env.REQUIRE_MARKET_CORE},async t=>{
+ const root=await mkdtemp(join(tmpdir(),'large-itch-partitions-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const path=join(root,'large.bin');
+ const file=await open(path,'wx',0o600);
+ const ignored=directory(2,2,'OTHER');
+ const block=Buffer.concat(Array(4096).fill(ignored));
+ const copies=103;
+ try{
+  await file.writeFile(Buffer.concat(prefix));
+  for(let i=0;i<copies;i++)await file.writeFile(block);
+  await file.writeFile(Buffer.concat([replacement,execution,system(9,'C')]));
+ }finally{await file.close();}
+ const report=await publishPrivateItchPartitions(root,path,settings,{partitionEvents:2});
+ assert(Number(report.source.bytes)>16*1024*1024);
+ assert.equal(report.coverage.frameCount,prefix.length+4096*copies+3);
+ assert.equal(report.coverage.sequence,6);
+ assert.equal((await auditPrivateItchPartitions(root,settings.datasetId)).throughSequence,6);
+});
+
+test('partition Parquet archive verifies source-cutoff aggregates and fails on corrupt coverage',
+ {skip:!process.env.REQUIRE_MARKET_CORE||!process.env.REQUIRE_PRIVATE_MBO_ARCHIVE},async t=>{
+ const root=await mkdtemp(join(tmpdir(),'itch-partition-parquet-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const path=join(root,'packets.bin');
+ await writeFile(path,sequencedCapture);
+ const report=await publishPrivateItchPartitions(root,path,settings,{format:'moldudp64',partitionEvents:2});
+ const result=await archivePrivateItchPartitions(root,settings.datasetId);
+ assert.equal(result.createdPartitions,report.partitions.length);
+ assert.equal((await archivePrivateItchPartitions(root,settings.datasetId)).createdPartitions,0);
+ const query=await archivePrivateItchPartitions(root,settings.datasetId,{sourceCutoff:String(sequences+6n)});
+ assert.equal(query.projectedThroughSequence,5);
+ assert.deepEqual(query.actions,{add:3,cancel:1,reset:1});
+ assert.equal(query.sourceAxis,'moldudp64-message-sequence');
+ const name=(await readdir(join(root,settings.datasetId))).find(value=>value.startsWith('archive-1-'));
+ await writeFile(join(root,settings.datasetId,name),'damaged');
+ await assert.rejects(archivePrivateItchPartitions(root,settings.datasetId,{sourceCutoff:String(sequences+6n)}),
+  /Parquet operation failed/);
 });

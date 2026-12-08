@@ -134,6 +134,48 @@ def query_sessions(request):
             "totalActions": totals if coverage == "complete" else None}
 
 
+def process_partition_stream():
+    header = json.loads(sys.stdin.readline())
+    root = Path(header["root"])
+    command = header["command"]
+    cutoff = header.get("sourceCutoff")
+    transport = header.get("transport")
+    column = "sourceMessageSequence" if transport else "sourceFrameOrdinal"
+    archived = 0
+    totals = {}
+    verified = 0
+    through = None
+    digest_chain = hashlib.sha256()
+    with duckdb.connect(config={"enable_external_access": "false", "threads": 1}) as db:
+        for line in sys.stdin:
+            row = json.loads(line)
+            verified += 1
+            part_manifest = {"datasetId": header["datasetId"], "manifestSha256": header["manifestSha256"],
+                             "partition": verified, "partitionSha256": row["sha256"]}
+            source = {"ordinals": row["ordinals"]}
+            if transport:
+                source["transport"] = transport
+            expected = expected_table({"manifest": part_manifest, "normalized": {
+                "events": row["events"], "sourceFrames": source}})
+            target = root / f"archive-{verified}-{row['sha256']}.parquet"
+            if command == "archive":
+                archived += archive(target, expected)
+            table, digest = read_archive(target, expected)
+            digest_chain.update(bytes.fromhex(digest))
+            if command == "query":
+                for action in query_actions(db, table, int(cutoff), column=column):
+                    key = action["action"]
+                    totals[key] = totals.get(key, 0) + action["eventCount"]
+                    through = max(through or 0, action["lastSequence"])
+    if verified != header["partitions"]:
+        raise ValueError("Incomplete ITCH partition archive stream")
+    return {"schemaVersion": 1, "kind": "private-itch-partition-archive",
+            "datasetId": header["datasetId"], "manifestSha256": header["manifestSha256"],
+            "verifiedPartitions": verified, "archiveChainSha256": digest_chain.hexdigest(),
+            **({"createdPartitions": archived} if command == "archive" else
+               {"sourceCutoff": cutoff, "actions": totals, "projectedThroughSequence": through})}
+
+
 def main():
     pa.set_cpu_count(1)
     pa.set_io_thread_count(1)
@@ -148,6 +190,9 @@ def main():
                 raise ValueError("Archive capability check failed")
         print(json.dumps({"schemaVersion": 1, "engine": "private-mbo-archive", "engineVersion": "1.2.0",
                           "archiveVersions": [1, 2, 3, 4]}))
+        return
+    if sys.argv[1:] == ["--partition-stream"]:
+        print(json.dumps(process_partition_stream()))
         return
     request = json.load(sys.stdin)
     if request["command"] == "query-sessions":

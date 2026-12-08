@@ -1,3 +1,7 @@
+import {execFile} from 'node:child_process';
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
@@ -284,4 +288,40 @@ export async function verifyPrivateItchPartitionSource(root,id,filename){
    manifestSha256:session.manifestSha256,sourceSha256:source.sha256,observedSha256,
    bytes:String(bytes),matched:observedSha256===source.sha256&&String(bytes)===source.bytes};
  }finally{await file.close();}
+}
+
+const archiveWorker=fileURLToPath(new URL('../../../apps/ml/private_mbo_archive.py',import.meta.url));
+
+export async function archivePrivateItchPartitions(root,id,{sourceCutoff,python=process.env.PRIVATE_MBO_PYTHON||'python3'}={}){
+ const session=await readSession(root,id);
+ const {manifest}=session;
+ const querying=sourceCutoff!==undefined;
+ const frame=querying?frameAt(session,sourceCutoff):null;
+ const partitions=querying?manifest.partitions.findLastIndex(part=>part.firstFrame<=frame)+1:manifest.partitions.length;
+ async function* input(){
+  yield JSON.stringify({root:session.directory,command:querying?'query':'archive',datasetId:id,
+   manifestSha256:session.manifestSha256,partitions,sourceCutoff,transport:manifest.source.transport})+'\n';
+  for(let i=0;i<partitions;i++){
+   const {events,ordinals}=await readPartition(session,i);
+   yield JSON.stringify({events,ordinals,sha256:manifest.partitions[i].sha256})+'\n';
+  }
+ }
+ let child;
+ const output=new Promise((resolve,reject)=>{
+  child=execFile(python,[archiveWorker,'--partition-stream'],{timeout:15*60*1000,maxBuffer:65536,windowsHide:true},(error,stdout)=>{
+   if(error){reject(new Error('Private partition Parquet operation failed'));return;}
+   try{resolve(JSON.parse(stdout));}
+   catch{reject(new Error('Invalid partition archive response'));}
+  });
+ });
+ const feed=pipeline(Readable.from(input()),child.stdin).catch(error=>{
+  child.kill();
+  if(error.code==='EPIPE'||error.code==='ERR_STREAM_PREMATURE_CLOSE')return;
+  throw error;
+ });
+ const [,report]=await Promise.all([feed,output]);
+ if(report.manifestSha256!==session.manifestSha256||report.verifiedPartitions!==partitions){
+  throw new Error('Partition archive response does not match the requested range');
+ }
+ return {...report,sourceAxis:sourceAxis(session),coverageScope:'verified-partitions-in-supplied-capture'};
 }
