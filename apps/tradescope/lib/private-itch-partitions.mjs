@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {mkdir,open,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,resolve} from 'node:path';
+import {streamMoldUdpCapture} from './nasdaq-moldudp64.mjs';
 import {streamNasdaqItchFrames} from './nasdaq-itch.mjs';
 import {createNasdaqItchProjection} from './nasdaq-itch-import.mjs';
 import {boundedRead,privateRoot} from './private-mbo-store.mjs';
@@ -14,9 +15,10 @@ const datasetId=/^[a-z0-9][a-z0-9-]{0,63}$/;
 const manifestName='manifest.json';
 
 export async function publishPrivateItchPartitions(root,filename,settings,{
- partitionEvents=4096,cli=defaultMarketCoreBinary()
+ format='payload',partitionEvents=4096,cli=defaultMarketCoreBinary()
 }={}){
  const projection=createNasdaqItchProjection(settings);
+ if(!['payload','moldudp64'].includes(format))throw new Error('Unknown ITCH capture format');
  if(!datasetId.test(settings.datasetId)||!Number.isInteger(partitionEvents)||partitionEvents<2||partitionEvents>4096){
   throw new Error('Choose a valid study dataset ID and 2 to 4096 events per partition');
  }
@@ -67,7 +69,8 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
    ordinals=[];
   }
 
-  for await(const frame of streamNasdaqItchFrames(chunks())){
+  const transportStream=format==='moldudp64'?streamMoldUdpCapture(chunks()):null;
+  for await(const frame of streamNasdaqItchFrames(transportStream?.payloads??chunks())){
    const projected=projection.consume(frame);
    if(events.length+projected.length>partitionEvents)await publish();
    for(const event of projected){
@@ -76,6 +79,7 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
    }
   }
   const coverage=projection.finish();
+  const transport=transportStream?.finish();
   if(Date.parse(settings.capturedAt)<Date.parse(coverage.session.endsAt)){
    throw new Error('Historical ITCH capture requires a capture timestamp after session close and a rights reference');
   }
@@ -86,8 +90,9 @@ export async function publishPrivateItchPartitions(root,filename,settings,{
   }
   const manifest={schemaVersion:1,kind:'private-itch-partitions',datasetId:settings.datasetId,
    instrument,
-   source:{format:'itch-file-ordinal-v1',sha256:sourceHash.digest('hex'),bytes:String(sourceBytes),
-    capturedAt:settings.capturedAt,rightsReference:settings.rightsReference,transportContinuity:'unverified'},
+   source:{format:transport?'itch-moldudp64-v1':'itch-file-ordinal-v1',sha256:sourceHash.digest('hex'),bytes:String(sourceBytes),
+    capturedAt:settings.capturedAt,rightsReference:settings.rightsReference,
+    transportContinuity:transport?'checked-in-supplied-capture':'unverified',...(transport?{transport}:{})},
    coverage,partitions};
   const report={...manifest,manifestSha256:digest(JSON.stringify(manifest))};
   await writeFile(join(target,manifestName+'.tmp'),JSON.stringify(report),{flag:'wx',mode:0o600});
@@ -115,7 +120,7 @@ async function readSession(root,id){
  for(const [index,part] of manifest.partitions.entries()){
   if(part.name!=='part-'+(index+1)+'.json'||typeof part.sha256!=='string'||!sha256.test(part.sha256)||
      part.firstSequence!==sequence+1||!positive(part.lastSequence)||part.lastSequence<part.firstSequence||
-     part.lastSequence-part.firstSequence>=4096||!positive(part.firstFrame)||part.firstFrame<=frame||
+     part.lastSequence-part.firstSequence>=4096||!positive(part.firstFrame)||part.firstFrame<=frame||(index===0&&part.firstFrame!==1)||
      !positive(part.lastFrame)||part.lastFrame<part.firstFrame){
    throw new Error('Invalid ITCH partition range');
   }
@@ -124,6 +129,18 @@ async function readSession(root,id){
  }
  if(manifest.coverage?.sequence!==sequence||!positive(manifest.coverage.frameCount)||manifest.coverage.frameCount<frame){
   throw new Error('ITCH partition coverage disagrees with the manifest ranges');
+ }
+ const source=manifest.source;
+ if(source?.format==='itch-moldudp64-v1'){
+  const transport=source.transport;
+  if(!transport||!['firstSequence','lastSequence'].every(key=>typeof transport[key]==='string'&&/^[1-9][0-9]{0,19}$/.test(transport[key]))||
+     transport.messageCount!==manifest.coverage.frameCount||
+     BigInt(transport.lastSequence)>18446744073709551615n||
+     BigInt(transport.lastSequence)-BigInt(transport.firstSequence)+1n!==BigInt(transport.messageCount)){
+   throw new Error('Invalid ITCH transport sequence range');
+  }
+ }else if(source?.format!=='itch-file-ordinal-v1'){
+  throw new Error('Invalid ITCH partition source format');
  }
  return {directory,manifest,manifestSha256};
 }
@@ -169,8 +186,28 @@ export async function replayPrivateItchPartition(root,id,sequence,{cli=defaultMa
  const {events,ordinals}=await readPartition(session,i);
  const cutoff=sequence-events[0].sequence;
  if(ordinals[cutoff]===ordinals[cutoff+1])throw new Error('Sequence falls inside an atomic ITCH frame');
+ return replayAt(session,i,events,ordinals,cutoff,cli);
+}
+
+export async function replayPrivateItchSourceCutoff(root,id,sourceCutoff,{cli=defaultMarketCoreBinary()}={}){
+ if(typeof sourceCutoff!=='string'||!/^[1-9][0-9]{0,19}$/.test(sourceCutoff))throw new Error('Choose an exact source cutoff');
+ const session=await readSession(root,id);
+ const transport=session.manifest.source.transport;
+ const origin=transport?BigInt(transport.firstSequence):1n;
+ const frame=BigInt(sourceCutoff)-origin+1n;
+ if(frame<1n||frame>BigInt(session.manifest.coverage.frameCount)){
+  throw new Error('Source cutoff is outside the ITCH capture coverage');
+ }
+ const i=session.manifest.partitions.findLastIndex(part=>part.firstFrame<=Number(frame));
+ const {events,ordinals}=await readPartition(session,i);
+ const cutoff=ordinals.findLastIndex(ordinal=>ordinal<=Number(frame));
+ return {...await replayAt(session,i,events,ordinals,cutoff,cli),sourceCutoff,
+  sourceAxis:transport?'moldudp64-message-sequence':'file-frame-ordinal'};
+}
+
+async function replayAt(session,i,events,ordinals,cutoff,cli){
  const previous=i===0?null:(await readPartition(session,i-1)).checkpoint;
  const [book]=await reconstructMbo(cli,encodeMboEvents(events.slice(0,cutoff+1)),[events[cutoff]],previous);
- return {schemaVersion:1,kind:'private-itch-partition-replay',datasetId:id,manifestSha256:session.manifestSha256,
-  partition:i+1,sourceFrame:ordinals[cutoff],book};
+ return {schemaVersion:1,kind:'private-itch-partition-replay',datasetId:session.manifest.datasetId,
+  manifestSha256:session.manifestSha256,partition:i+1,sourceFrame:ordinals[cutoff],book};
 }

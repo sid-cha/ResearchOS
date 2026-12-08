@@ -7,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {streamNasdaqItchFrames,readNasdaqItchFrames} from '../lib/nasdaq-itch.mjs';
-import {auditPrivateItchPartitions,publishPrivateItchPartitions,replayPrivateItchPartition} from '../lib/private-itch-partitions.mjs';
+import {auditPrivateItchPartitions,publishPrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff} from '../lib/private-itch-partitions.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from '../lib/market-core.mjs';
 import {encodeMboEvents} from '../lib/mbo-dataset.mjs';
 import {decodeNasdaqItchDataset} from '../lib/nasdaq-itch-import.mjs';
@@ -259,4 +259,25 @@ test('streamed ITCH partitions preserve replacement atomicity and checkpoint par
  assert(!(await readdir(root)).includes('truncated'));
  await writeFile(join(root,settings.datasetId,report.partitions[0].name),'{}');
  await assert.rejects(auditPrivateItchPartitions(root,settings.datasetId),/digest mismatch/);
+});
+
+test('streamed MoldUDP64 partitions check continuity and replay exact 64-bit source cutoffs',
+ {skip:!process.env.REQUIRE_MARKET_CORE},async t=>{
+ const root=await mkdtemp(join(tmpdir(),'mold-partitions-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const path=join(root,'packets.bin');
+ await writeFile(path,sequencedCapture);
+ const report=await publishPrivateItchPartitions(root,path,settings,{format:'moldudp64',partitionEvents:2});
+ const baseline=decodeNasdaqItchDataset(sequencedCapture,settings,{format:'moldudp64'});
+ assert.deepEqual(report.source.transport,baseline.normalized.sourceFrames.transport);
+ const replacement=await replayPrivateItchSourceCutoff(root,settings.datasetId,String(sequences+6n));
+ assert.equal(replacement.sourceAxis,'moldudp64-message-sequence');
+ assert.equal(replacement.sourceFrame,7);
+ assert.equal(replacement.book.sequence,5);
+ const unchanged=await replayPrivateItchSourceCutoff(root,settings.datasetId,String(sequences+8n));
+ assert.equal(unchanged.sourceFrame,8);
+ await assert.rejects(replayPrivateItchSourceCutoff(root,settings.datasetId,String(sequences+9n)),/outside/);
+ await writeFile(path,Buffer.concat([datagram(sequences,prefix),datagram(sequences+7n,[execution])]));
+ await assert.rejects(publishPrivateItchPartitions(root,path,{...settings,datasetId:'gap'},{format:'moldudp64',partitionEvents:2}),/discontinuity/);
+ assert(!(await readdir(root)).includes('gap'));
 });

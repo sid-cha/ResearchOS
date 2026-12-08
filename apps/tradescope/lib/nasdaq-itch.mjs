@@ -59,20 +59,28 @@ function decodeFrame(frame,ordinal){
  }
 
 export async function* streamNasdaqItchFrames(chunks){
- let trailing=Buffer.alloc(0),ordinal=0;
+ let ordinal=0;
+ for await(const frame of streamLengthPrefixedRecords(chunks,{min:11,max:50,label:'ITCH capture frame'})){
+  yield decodeFrame(frame,++ordinal);
+ }
+}
+
+export async function* streamLengthPrefixedRecords(chunks,{min,max,label}){
+ let trailing=Buffer.alloc(0),records=0;
  for await(const chunk of chunks){
   const bytes=trailing.length?Buffer.concat([trailing,chunk]):chunk;
   let offset=0;
   while(offset+2<=bytes.length){
    const length=bytes.readUInt16BE(offset);
-   if(length<11||length>50)throw new Error('Malformed ITCH capture frame length');
+   if(length<min||length>max)throw new Error('Malformed '+label+' length');
    const end=offset+2+length;
    if(end>bytes.length)break;
-   yield decodeFrame(bytes.subarray(offset+2,end),++ordinal);
+   yield bytes.subarray(offset+2,end);
+   records++;
    offset=end;
   }
   trailing=Buffer.from(bytes.subarray(offset));
  }
- if(trailing.length)throw new Error('Truncated ITCH capture frame');
- if(!ordinal)throw new Error('Empty ITCH capture');
+ if(trailing.length)throw new Error('Truncated '+label);
+ if(!records)throw new Error('Empty '+label+' stream');
 }
