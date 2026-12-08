@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -49,7 +49,10 @@ test('PostgreSQL staging preserves local studies across connections and isolates
   assert.deepEqual(await otherWorkspace.list('strategy'),[]);
 
   async function transferStudy(operation,ownerId){
-   const {stdout}=await exec(process.execPath,[transfer,operation,journal,workspaceId,ownerId],{
+   return transferCommand(operation,journal,workspaceId,ownerId);
+  }
+  async function transferCommand(...args){
+   const {stdout}=await exec(process.execPath,[transfer,...args],{
     env:{...process.env,RESEARCHOS_STUDY_STAGING_DATABASE_URL:connectionString}
    });
    return JSON.parse(stdout);
@@ -68,4 +71,20 @@ test('PostgreSQL staging preserves local studies across connections and isolates
   await Promise.all([target.append('First write',report),reopened.append('Second write',report)]);
   assert.equal((await target.list('strategy')).length,3);
   await assert.rejects(transferStudy('verify','another'),/Staged journal differs/);
+  const baseline=await transferCommand('inspect-stage',workspaceId,'another');
+  assert.deepEqual(baseline,{count:2,snapshotSha256:snapshot.snapshotSha256});
+  const restored=join(dir,'restored.json');
+  await assert.rejects(transferCommand('restore',restored,workspaceId,'another','0'.repeat(64)),/approved checksum/);
+  await assert.rejects(readFile(restored),{code:'ENOENT'});
+  await assert.rejects(transferCommand('inspect-stage',workspaceId,'unknown'),/No staged journal/);
+  assert.deepEqual(await transferCommand('restore',restored,workspaceId,'another',baseline.snapshotSha256),
+   {restored:true,...baseline});
+  assert.deepEqual(await createQuantRunStore(restored).exportSnapshot(),snapshot);
+  await assert.rejects(transferCommand('restore',restored,workspaceId,'another',baseline.snapshotSha256),/EEXIST/);
+  assert.deepEqual(await createQuantRunStore(restored).exportSnapshot(),snapshot);
+  const latest=await transferCommand('inspect-stage',workspaceId,scope.ownerId);
+  assert.equal(latest.count,4);
+  await reopened.append('Change after snapshot',report);
+  await assert.rejects(transferCommand('restore',join(dir,'stale.json'),workspaceId,scope.ownerId,latest.snapshotSha256),
+   /approved checksum/);
  });

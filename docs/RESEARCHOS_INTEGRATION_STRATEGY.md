@@ -111,6 +111,15 @@ node apps/tradescope/scripts/quant-study-transfer.mjs verify /private/quant-runs
 
 Staging creates the journal table if necessary and assigns the supplied workspace and owner. Verification is read-only and compares the complete ordered snapshot hash. Repeated staging is idempotent. A conflicting ID aborts the transaction. A journal with extra records fails verification. The TradeScope runtime uses its local journal. Hosted identity, production schema provisioning and cutover rehearsal are subsequent gates.
 
+For a rollback rehearsal, pause writes to the staged workspace, then inspect the staged snapshot and restore the approved checksum to a new private journal:
+
+```sh
+node apps/tradescope/scripts/quant-study-transfer.mjs inspect-stage WORKSPACE OWNER
+node apps/tradescope/scripts/quant-study-transfer.mjs restore /private/rollback/quant-runs.json WORKSPACE OWNER SNAPSHOT_SHA256
+```
+
+The restore verifies the snapshot and publishes a new owner-only journal. An existing destination or a changed PostgreSQL snapshot aborts the operation. Reopen and compare the restored journal before switching any runtime configuration.
+
 1. Export the selected local domain with schema version, record IDs, revisions, evidence hashes, source provenance and a capture boundary. Preserve an untouched backup of `.local-data` and the local-only `.env` separately.
 2. Import through a versioned, idempotent server importer into a staging namespace/transaction. Validate counts and hashes, references and owner assignment. A second import must not duplicate records or move timestamps.
 3. Compare local and central reads against the same fixtures and imported cases. Preserve normalized input evidence; do not recompute old cases using today's facts.
