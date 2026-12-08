@@ -88,7 +88,7 @@ function normalizeContext(input) {
 }
 
 
-export function createCaseStore(filename) {
+export function createCaseStore(filename,{readOnly=false}={}) {
  let cache=null;let initializing=null;let serial=Promise.resolve();
  async function load(){
   if(cache)return cache;
@@ -107,8 +107,12 @@ export function createCaseStore(filename) {
   try{await fs.writeFile(temp,JSON.stringify(candidate,null,2)+'\n',{encoding:'utf8',mode:0o600});await fs.rename(temp,filename);}
   finally{await fs.rm(temp,{force:true}).catch(()=>{});}
  }
- const write=fn=>{const p=serial.then(async()=>{await load();const candidate=copy(cache);const result=fn(candidate);await save(candidate);cache=candidate;return copy(result);});serial=p.catch(()=>{});return p;};
+ const write=fn=>{const p=serial.then(async()=>{if(readOnly)throw err('Local investigation journal is read-only',403);await load();const candidate=copy(cache);const result=fn(candidate);await save(candidate);cache=candidate;return copy(result);});serial=p.catch(()=>{});return p;};
  const read=async fn=>{await serial;await load();return copy(fn(cache));};
+ return createCaseRepository({read,write});
+}
+
+export function createCaseRepository({read,write}){
  const find=(d,id)=>{const c=d.cases.find(x=>x.id===id);if(!c)throw err('Investigation not found',404);return c;};
  function normalizeEvent(input){
   if(!input || typeof input!=='object' || Array.isArray(input))throw err('An event record is required');

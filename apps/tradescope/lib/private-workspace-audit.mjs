@@ -1,3 +1,4 @@
+import {investigationId} from './investigation-postgres.mjs';
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
@@ -10,7 +11,12 @@ const identifier=/^[a-z0-9][a-z0-9-]{0,63}$/;
 const digest=/^[a-f0-9]{64}$/;
 const studyId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const actionValid=record=>{
- const {operation,runId,studyOwnerId}=record;
+ const {operation,runId,studyOwnerId,investigationOwnerId}=record;
+ if(operation==='investigations'){
+  return studyOwnerId===undefined&&typeof investigationOwnerId==='string'&&identifier.test(investigationOwnerId)&&
+   (runId===null||typeof runId==='string'&&investigationId.test(runId));
+ }
+ if(investigationOwnerId!==undefined)return false;
  if(operation==='saved-studies'){
   return typeof studyOwnerId==='string'&&identifier.test(studyOwnerId)&&
    (runId===null||typeof runId==='string'&&studyId.test(runId));
@@ -61,7 +67,8 @@ export function createPrivateWorkspaceAudit(filename,{now=()=>new Date()}={}) {
    }
    const core={schemaVersion:1,sequence:entries+1,previousSha256:head,workspaceId:entry.workspaceId,
     operation:entry.operation,runId:entry.runId,at:now().toISOString(),
-    ...(entry.studyOwnerId===undefined?{}:{studyOwnerId:entry.studyOwnerId})};
+    ...(entry.studyOwnerId===undefined?{}:{studyOwnerId:entry.studyOwnerId}),
+    ...(entry.investigationOwnerId===undefined?{}:{investigationOwnerId:entry.investigationOwnerId})};
    const file=await open(target,constants.O_WRONLY|constants.O_APPEND|constants.O_CREAT|
     (constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0),0o600);
    try {

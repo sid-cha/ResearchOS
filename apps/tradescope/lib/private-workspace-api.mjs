@@ -1,3 +1,5 @@
+import {investigationId} from './investigation-postgres.mjs';
+import {STATUSES} from './cases.mjs';
 import {loadMboExperiment} from './mbo-experiments.mjs';
 import {readPrivateMbo} from './private-mbo-store.mjs';
 import {bearerTokenHash,loadPrivateWorkspacePolicy,workspacePrincipalAt} from './private-workspace-policy.mjs';
@@ -6,6 +8,7 @@ import {createPrivateWorkspaceAudit} from './private-workspace-audit.mjs';
 const prefix='/api/private-research/';
 const loopback=new Set(['127.0.0.1','::1','::ffff:127.0.0.1']);
 const studyId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const revisionNumber=/^[1-9][0-9]{0,14}$/;
 const studyModes=new Set(['strategy','stress']);
 const summaryId=/^[a-f0-9]{64}$/;
 const reply=(res,status,payload,headers={})=>{
@@ -49,9 +52,39 @@ async function runSummary(principal,id) {
   pnlTicks:report.pnlTicks,position:report.position,maxCheckpointDrawdownBps:report.maxCheckpointDrawdownBps};
 }
 
+const editFields={
+ update:['status','priority','assignee','conclusion','summary'],
+ note:['body'],
+ evidence:['label','url','source','kind','claimedAt']
+};
+
+async function investigationEdit(req,store,id,owner){
+ if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??'')){
+  throw Object.assign(new Error('Expected JSON'),{status:415});
+ }
+ const chunks=[];
+ let length=0;
+ for await(const chunk of req){
+  length+=chunk.length;
+  if(length>16384)throw Object.assign(new Error('Investigation edit exceeds 16 KiB'),{status:413});
+  chunks.push(chunk);
+ }
+ let input;
+ try{input=JSON.parse(Buffer.concat(chunks));}catch{/* handled below */}
+ if(!input||typeof input!=='object'||Array.isArray(input)||!Object.hasOwn(editFields,input.action)||
+    !Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<1||
+    Object.keys(input).some(key=>!['action','expectedRevision',...editFields[input.action]].includes(key))){
+  throw Object.assign(new Error('Invalid investigation edit'),{status:400});
+ }
+ const {action,...fields}=input;
+ if(action==='note')return store.addNote(id,{...fields,author:owner});
+ if(action==='evidence')return store.addEvidence(id,fields);
+ return store.update(id,fields);
+}
+
 export function createPrivateWorkspaceApi({
  policyPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_POLICY,
- auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies
+ auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies,investigations,investigationEdits
 }={}) {
  let activeReads=0;
  const audit=auditPath?createPrivateWorkspaceAudit(auditPath):null;
@@ -68,8 +101,24 @@ export function createPrivateWorkspaceApi({
   try {
    const principal=workspacePrincipalAt(await loadPrivateWorkspacePolicy(policyPath),token,now());
    if(!principal){unauthorized();return true;}
-   if(req.method!=='GET'){reply(res,405,{error:'Unsupported private workspace method'},{Allow:'GET'});return true;}
    const route=url.pathname.slice(prefix.length);
+   if(route==='investigation-edit'&&req.method==='POST'&&investigationEdits&&principal.scopes.has('investigation-edit')){
+    const id=url.searchParams.get('id');
+    if(url.searchParams.size!==1||!investigationId.test(id??'')){
+     reply(res,400,{error:'Choose one investigation ID'});return true;
+    }
+    const {workspaceId,investigationOwnerId}=principal;
+    try{
+     const store=await investigationEdits({workspaceId,ownerId:investigationOwnerId});
+     const investigation=await investigationEdit(req,store,id,investigationOwnerId);
+     reply(res,200,{schemaVersion:1,investigation});
+    }catch(error){
+     if(![400,403,404,409,413,415,422].includes(error.status))throw error;
+     reply(res,error.status,{error:error.message});
+    }
+    return true;
+   }
+   if(req.method!=='GET'){reply(res,405,{error:'Unsupported private workspace method'},{Allow:'GET'});return true;}
    if(route==='catalog'&&url.searchParams.size===0&&principal.scopes.has('catalog')) {
     const result=await catalog(principal);
     if(audit)await audit({workspaceId:principal.workspaceId,operation:route,runId:null});
@@ -77,6 +126,33 @@ export function createPrivateWorkspaceApi({
    }
    const id=url.searchParams.get('id');
    const mode=url.searchParams.get('mode');
+   if(route==='investigations'&&investigations&&principal.scopes.has('investigations')){
+    const params=url.searchParams,keys=[...params.keys()];
+    const status=params.get('status')??'ALL',search=params.get('search')??'';
+    const list=!id&&new Set(keys).size===keys.length&&keys.every(key=>['status','search'].includes(key))&&
+     (status==='ALL'||STATUSES.has(status))&&search.length<=100;
+    const revision=params.get('revision');
+    const from=params.get('from'),to=params.get('to');
+    const compare=keys.length===3&&revisionNumber.test(from??'')&&revisionNumber.test(to??'')&&Number(from)<Number(to);
+    const detail=investigationId.test(id??'')&&(keys.length===1||compare||
+     keys.length===2&&(params.get('history')==='1'||revisionNumber.test(revision??'')));
+    if(list||detail){
+     const {workspaceId,investigationOwnerId}=principal;
+     const store=await investigations({workspaceId,ownerId:investigationOwnerId});
+     let result;
+     try{
+      if(list)result={investigations:await store.list({status,search})};
+      else if(compare)result={comparison:await store.compare(id,Number(from),Number(to))};
+      else if(revision)result=await store.revision(id,Number(revision));
+      else if(params.has('history'))result={history:await store.history(id)};
+      else result={investigation:await store.get(id)};
+     }catch(error){if(error.status!==404)throw error;}
+     if(result){
+      if(audit)await audit({workspaceId,investigationOwnerId,operation:route,runId:id});
+      reply(res,200,{schemaVersion:1,...result});return true;
+     }
+    }
+   }
    if(route==='saved-studies'&&savedStudies&&principal.scopes.has('saved-studies')&&
       url.searchParams.size===1&&(studyModes.has(mode)||studyId.test(id??''))) {
     const {workspaceId,studyOwnerId}=principal;

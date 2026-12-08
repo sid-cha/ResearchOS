@@ -1,3 +1,4 @@
+import {createPostgresInvestigationStore} from './lib/investigation-postgres.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -155,7 +156,7 @@ const defaultMacroVintageApi=createMacroVintageApi({service:sharedMacroVintage})
 const sharedLongHistoryMarket=createLongHistoryMarket();
 const defaultBacktestApi=createHistoricalBacktestApi({service:createHistoricalBacktest({macro:sharedMacroVintage,marketSources:directorySources,longHistoryMarket:sharedLongHistoryMarket})});
 const caseFile = process.env.CASE_STORE_PATH || path.join(ROOT,'.local-data','cases.json');
-const defaultCaseStore = createCaseStore(caseFile);
+const defaultCaseStore = createCaseStore(caseFile,{readOnly:process.env.RESEARCHOS_LOCAL_INVESTIGATIONS_READ_ONLY==='true'});
 const researchFile=process.env.RESEARCH_STORE_PATH||path.join(ROOT,'.local-data','research.json');
 const monitorFile=process.env.MONITOR_STORE_PATH||path.join(ROOT,'.local-data','monitors.json');
 const corporateFile=process.env.CORPORATE_STORE_PATH||path.join(ROOT,'.local-data','corporate-alerts.json');
@@ -202,17 +203,28 @@ const defaultGlobalEvents=createGlobalEventCollector({
 
 export function createServer({marketStream = createMarketStream({key:KEY,secret:SECRET,symbols:DEFAULT_SYMBOLS}), deliveryOptions = {}, researchApi = createResearchApi({filename:researchFile,monitorFilename:monitorFile,sources:sharedSources}), intelligenceApi = handleIntelligence, caseStore = defaultCaseStore, regulatoryApi = defaultRegulatoryApi, discoveryApi=defaultDiscoveryApi, monitorChartApi=defaultMonitorChartApi, intradayChartApi=defaultIntradayChartApi, predictiveBaselineApi=defaultPredictiveBaselineApi, crisisAtlasApi=defaultCrisisAtlasApi, macroVintageApi=defaultMacroVintageApi,backtestApi=defaultBacktestApi,climateApi=defaultCpcEnsoApi,transmissionApi=defaultTransmissionApi,regionalClimateApi=defaultRegionalClimateApi,commodityApi=defaultCommodityApi,commodityWorkbench=defaultCommodityWorkbench,fundamentalsApi=defaultFundamentalsApi,marketHubApi=defaultMarketHubApi,portfolioRiskApi=defaultPortfolioRiskApi,quantLabApi=null,providerControlApi=defaultProviderControlApi,transmissionDossierApi=defaultTransmissionDossierApi,fredExplorerApi=defaultFredExplorerApi,evidenceLedgerApi=defaultEvidenceLedgerApi,geoExposureApi=defaultGeoExposureApi,facilityVerificationApi=defaultFacilityVerificationApi,exposureProofApi=defaultExposureProofApi,eventIntelligenceApi=defaultEventIntelligenceApi,captureService=null,globalEvents=defaultGlobalEvents,precursorApi=null,agentDesk=null,agentValidation=null,outcomeArchive=null,facilityExposure=null,relationshipVerifier=null,entityGraph=null} = {}){
  const studyReadDatabase=process.env.RESEARCHOS_STUDY_READ_DATABASE_URL;
- let studyReadPool;
- const privateWorkspaceApi=createPrivateWorkspaceApi({
-  savedStudies:studyReadDatabase?async scope=>{
-   studyReadPool??=import('pg').then(({default:{Pool}})=>{
-    const pool=new Pool({connectionString:studyReadDatabase,max:4,connectionTimeoutMillis:5000,
-     statement_timeout:5000,options:'-c default_transaction_read_only=on'});
-    pool.on('error',()=>console.error('Private saved-study database connection closed unexpectedly'));
+ const investigationReadDatabase=process.env.RESEARCHOS_INVESTIGATION_READ_DATABASE_URL;
+ const investigationWriteDatabase=process.env.RESEARCHOS_INVESTIGATION_WRITE_DATABASE_URL;
+ const readPools=new Map();
+ function privateDatabasePool(connectionString,readOnly=true){
+  const key=(readOnly?'read:':'write:')+connectionString;
+  if(!readPools.has(key)){
+   readPools.set(key,import('pg').then(({default:{Pool}})=>{
+    const pool=new Pool({connectionString,max:4,connectionTimeoutMillis:5000,
+     statement_timeout:5000,options:readOnly?'-c default_transaction_read_only=on':undefined});
+    pool.on('error',()=>console.error('Private workspace database connection closed unexpectedly'));
     return pool;
-   });
-   return createPostgresQuantRunStore(await studyReadPool,scope);
-  }:undefined
+   }));
+  }
+  return readPools.get(key);
+ }
+ const privateWorkspaceApi=createPrivateWorkspaceApi({
+  savedStudies:studyReadDatabase?async scope=>
+   createPostgresQuantRunStore(await privateDatabasePool(studyReadDatabase),scope):undefined,
+  investigations:investigationReadDatabase?async scope=>
+   createPostgresInvestigationStore(await privateDatabasePool(investigationReadDatabase),scope):undefined,
+  investigationEdits:investigationWriteDatabase?async scope=>
+   createPostgresInvestigationStore(await privateDatabasePool(investigationWriteDatabase,false),scope,{requireActive:true}):undefined
  });
  const capture=captureService||createMarketCapture({stream:marketStream,
   dir:process.env.MARKET_CAPTURE_PATH||path.join(ROOT,'.local-data','market-captures'),
@@ -417,7 +429,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   try{await commodityWorkbench.start?.();}catch{console.error('Local commodity pilot scheduler could not start; check its store.');}
   try{await sourceMonitor.start();}catch{console.error('Local source monitoring did not start; inspect private journal and opt-in settings.');}});
  server.once('close',()=>{
-  void studyReadPool?.then(pool=>pool.end()).catch(()=>console.error('Private saved-study database shutdown failed'));
+  for(const pending of readPools.values())void pending.then(pool=>pool.end()).catch(()=>console.error('Private workspace database shutdown failed'));
  });
  server.once('close',()=>{macroReleases.close();delivery.close();void capture.close();void globalEvents.close?.();void researchDesk.close?.();void validation.close?.();void officialArchive.close?.();void facilityService.close?.();void relationshipService.close?.();void entityGraphService.close?.();void hazardService.close?.();void shakeMapService.close?.();void corporatePrecursor.close?.();void mechanismRadar.close?.();void climateNumeric.close?.();void sourceMonitor.close?.();server.closeResearch();});
  return server;
