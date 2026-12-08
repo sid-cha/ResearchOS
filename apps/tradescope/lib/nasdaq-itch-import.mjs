@@ -20,23 +20,20 @@ function localClock(settings) {
  return {origin:BigInt(day.valueOf())*1000000n,session:{startsAt:day.toISOString(),endsAt:end.toISOString()}};
 }
 
-export function decodeNasdaqItchDataset(bytes,settings,{format='payload'}={}) {
+function createProjection(settings) {
  const fields=['datasetId','instrumentId','symbol','dayStartUtc','capturedAt','rightsReference'];
  if(!settings||typeof settings!=='object'||Array.isArray(settings)||Object.keys(settings).length!==fields.length||
     !fields.every(key=>typeof settings[key]==='string')||!/^[A-Z0-9][A-Z0-9.:-]{0,7}$/.test(settings.symbol)) {
   throw new Error('Expected ITCH dataset identity, capture day and private source metadata');
  }
  const {origin,session}=localClock(settings);
- if(!['payload','moldudp64'].includes(format))throw new Error('Choose a supported ITCH capture framing');
- const capture=format==='moldudp64'?decodeMoldUdpCapture(bytes):{bytes};
- const active=new Map(), directory=new Map(), events=[], ordinals=[];
- let locate=null, frameCount=0, completeMessageDay=false, priorTime=0;
+ const active=new Map(),directory=new Map();
+ let locate=null,frameCount=0,completeMessageDay=false,priorTime=0,sequence=0;
+ let projected=[];
  function emit(frame,order) {
-  if(events.length>=4096)throw new Error('ITCH projection exceeds 4096 book events');
   if(frame.nanoseconds<priorTime)throw new Error('Selected ITCH book timestamps regressed');
   priorTime=frame.nanoseconds;
-  ordinals.push(frame.ordinal);
-  events.push({sequence:events.length+1,eventTimeNs:String(origin+BigInt(frame.nanoseconds)),...order});
+  projected.push({sequence:++sequence,eventTimeNs:String(origin+BigInt(frame.nanoseconds)),...order});
  }
  function add(frame,orderId,side) {
   if(active.has(orderId))throw new Error('ITCH added a duplicate open order reference');
@@ -47,7 +44,8 @@ export function decodeNasdaqItchDataset(bytes,settings,{format='payload'}={}) {
   active.set(orderId,{quantity:frame.quantity,side});
   emit(frame,{action:'add',orderId,side,priceTicks:frame.price,quantity:frame.quantity});
  }
- for(const frame of readNasdaqItchFrames(capture.bytes)){
+ function consume(frame){
+  projected=[];
   frameCount=frame.ordinal;
   if(completeMessageDay)throw new Error('ITCH input contains records after end of messages');
   if(frame.ordinal===1&&(frame.type!=='S'||frame.systemEvent!=='O'))throw new Error('ITCH capture must begin at start of messages');
@@ -71,11 +69,11 @@ export function decodeNasdaqItchDataset(bytes,settings,{format='payload'}={}) {
    if((frame.type==='A'||frame.type==='F')&&frame.symbol===settings.symbol&&locate!==frame.locate) {
     throw new Error('ITCH book add precedes or contradicts the stock directory');
    }
-   if(frame.locate!==locate)continue;
+   if(frame.locate!==locate)return projected;
    if(frame.type==='A'||frame.type==='F') {
     if(frame.symbol!==settings.symbol)throw new Error('ITCH add symbol and stock locate differ');
     add(frame,frame.orderId,frame.side);
-    continue;
+    return projected;
    }
    const order=active.get(frame.orderId);
    if(!order)throw new Error('ITCH update references an unknown selected order');
@@ -93,8 +91,28 @@ export function decodeNasdaqItchDataset(bytes,settings,{format='payload'}={}) {
     add(frame,frame.replacementId,order.side);
    }
   }
+  return projected;
  }
- if(locate===null||events.length<2)throw new Error('No selected ITCH instrument book events in this capture');
+ function finish(){
+  if(locate===null||sequence<2)throw new Error('No selected ITCH instrument book events in this capture');
+  return {session,frameCount,completeMessageDay,sequence};
+ }
+ return {consume,finish};
+}
+
+export {createProjection as createNasdaqItchProjection};
+
+export function decodeNasdaqItchDataset(bytes,settings,{format='payload'}={}) {
+ const projection=createProjection(settings);
+ if(!['payload','moldudp64'].includes(format))throw new Error('Choose a supported ITCH capture framing');
+ const capture=format==='moldudp64'?decodeMoldUdpCapture(bytes):{bytes};
+ const events=[],ordinals=[];
+ for(const frame of readNasdaqItchFrames(capture.bytes)){
+  const projected=projection.consume(frame);
+  if(events.length+projected.length>4096)throw new Error('ITCH projection exceeds 4096 book events');
+  for(const event of projected){events.push(event);ordinals.push(frame.ordinal);}
+ }
+ const {session,frameCount,completeMessageDay}=projection.finish();
  return normalizePrivateMbo({schemaVersion:4,datasetId:settings.datasetId,
   source:{kind:'operator-import',provider:'Nasdaq',dataset:'TotalView-ITCH 5.0',
    sourceSha256:createHash('sha256').update(bytes).digest('hex'),capturedAt:settings.capturedAt,

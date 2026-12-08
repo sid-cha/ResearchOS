@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm,truncate,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm,truncate,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
+import {streamNasdaqItchFrames,readNasdaqItchFrames} from '../lib/nasdaq-itch.mjs';
+import {publishPrivateItchPartitions} from '../lib/private-itch-partitions.mjs';
+import {defaultMarketCoreBinary,reconstructMbo} from '../lib/market-core.mjs';
+import {encodeMboEvents} from '../lib/mbo-dataset.mjs';
 import {decodeNasdaqItchDataset} from '../lib/nasdaq-itch-import.mjs';
 import {importPrivateMbo,normalizePrivateMbo} from '../lib/private-mbo-store.mjs';
 import {runPrivateMboArchive} from '../lib/private-mbo-archive.mjs';
@@ -215,4 +219,37 @@ test('ITCH archive and research only use complete source frames', {
   assert.equal(report.archive,null);
   return error.code===1;
  });
+});
+
+test('streamed ITCH frames preserve source ordinals across partial reads',async()=>{
+ const bytes=Buffer.concat([...prefix,replacement,execution,system(9,'C')]);
+ async function* chunks(){for(let i=0;i<bytes.length;i+=7)yield bytes.subarray(i,i+7);}
+ const frames=[];
+ for await(const decoded of streamNasdaqItchFrames(chunks()))frames.push(decoded);
+ assert.deepEqual(frames,[...readNasdaqItchFrames(bytes)]);
+ async function* truncated(){yield bytes.subarray(0,-1);}
+ await assert.rejects(async()=>{for await(const ignored of streamNasdaqItchFrames(truncated()))void ignored;},/Truncated/);
+});
+
+test('streamed ITCH partitions preserve replacement atomicity and checkpoint parity',
+ {skip:!process.env.REQUIRE_MARKET_CORE},async t=>{
+ const root=await mkdtemp(join(tmpdir(),'itch-partitions-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const path=join(root,'capture.bin');
+ const bytes=Buffer.concat([...prefix,replacement,execution,system(9,'C')]);
+ await writeFile(path,bytes);
+ const report=await publishPrivateItchPartitions(root,path,settings,{partitionEvents:2});
+ const records=await Promise.all(report.partitions.map(async part=>
+  JSON.parse(await readFile(join(root,settings.datasetId,part.name),'utf8'))));
+ assert(report.coverage.completeMessageDay);
+ assert(records.some(record=>record.ordinals.join(',')==='7,7'));
+ const events=decodeNasdaqItchDataset(bytes,settings).normalized.events;
+ assert.deepEqual(records.flatMap(record=>record.events),events);
+ const [book]=await reconstructMbo(defaultMarketCoreBinary(),encodeMboEvents(events),[events.at(-1)]);
+ assert.deepEqual(records.at(-1).checkpoint,book);
+ await assert.rejects(publishPrivateItchPartitions(root,path,settings),{code:'EEXIST'});
+ assert.equal((await readdir(join(root,settings.datasetId))).length,records.length+1);
+ await writeFile(path,bytes.subarray(0,-1));
+ await assert.rejects(publishPrivateItchPartitions(root,path,{...settings,datasetId:'truncated'},{partitionEvents:2}),/Truncated/);
+ assert(!(await readdir(root)).includes('truncated'));
 });
