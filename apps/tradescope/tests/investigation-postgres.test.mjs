@@ -1,8 +1,12 @@
+import {createResearchJobQueue,prepareResearchJobsSchema,runEvidenceJob} from '../lib/research-jobs.mjs';
+import {createSharedResearchStore,openSharedAlertInvestigation,prepareSharedResearchSchema} from '../lib/shared-research.mjs';
+import {createResearchUniverse} from '../lib/research-universe.mjs';
+import {createResearchStore} from '../lib/research-store.mjs';
 import {createInvestigationEvidenceStore} from '../lib/investigation-evidence.mjs';
 import assert from 'node:assert/strict';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {execFile} from 'node:child_process';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -26,12 +30,16 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  const root=await mkdtemp(join(tmpdir(),'researchos-investigation-'));
  t.after(async()=>{
   try{
+   await pool.query('DELETE FROM researchos_jobs WHERE workspace=$1',[workspaceId]);
+   await pool.query('DELETE FROM researchos_shared_research WHERE workspace=$1',[workspaceId]);
    await pool.query('DELETE FROM researchos_investigation_evidence WHERE workspace=$1',[workspaceId]);
    await pool.query('DELETE FROM researchos_investigation_revisions WHERE workspace=$1',[workspaceId]);
    await pool.query('DELETE FROM researchos_investigation_journals WHERE workspace=$1',[workspaceId]);
   }finally{await pool.end();await rm(root,{recursive:true,force:true});}
  });
  await prepareInvestigationSchema(pool);
+ await prepareResearchJobsSchema(pool);
+ await prepareSharedResearchSchema(pool);
  const journal=join(root,'cases.json'),transfer=join(root,'transfer.json');
  const local=createCaseStore(journal);
  const original=await local.create({symbol:'AAPL',event:{id:'event-1',headline:'Fixture event',source:'Fixture'}});
@@ -74,6 +82,41 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  await pool.query('DELETE FROM researchos_investigation_evidence WHERE workspace=$1',[workspaceId]);
  assert.equal((await command('backfill-evidence',workspaceId,'alice')).evidenceIndexed,1);
  assert.equal((await command('backfill-evidence',workspaceId,'alice')).evidenceIndexed,0);
+
+ const scope={workspaceId,ownerId:'alice'};
+ const jobs=createResearchJobQueue(pool,scope);
+ const enqueued=await jobs.enqueueEvidenceBackfill('first-backfill');
+ assert.equal((await jobs.enqueueEvidenceBackfill('first-backfill')).id,enqueued.id);
+ assert.equal((await runEvidenceJob(jobs,archive)).status,'complete');
+ const cancelled=await jobs.enqueueEvidenceBackfill('cancelled-backfill');
+ const active=await jobs.claim();
+ assert.equal(active.id,cancelled.id);
+ assert.equal(await jobs.claim(),null);
+ assert.equal((await jobs.cancel(active.id)).status,'cancelled');
+ assert.equal(await jobs.heartbeat(active),false);
+ assert.equal(await jobs.finish(active,{}),null);
+
+ const shared=createSharedResearchStore(pool,scope);
+ const universeFile=join(root,'universe.json'),researchFile=join(root,'research.json');
+ const localUniverse=createResearchUniverse({filename:universeFile});
+ const watchlist=await localUniverse.saveWatchlist({name:'Coverage',symbols:['AAPL']});
+ const localResearch=createResearchStore(researchFile);
+ const screen=await localResearch.saveScreen({name:'Example screen',match:'all',symbols:['AAPL'],
+  conditions:[{metricId:'technical.relativeVolume20',operator:'gt',value:2}]});
+ const recorded=await localResearch.recordEvaluation({ruleId:'activity',ruleName:'Activity',symbol:'AAPL',mode:'LIVE',
+  status:'triggered',triggered:true,evaluatedAt:future,evidence:[{metricId:'technical.relativeVolume20',value:3,passed:true}]});
+ const readLocal=async filename=>JSON.parse(await readFile(filename,'utf8'));
+ const researchInput=await readLocal(researchFile);
+ await shared.stage('universe',await readLocal(universeFile));
+ assert.deepEqual(await shared.stage('research',researchInput),await shared.stage('research',researchInput));
+ assert.deepEqual(await shared.universe.getWatchlist(watchlist.id),watchlist);
+ assert.deepEqual(await shared.research.getScreen(screen.id),screen);
+ assert.equal((await shared.research.updateAlert(recorded.alert.id,{expectedRevision:1,status:'acknowledged'})).status,'acknowledged');
+ await assert.rejects(shared.stage('research',researchInput),{status:409});
+ await assert.rejects(createSharedResearchStore(pool,{workspaceId,ownerId:'bob'}).universe.listWatchlists(),{status:404});
+ const linked=await openSharedAlertInvestigation(shared.research,store,recorded.alert.id);
+ assert.equal(linked.context.research.evidence[0].metricId,'technical.relativeVolume20');
+ assert.equal((await openSharedAlertInvestigation(shared.research,store,recorded.alert.id)).id,linked.id);
 
  const tokens=Array.from({length:4},()=>randomBytes(32).toString('base64url'));
  const policyPath=join(root,'policy.json'),auditPath=join(root,'audit.jsonl');

@@ -31,8 +31,8 @@ function directoryInstrument(input){
   identityLimitations:'SEC ticker/issuer mapping does not establish security type, sector, trading eligibility or a permanent instrument identifier.'};
 }
 
-export function createResearchUniverse({filename,searchDirectory,resolveDirectory,now=Date.now,maxInstruments=50,maxWatchlists=20,maxWatchlistSymbols=25}={}){
- if(typeof filename!=='string'||!filename)throw fail('A universe store filename is required');
+export function createResearchUniverse({filename,searchDirectory,resolveDirectory,now=Date.now,maxInstruments=50,maxWatchlists=20,maxWatchlistSymbols=25,backend}={}){
+ if(!backend&&(typeof filename!=='string'||!filename))throw fail('A universe store filename is required');
  if(!Number.isInteger(maxInstruments)||maxInstruments<seed.length||maxInstruments>50||!Number.isInteger(maxWatchlists)||maxWatchlists<1||maxWatchlists>20||
   !Number.isInteger(maxWatchlistSymbols)||maxWatchlistSymbols<1||maxWatchlistSymbols>25)throw fail('Invalid universe storage bounds');
  let state=null,loading=null,serial=Promise.resolve();const pendingRegistrations=new Map();
@@ -78,13 +78,21 @@ export function createResearchUniverse({filename,searchDirectory,resolveDirector
   try{await fs.writeFile(temporary,JSON.stringify(document,null,2)+'\n',{encoding:'utf8',mode:0o600});await fs.rename(temporary,filename);}
   finally{await fs.rm(temporary,{force:true}).catch(()=>{});}
  }
- const write=operation=>{const result=serial.then(async()=>{await load();const candidate=copy(state),value=operation(candidate);await save(candidate);state=candidate;return copy(value);});serial=result.catch(()=>{});return result;};
- const read=async operation=>{await serial;await load();return copy(operation(state));};
+ const localWrite=operation=>{const result=serial.then(async()=>{await load();const candidate=copy(state),value=operation(candidate);await save(candidate);state=candidate;return copy(value);});serial=result.catch(()=>{});return result;};
+ const localRead=async operation=>{await serial;await load();return copy(operation(state));};
+ const read=backend?operation=>backend.read(document=>operation(checkedDocument(document))):localRead;
+ const write=backend?operation=>backend.write(document=>{
+  const checked=checkedDocument(document);
+  const result=operation(checked);
+  Object.assign(document,checked);
+  return result;
+ }):localWrite;
  const find=(document,id)=>{const item=document.watchlists.find(value=>value.id===id);if(!item)throw fail('Watchlist not found',404);return item;};
  const revision=(expected,item)=>{if(expected!==item.revision)throw fail('Watchlist changed; refresh and retry',409);};
  const unavailable=error=>({source:'SEC_COMPANY_TICKERS_EXCHANGE',status:error?.status===503?503:error?.status===429?429:502,
   message:error?.status===503?'Set SEC_USER_AGENT locally to search the official issuer directory.':error?.status===429?'SEC directory rate limit reached; retry later.':'Official issuer search is unavailable; registered symbols remain usable.'});
  return {
+  normalizeSnapshot:checkedDocument,
   listInstruments(){return read(document=>document.instruments);},
   async getInstrument(value){const selected=normalizeSymbol(value);return read(document=>{const item=document.instruments.find(entry=>entry.symbol===selected);if(!item)throw fail('Research symbol is not registered',404);return item;});},
   async search(query,{limit=20}={}){

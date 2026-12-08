@@ -84,7 +84,7 @@ async function investigationEdit(req,store,id,owner){
 
 export function createPrivateWorkspaceApi({
  policyPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_POLICY,
- auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies,investigations,investigationEdits,investigationEvidence
+ auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies,investigations,investigationEdits,investigationEvidence,sharedResearch
 }={}) {
  let activeReads=0;
  const audit=auditPath?createPrivateWorkspaceAudit(auditPath):null;
@@ -126,6 +126,24 @@ export function createPrivateWorkspaceApi({
    }
    const id=url.searchParams.get('id');
    const mode=url.searchParams.get('mode');
+   if(route==='research-records'&&sharedResearch&&principal.scopes.has('research-records')){
+    const type=url.searchParams.get('type');
+    if(url.searchParams.size!==1||!['screens','watchlists','alerts'].includes(type)){
+     reply(res,400,{error:'Choose screens, watchlists or alerts'});return true;
+    }
+    const {workspaceId,investigationOwnerId}=principal;
+    try{
+     const store=await sharedResearch({workspaceId,ownerId:investigationOwnerId});
+     const rows=type==='watchlists'?await store.universe.listWatchlists():
+      type==='screens'?await store.research.listScreens():await store.research.listAlerts();
+     if(audit)await audit({workspaceId,investigationOwnerId,operation:route,runId:null});
+     reply(res,200,{schemaVersion:1,type,rows});
+    }catch(error){
+     if(error.status!==404)throw error;
+     reply(res,404,{error:'Shared research journal unavailable'});
+    }
+    return true;
+   }
    if(route==='investigation-evidence'&&investigationEvidence&&principal.scopes.has('investigations')){
     const params=url.searchParams,keys=[...params.keys()];
     const detail=investigationId.test(id??'')&&keys.length===3&&params.has('revision')&&params.has('ordinal')&&

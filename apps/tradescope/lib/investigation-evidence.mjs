@@ -58,7 +58,7 @@ export function createInvestigationEvidenceStore(pool,{workspaceId,ownerId}){
   return {...evidence,ordinal:row.ordinal,fingerprint:row.fingerprint};
  }
  return {
-  async backfill(){
+  async backfill({checkpoint}={}){
    let inserted=0,seen=0,cursor=null,revision=0;
    while(true){
     const result=await pool.query('SELECT case_id,revision,document,digest FROM researchos_investigation_revisions WHERE '+scoped+
@@ -66,6 +66,7 @@ export function createInvestigationEvidenceStore(pool,{workspaceId,ownerId}){
     [...keys,cursor,revision]);
     if(!result.rowCount)break;
     for(const row of result.rows){
+     if(checkpoint)await checkpoint();
      const record=JSON.parse(row.document);
      if(sha(record)!==row.digest||record.id!==row.case_id||String(record.revision)!==row.revision){
       throw fail('Investigation revision integrity failed',503);
