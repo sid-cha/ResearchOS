@@ -56,3 +56,13 @@ The private workspace API now has an optional saved-study read scope (KAN-104, K
 The Next.js shell adds a read-only saved-study view under KAN-104 and KAN-124. It verifies a gateway assertion and resolves the verified subject to an owner-scoped TradeScope credential server-side. Integration tests cover missing, invalid, expired, wrong-audience and unmapped identities, plus successful list and detail requests. A rehearsal with the actual gateway and a private staged journal remains open.
 
 Shared investigations (RSO-09 under KAN-186) add PostgreSQL staging, ordered parity verification and rollback, revision history and comparison, and an owner-scoped audited read API. See `investigation-postgres.mjs`, `investigation-transfer.mjs`, and the PostgreSQL integration checks. Hosted edit authorization and switching the existing case workspace to the shared repository remain open.
+
+### Responsive research workflows
+
+| Tracking | Implementation and source | Verification and remaining work |
+| --- | --- | --- |
+| KAN-88, KAN-95 | Shared Next.js workspace navigation, plus exact case revision links to evidence and related runs. See `workspace-navigation.tsx` and the investigation, evidence, and research run pages. | PostgreSQL integration covers owner filtering. Complete hosted gateway acceptance with the deployment identity. |
+| KAN-95, KAN-186 | Alert trigger evidence, acknowledgment and resolution, idempotent investigation creation, and scheduled screen/job controls. See the alerts and monitoring pages, `private-workspace-api.mjs`, and `research-jobs.mjs`. | PostgreSQL integration covers separate mutation grants, stale alert revisions, case idempotency and screen controls. Configure real owner grants and the recurring worker during rollout. |
+| KAN-122, KAN-124 | Synthetic replay and JSON evidence export in MarketLab, with links into the existing strategy and saved-study workflows. See `app/market-lab/page.tsx` and `services/market-lab.ts`. | Native synthetic replay and web input validation passed. Representative licensed venue qualification remains open. |
+
+Commit reference is the change introducing this register section.

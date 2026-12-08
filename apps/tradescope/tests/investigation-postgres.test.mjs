@@ -145,18 +145,21 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  assert.equal(linked.context.research.evidence[0].metricId,'technical.relativeVolume20');
  assert.equal((await openSharedAlertInvestigation(shared.research,store,recorded.alert.id)).id,linked.id);
 
- const tokens=Array.from({length:5},()=>randomBytes(32).toString('base64url'));
+ const tokens=Array.from({length:7},()=>randomBytes(32).toString('base64url'));
  const policyPath=join(root,'policy.json'),auditPath=join(root,'audit.jsonl');
  await writeFile(policyPath,JSON.stringify({schemaVersion:1,workspaces:[{
   id:workspaceId,dataRoot:root,runRoot:root,grants:[],credentials:tokens.map((token,index)=>({
-   tokenSha256:createHash('sha256').update(token).digest('hex'),scopes:[index<2?'investigations':index<4?'investigation-edit':'research-records'],
-   investigationOwnerId:index%2?'bob':'alice'
+   tokenSha256:createHash('sha256').update(token).digest('hex'),scopes:[index<2?'investigations':index<4?'investigation-edit':index===4?'research-records':'research-operations'],
+   investigationOwnerId:[1,3,6].includes(index)?'bob':'alice'
   }))
  }]}),{mode:0o600});
  const repository=scope=>createPostgresInvestigationStore(pool,scope);
  const api=createPrivateWorkspaceApi({policyPath,auditPath,investigations:repository,
   investigationEvidence:scope=>createInvestigationEvidenceStore(pool,scope),
   sharedResearch:scope=>createSharedResearchStore(pool,scope),
+  researchOperations:scope=>createResearchJobQueue(pool,scope),
+  researchOperationsWrite:scope=>({...createSharedResearchStore(pool,scope),jobs:createResearchJobQueue(pool,scope),
+   investigations:createPostgresInvestigationStore(pool,scope,{requireActive:true})}),
   researchRuns:scope=>createResearchRunRegistry(pool,createInvestigationEvidenceStore(pool,scope),scope),
   investigationEdits:scope=>createPostgresInvestigationStore(pool,scope,{requireActive:true})});
  const server=createServer(async(req,res)=>{
@@ -186,6 +189,11 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  assert.equal(runDetail.run.id,registered.id);
  assert.equal(runDetail.review.reviewId,review.reviewId);
  assert.deepEqual(runDetail.decisions,[decision]);
+ const relatedUrl=url.replace(/investigations$/,'research-runs')+'?caseFilter='+original.id;
+ const related=await (await fetch(relatedUrl,{headers:{authorization:'Bearer '+tokens[4]}})).json();
+ assert.equal(related.runs.length,2);
+ const scopedEvidence=await (await evidenceRead('?'+new URLSearchParams({asOf:future,caseFilter:linked.id}),0)).json();
+ assert.equal(scopedEvidence.evidence.length,0);
  const editUrl=url.replace(/investigations$/,'investigation-edit')+'?id='+original.id;
  const edit=(data,index)=>fetch(editUrl,{method:'POST',headers:{authorization:'Bearer '+tokens[index],
   'content-type':'application/json'},body:JSON.stringify(data)});
@@ -212,6 +220,23 @@ test('investigation migration, revision ledger and owner-scoped HTTP reads share
  assert.equal((await edit({action:'evidence',expectedRevision:4,label:'New source',url:'https://example.com/new'},2)).status,200);
  assert.equal((await read('?id='+original.id+'&revision=5')).status,200);
  assert.equal((await read('?id='+original.id,2)).status,404);
+ const opsUrl=url.replace(/investigations$/,'research-operations');
+ const operate=(data,index=5)=>fetch(opsUrl,{method:'POST',headers:{authorization:'Bearer '+tokens[index],
+  'content-type':'application/json'},body:JSON.stringify(data)});
+ const resolveAlert={action:'resolve',id:recorded.alert.id,expectedRevision:2};
+ assert.equal((await operate(resolveAlert,4)).status,405);
+ assert.equal((await operate(resolveAlert,6)).status,404);
+ assert.equal((await operate({...resolveAlert,expectedRevision:1})).status,409);
+ assert.equal((await (await operate(resolveAlert)).json()).result.status,'resolved');
+ assert.equal((await (await operate({action:'open-case',id:recorded.alert.id})).json()).result.id,linked.id);
+ assert.equal((await operate({action:'schedule',id:screen.id,intervalMinutes:1})).status,400);
+ const newSchedule=(await (await operate({action:'schedule',id:screen.id,intervalMinutes:15})).json()).result;
+ assert.equal(newSchedule.payload.screen.revision,screen.revision);
+ assert.equal((await (await operate({action:'pause',id:newSchedule.id})).json()).result.enabled,false);
+ assert.equal((await (await operate({action:'resume',id:newSchedule.id})).json()).result.enabled,true);
+ const dashboard=await (await fetch(opsUrl,{headers:{authorization:'Bearer '+tokens[4]}})).json();
+ assert(dashboard.schedules.some(row=>row.id===newSchedule.id));
+ assert.equal((await operate({action:'pause',id:newSchedule.id},6)).status,404);
  await assert.rejects(command('pause',workspaceId,'alice',approval.snapshotSha256),/changed since approval/);
  const latest=await command('authority',workspaceId,'alice');
  await command('pause',workspaceId,'alice',latest.snapshotSha256);

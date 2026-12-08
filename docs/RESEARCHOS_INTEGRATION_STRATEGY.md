@@ -284,3 +284,13 @@ Use `research-run-registry.mjs register WORKSPACE OWNER PRIVATE_JSON` to registe
 Quant Lab allocation comparisons now support a chronological holdout with one modeled rebalance cost. The optimizer fits only the training returns and reports gross and net held-out results separately.
 
 Use `private-venue-comparison.mjs NASDAQ_SAMPLES IEX_OBSERVATIONS CONFIG` for an offline top-of-book cost comparison. Use checksum-verified Nasdaq liquidity samples and the existing private Alpaca IEX capture format. Supply `quantity`, decimal `maxAgeNs`, operator-declared `iexSharesPerSizeUnit`, and optional `feeBps`. The comparison pairs IEX quotes only when their recorded exchange, receive and ingestion clocks are within the retrospective cutoff and the quote is fresh. It withholds modeled costs when displayed depth is insufficient. The comparison does not establish clock synchronization or venue execution quality. Representative licensed data and broader venue coverage remain open.
+
+### Responsive workspaces, alert triage, and monitoring
+
+The shared navigation groups investigation, market research, and monitoring tools. A case links to its evidence and registered runs, and those views link back to the selected revision. Alerts show the stored trigger evidence and can be acknowledged, resolved, or opened as an investigation. The investigation links back to its source alert.
+
+The hosted Monitoring workspace lists schedules and job outcomes for the signed-in owner. It can schedule or pause a pinned saved screen, resume dispatch, and cancel queued or running jobs. Continue running `tick-jobs WORKSPACE OWNER` from a recurring worker. The UI controls existing schedules and jobs through the private API.
+
+Reads use the `research-records` credential. Mutations require a separate account mapping in `RESEARCH_OPERATIONS_SUBJECT_CREDENTIALS`, a private workspace grant with `research-operations` scope, and the existing investigation writer database URL. Opening a case also requires active hosted investigation authority. Roll out the updated private API and policy before enabling the hosted write controls for an account.
+
+MarketLab uses the bundled synthetic fixture for interactive book replay and hypothetical sweeps. It links to TradeScope’s local research tools and the hosted saved-study and research-run workspaces. Set `RESEARCHOS_TRADESCOPE_ORIGIN` to the trusted TradeScope service for replay and workstation links. Hosted service origins use HTTPS. Numeric loopback and localhost HTTP origins support workstation development. Qualification on representative licensed data remains separate.

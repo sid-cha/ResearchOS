@@ -1,3 +1,29 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root { color-scheme: light dark; }
+body { margin: 0; }
+.workspace-shell {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1.5rem;
+  align-items: start;
+  padding: 1rem clamp(1rem, 4vw, 3rem);
+  border-bottom: 1px solid #677788;
+  background: #112132;
+  color: #edf4fc;
+}
+.workspace-brand { font-size: 1.15rem; font-weight: 700; padding-block: .4rem; }
+.workspace-navigation { display: flex; flex-wrap: wrap; gap: .75rem 1.4rem; }
+.workspace-navigation p { font-size: .77rem; color: #bdccdc; margin: 0 0 .2rem; }
+.workspace-navigation ul { display: flex; flex-wrap: wrap; gap: .2rem; margin: 0; padding: 0; list-style: none; }
+.workspace-navigation a { display: inline-flex; align-items: center; min-height: 44px; padding: .35rem .6rem; border-radius: .3rem; font-size: .88rem; }
+.workspace-navigation a:hover, .workspace-navigation a[aria-current="page"] { background: #284963; }
+.workspace-shell :focus-visible { outline: 2px solid #a7dbff; outline-offset: 3px; }
+.workspace-skip { position: absolute; inset: auto auto auto .5rem; z-index: 2; transform: translateY(-200%); padding: .5rem; background: #112132; }
+.workspace-skip:focus { transform: translateY(0); }
+@media (max-width: 640px) {
+  .workspace-shell { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+  .workspace-navigation { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+}

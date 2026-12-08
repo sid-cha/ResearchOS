@@ -11,12 +11,13 @@ type Evidence = {
 };
 
 export default async function EvidencePage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
-    const fields = ["asOf", "symbol", "source", "eventId"] as const;
+    const fields = ["asOf", "symbol", "source", "eventId", "caseFilter"] as const;
     const query = new URLSearchParams();
     for (const field of fields) {
         const value = searchParams[field];
         if (typeof value === "string" && value.trim()) query.set(field, value.trim());
     }
+    const caseFilter = query.get("caseFilter");
     const access = await openPrivateResearch(headers().get("x-researchos-identity"), "investigation-evidence");
     const attempted = query.has("asOf");
     const result = attempted && access.status === "ok" ? await access.request(query) : access;
@@ -27,9 +28,10 @@ export default async function EvidencePage({ searchParams }: { searchParams: Rec
         result.status !== "ok" ? "Evidence search is unavailable. Check the cutoff and try again." :
         attempted && !rows.length ? "No evidence matches this cutoff." : "";
     return <main className="mx-auto min-h-screen max-w-4xl px-6 py-12">
-        <a className="text-sm underline" href="/">ResearchOS</a>
+        {caseFilter && <a className="text-sm underline" href={"/investigations?" + new URLSearchParams({ id: caseFilter })}>Back to investigation</a>}
         <h1 className="my-5 text-3xl font-semibold tracking-tight">Evidence archive</h1>
         {access.status === "ok" && <form className="mb-6 grid gap-3 sm:grid-cols-2" action="/evidence">
+            {caseFilter && <input type="hidden" name="caseFilter" value={caseFilter} />}
             {([
                 ["asOf", "As of (UTC)", "2026-12-08T14:30:00Z"],
                 ["symbol", "Instrument symbol", "AAPL"],

@@ -4,7 +4,7 @@ import {boundedRead,privateRoot} from './private-mbo-store.mjs';
 
 const identifier=/^[a-z0-9][a-z0-9-]{0,63}$/;
 const sha256=/^[a-f0-9]{64}$/;
-const scopes=['catalog','report-summary','saved-studies','investigations','investigation-edit','research-records'];
+const scopes=['catalog','report-summary','saved-studies','investigations','investigation-edit','research-records','research-operations'];
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&
  Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const bounded=(value,min,max)=>Array.isArray(value)&&value.length>=min&&value.length<=max;
@@ -41,7 +41,7 @@ export function parsePrivateWorkspacePolicy(data) {
       new Set(credential.scopes).size!==credential.scopes.length||
       credential.scopes.includes('saved-studies')!==Boolean(owned)||
       (owned&&(typeof credential.studyOwnerId!=='string'||!identifier.test(credential.studyOwnerId)))||
-      credential.scopes.some(scope=>['investigations','investigation-edit','research-records'].includes(scope))!==Boolean(investigator)||
+      credential.scopes.some(scope=>['investigations','investigation-edit','research-records','research-operations'].includes(scope))!==Boolean(investigator)||
       (investigator&&(typeof credential.investigationOwnerId!=='string'||!identifier.test(credential.investigationOwnerId)))||
       (!grants.size&&credential.scopes.some(scope=>['catalog','report-summary'].includes(scope))))throw invalid();
    let window=null;
