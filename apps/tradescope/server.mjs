@@ -40,6 +40,7 @@ import {createQuantLabApi} from './lib/quant-lab.mjs';
 import {createResearchEngineCatalog} from './lib/research-engine-catalog.mjs';
 import {createMboApi} from './lib/mbo-api.mjs';
 import {createPrivateWorkspaceApi} from './lib/private-workspace-api.mjs';
+import {createPostgresQuantRunStore} from './lib/quant-study-postgres.mjs';
 import {createMarketHub,createMarketHubApi} from './lib/market-hub.mjs';
 import {createPortfolioRiskApi} from './lib/portfolio-risk-api.mjs';
 import {createProviderControl,createProviderControlApi} from './lib/provider-control.mjs';
@@ -70,7 +71,6 @@ import {createExposureCasebook,createExposureProofService,createExposureProofApi
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const mboApi = createMboApi();
-const privateWorkspaceApi = createPrivateWorkspaceApi();
 const PORT = Number(process.env.PORT || '8000');
 const HOST = process.env.HOST || '127.0.0.1';
 const KEY = process.env.APCA_API_KEY_ID;
@@ -201,6 +201,19 @@ const defaultGlobalEvents=createGlobalEventCollector({
 });
 
 export function createServer({marketStream = createMarketStream({key:KEY,secret:SECRET,symbols:DEFAULT_SYMBOLS}), deliveryOptions = {}, researchApi = createResearchApi({filename:researchFile,monitorFilename:monitorFile,sources:sharedSources}), intelligenceApi = handleIntelligence, caseStore = defaultCaseStore, regulatoryApi = defaultRegulatoryApi, discoveryApi=defaultDiscoveryApi, monitorChartApi=defaultMonitorChartApi, intradayChartApi=defaultIntradayChartApi, predictiveBaselineApi=defaultPredictiveBaselineApi, crisisAtlasApi=defaultCrisisAtlasApi, macroVintageApi=defaultMacroVintageApi,backtestApi=defaultBacktestApi,climateApi=defaultCpcEnsoApi,transmissionApi=defaultTransmissionApi,regionalClimateApi=defaultRegionalClimateApi,commodityApi=defaultCommodityApi,commodityWorkbench=defaultCommodityWorkbench,fundamentalsApi=defaultFundamentalsApi,marketHubApi=defaultMarketHubApi,portfolioRiskApi=defaultPortfolioRiskApi,quantLabApi=null,providerControlApi=defaultProviderControlApi,transmissionDossierApi=defaultTransmissionDossierApi,fredExplorerApi=defaultFredExplorerApi,evidenceLedgerApi=defaultEvidenceLedgerApi,geoExposureApi=defaultGeoExposureApi,facilityVerificationApi=defaultFacilityVerificationApi,exposureProofApi=defaultExposureProofApi,eventIntelligenceApi=defaultEventIntelligenceApi,captureService=null,globalEvents=defaultGlobalEvents,precursorApi=null,agentDesk=null,agentValidation=null,outcomeArchive=null,facilityExposure=null,relationshipVerifier=null,entityGraph=null} = {}){
+ const studyReadDatabase=process.env.RESEARCHOS_STUDY_READ_DATABASE_URL;
+ let studyReadPool;
+ const privateWorkspaceApi=createPrivateWorkspaceApi({
+  savedStudies:studyReadDatabase?async scope=>{
+   studyReadPool??=import('pg').then(({default:{Pool}})=>{
+    const pool=new Pool({connectionString:studyReadDatabase,max:4,connectionTimeoutMillis:5000,
+     statement_timeout:5000,options:'-c default_transaction_read_only=on'});
+    pool.on('error',()=>console.error('Private saved-study database connection closed unexpectedly'));
+    return pool;
+   });
+   return createPostgresQuantRunStore(await studyReadPool,scope);
+  }:undefined
+ });
  const capture=captureService||createMarketCapture({stream:marketStream,
   dir:process.env.MARKET_CAPTURE_PATH||path.join(ROOT,'.local-data','market-captures'),
   enabled:process.env.MARKET_CAPTURE_ENABLED==='true'&&['127.0.0.1','localhost','::1'].includes(HOST),
@@ -403,6 +416,9 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   try{await researchApi.start?.();}catch{console.error('Local research monitoring could not start; check the monitor store.');}
   try{await commodityWorkbench.start?.();}catch{console.error('Local commodity pilot scheduler could not start; check its store.');}
   try{await sourceMonitor.start();}catch{console.error('Local source monitoring did not start; inspect private journal and opt-in settings.');}});
+ server.once('close',()=>{
+  void studyReadPool?.then(pool=>pool.end()).catch(()=>console.error('Private saved-study database shutdown failed'));
+ });
  server.once('close',()=>{macroReleases.close();delivery.close();void capture.close();void globalEvents.close?.();void researchDesk.close?.();void validation.close?.();void officialArchive.close?.();void facilityService.close?.();void relationshipService.close?.();void entityGraphService.close?.();void hazardService.close?.();void shakeMapService.close?.();void corporatePrecursor.close?.();void mechanismRadar.close?.();void climateNumeric.close?.();void sourceMonitor.close?.();server.closeResearch();});
  return server;
 }
