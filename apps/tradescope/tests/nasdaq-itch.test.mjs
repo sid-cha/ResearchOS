@@ -8,6 +8,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {streamNasdaqItchFrames,readNasdaqItchFrames} from '../lib/nasdaq-itch.mjs';
 import {archivePrivateItchPartitions,auditPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
+import {runPrivateItchPartitionStudy} from '../lib/private-itch-partition-study.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from '../lib/market-core.mjs';
 import {encodeMboEvents} from '../lib/mbo-dataset.mjs';
 import {decodeNasdaqItchDataset} from '../lib/nasdaq-itch-import.mjs';
@@ -350,4 +351,44 @@ test('partition Parquet archive verifies source-cutoff aggregates and fails on c
  await writeFile(join(root,settings.datasetId,name),'damaged');
  await assert.rejects(archivePrivateItchPartitions(root,settings.datasetId,{sourceCutoff:String(sequences+6n)}),
   /Parquet operation failed/);
+});
+
+test('partition study verifies original captures, separates holdout and withholds incomplete paired totals',
+ {skip:!process.env.REQUIRE_MARKET_CORE||!process.env.REQUIRE_PRIVATE_MBO_ARCHIVE},async t=>{
+ const root=await mkdtemp(join(tmpdir(),'itch-full-study-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const sessions=[];
+ for(const day of ['06','07','08']){
+  const datasetId='session-'+day;
+  const capture=datasetId+'.bin',reference=datasetId+'.reference.json';
+  const bytes=Buffer.concat([...prefix,replacement,execution,system(10+Number(day),'C')]);
+  await writeFile(join(root,capture),bytes);
+  const report=await publishPrivateItchPartitions(root,join(root,capture),{...settings,datasetId,
+   dayStartUtc:`2025-01-${day}T05:00:00.000Z`,capturedAt:'2025-01-10T06:00:00.000Z'},{partitionEvents:2});
+  await archivePrivateItchPartitions(root,datasetId);
+  await writeFile(join(root,reference),JSON.stringify({
+   schemaVersion:1,kind:'private-itch-partition-reference',sourceSha256:report.source.sha256,
+   sourceAxis:'file-frame-ordinal',depthLevels:1,snapshots:[{sourceCutoff:'7',status:'two-sided',
+    bids:[{priceTicks:1005000,quantity:15,orders:[{orderId:'102',quantity:15}]}],
+    asks:[{priceTicks:1010000,quantity:20,orders:[{orderId:'101',quantity:20}]}]}]
+  }));
+  sessions.push({datasetId,capture,reference,fromSource:'7',throughSource:'9'});
+ }
+ const filename=join(root,'study.json');
+ await writeFile(filename,JSON.stringify({
+  schemaVersion:1,hypothesis:'The modeled fee increases the cost of the same displayed-depth sweep.',
+  holdoutFrom:'session-08',order:{side:'sell',quantity:10},
+  cases:[{name:'baseline',latencyNs:'0'},{name:'fee',latencyNs:'0',feeBps:10}],sessions
+ }));
+ const report=await runPrivateItchPartitionStudy(root,filename);
+ assert.equal(report.status,'supplied-evidence-matched');
+ assert.deepEqual(report.training,{sessions:2,verifiedSessions:2,comparablePairs:2,totalDeltaCostTicks:'20100'});
+ assert.deepEqual(report.holdout,{sessions:1,verifiedSessions:1,comparablePairs:1,totalDeltaCostTicks:'10050'});
+ assert(!JSON.stringify(report).includes(root));
+ await writeFile(join(root,sessions[2].capture),'wrong bytes');
+ const partial=await runPrivateItchPartitionStudy(root,filename);
+ assert.equal(partial.status,'incomplete');
+ assert.equal(partial.sessions[2].status,'source-mismatch');
+ assert.equal(partial.holdout.totalDeltaCostTicks,null);
+ assert.deepEqual(partial.training,report.training);
 });

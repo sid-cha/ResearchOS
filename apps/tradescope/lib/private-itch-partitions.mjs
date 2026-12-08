@@ -180,6 +180,13 @@ async function readPartition(session,index){
  return {events,ordinals,checkpoint};
 }
 
+export async function describePrivateItchPartitions(root,id){
+ const {manifest,manifestSha256}=await readSession(root,id);
+ const {coverage,instrument,source}=manifest;
+ return {id,manifestSha256,sourceSha256:source.sha256,instrument,session:coverage.session,completeMessageDay:coverage.completeMessageDay,
+  transportContinuity:source.transportContinuity,sourceThrough:String(source.transport?.lastSequence??coverage.frameCount)};
+}
+
 export async function auditPrivateItchPartitions(root,id,{cli=defaultMarketCoreBinary()}={}){
  return auditSession(await readSession(root,id),cli);
 }
