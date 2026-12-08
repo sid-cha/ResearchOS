@@ -5,6 +5,8 @@ import {createPrivateWorkspaceAudit} from './private-workspace-audit.mjs';
 
 const prefix='/api/private-research/';
 const loopback=new Set(['127.0.0.1','::1','::ffff:127.0.0.1']);
+const studyId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const studyModes=new Set(['strategy','stress']);
 const summaryId=/^[a-f0-9]{64}$/;
 const reply=(res,status,payload,headers={})=>{
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store',
@@ -49,7 +51,7 @@ async function runSummary(principal,id) {
 
 export function createPrivateWorkspaceApi({
  policyPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_POLICY,
- auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now
+ auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies
 }={}) {
  let activeReads=0;
  const audit=auditPath?createPrivateWorkspaceAudit(auditPath):null;
@@ -74,6 +76,19 @@ export function createPrivateWorkspaceApi({
     reply(res,200,result);return true;
    }
    const id=url.searchParams.get('id');
+   const mode=url.searchParams.get('mode');
+   if(route==='saved-studies'&&savedStudies&&principal.scopes.has('saved-studies')&&
+      url.searchParams.size===1&&(studyModes.has(mode)||studyId.test(id??''))) {
+    const {workspaceId,studyOwnerId}=principal;
+    const store=await savedStudies({workspaceId,ownerId:studyOwnerId});
+    let result;
+    try {result=id?{study:await store.get(id)}:{runs:await store.list(mode)};}
+    catch(error){if(error.status!==404)throw error;}
+    if(result){
+     if(audit)await audit({workspaceId,studyOwnerId,operation:route,runId:id});
+     reply(res,200,{schemaVersion:1,...result});return true;
+    }
+   }
    if(route==='run-summary'&&url.searchParams.size===1&&id&&summaryId.test(id)&&principal.scopes.has('report-summary')) {
     const summary=await runSummary(principal,id);
     if(summary){
