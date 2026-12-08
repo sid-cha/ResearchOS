@@ -136,3 +136,13 @@ node scripts/private-mbo.mjs query /absolute/private/store DATASET_ID VENUE INST
 ```
 
 The archive command verifies the JSON store, writes an Arrow table with the full manifest in Parquet metadata, and publishes the checked result under a content-addressed filename in the private directory. Repeating the command verifies the existing archive. Query requires the matching venue and instrument and returns action counts through the inclusive sequence cutoff. The worker verifies schema, manifest, exact ordered events and nanosecond precision before running parameterized DuckDB SQL with external access disabled. Output includes a Parquet byte checksum. Query still requires the original normalized JSON for verification. Keep both files private.
+
+### Multi-session study evidence
+
+Use `node apps/tradescope/scripts/private-itch.mjs --validate-study STORE STUDY_JSON` to validate three to five archived datasets from one instrument and venue. Place the plan and its inputs in operator-only directories outside the checkout. Paths in the plan may be absolute or relative to the plan, and the command emits evidence to stdout.
+
+The version 1 plan has `schemaVersion: 1`, `holdoutFrom` set to the first held-out dataset ID, and a chronological `sessions` array. Each session supplies `datasetId`, `capture`, `metadata`, and `reference`. Use the same version 2 queue reference format as single-session validation.
+
+The evidence includes the declared training and holdout split, source/checkpoint/archive validation for each dataset, and a SHA-256 digest of the complete report. A failed validation gives the study a nonzero exit status and leaves the other session results visible. For an unavailable session, run single-session validation for detailed diagnostics.
+
+The runner inherits the 16 MiB capture and 4 MiB stored-dataset bounds. It verifies the supplied coverage within those bounds. Full-session ingestion at representative Nasdaq volumes and statistical holdout analysis remain separate work.
