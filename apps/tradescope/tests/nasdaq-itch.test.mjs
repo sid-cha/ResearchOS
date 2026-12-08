@@ -7,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {streamNasdaqItchFrames,readNasdaqItchFrames} from '../lib/nasdaq-itch.mjs';
-import {archivePrivateItchPartitions,auditPrivateItchPartitions,benchmarkPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
+import {archivePrivateItchPartitions,auditPrivateItchPartitions,benchmarkPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,samplePrivateItchLiquidity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
 import {reviewPrivateItchPartitionStudy,runPrivateItchPartitionStudy} from '../lib/private-itch-partition-study.mjs';
 import {defaultMarketCoreBinary,reconstructMbo} from '../lib/market-core.mjs';
 import {encodeMboEvents} from '../lib/mbo-dataset.mjs';
@@ -279,6 +279,14 @@ test('streamed MoldUDP64 partitions check continuity and replay exact 64-bit sou
  assert.equal(replacement.book.sequence,5);
  const unchanged=await replayPrivateItchSourceCutoff(root,settings.datasetId,String(sequences+8n));
  assert.equal(unchanged.sourceFrame,8);
+ const samples=await samplePrivateItchLiquidity(root,settings.datasetId,{depthLevels:1,
+  sourceCutoffs:[sequences,sequences+1n,sequences+6n,sequences+8n].map(String)});
+ assert.deepEqual(samples.rows.map(row=>row.sequence),[1,1,5,6]);
+ assert.deepEqual(samples.rows.map(row=>row.spreadTicks),[null,null,5000,5000]);
+ assert.deepEqual(samples.rows[2].bids,[{priceTicks:1005000,quantity:15}]);
+ assert(samples.rows.every(row=>row.bids.every(level=>level.orders===undefined)));
+ await assert.rejects(samplePrivateItchLiquidity(root,settings.datasetId,{depthLevels:1,
+  sourceCutoffs:[sequences+1n,sequences].map(String)}),/increase/);
  const config={fromSource:String(sequences+6n),throughSource:String(sequences+8n),
   order:{side:'sell',quantity:15},cases:[
    {name:'instant',latencyNs:'0'},{name:'delayed',latencyNs:'1',feeBps:10},

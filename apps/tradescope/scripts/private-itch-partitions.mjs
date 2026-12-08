@@ -1,7 +1,7 @@
 import {basename,dirname,join,resolve} from 'node:path';
 import {reviewPrivateItchPartitionStudy,runPrivateItchPartitionStudy} from '../lib/private-itch-partition-study.mjs';
 import {boundedRead,privateRoot} from '../lib/private-mbo-store.mjs';
-import {archivePrivateItchPartitions,auditPrivateItchPartitions,benchmarkPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
+import {archivePrivateItchPartitions,auditPrivateItchPartitions,benchmarkPrivateItchPartitions,publishPrivateItchPartitions,reconcilePrivateItchPartitions,replayPrivateItchPartition,replayPrivateItchSourceCutoff,runPrivateItchExecutionSensitivity,samplePrivateItchLiquidity,verifyPrivateItchPartitionSource} from '../lib/private-itch-partitions.mjs';
 
 async function readLocal(filename){
  const path=resolve(filename);
@@ -28,6 +28,8 @@ try{
  }else if(command==='study'&&root&&args.length===1){
   report=await runPrivateItchPartitionStudy(root,args[0]);
   if(report.status!=='supplied-evidence-matched')process.exitCode=1;
+ }else if(command==='observe'&&root&&args.length===2){
+  report=await samplePrivateItchLiquidity(root,args[0],JSON.parse(await readLocal(args[1])));
  }else if(command==='sensitivity'&&root&&args.length===2){
   report=await runPrivateItchExecutionSensitivity(root,args[0],JSON.parse(await readLocal(args[1])));
  }else if(command==='archive'&&root&&args.length===1){
@@ -43,7 +45,7 @@ try{
  }else if(command==='source-cutoff'&&root&&args.length===2){
   report=await replayPrivateItchSourceCutoff(root,args[0],args[1]);
  }else{
-  throw new Error('Usage: private-itch-partitions.mjs (ingest|ingest-moldudp64) STORE CAPTURE METADATA [PARTITION_EVENTS] | audit STORE ID | benchmark STORE ID | replay STORE ID SEQUENCE | source-cutoff STORE ID SOURCE_SEQUENCE | reconcile STORE ID REFERENCE_JSON | verify-source STORE ID CAPTURE | archive STORE ID | archive-query STORE ID SOURCE_SEQUENCE | sensitivity STORE ID CONFIG_JSON | study STORE PLAN_JSON | review-study STORE PLAN_JSON EVIDENCE_JSON');
+  throw new Error('Usage: private-itch-partitions.mjs (ingest|ingest-moldudp64) STORE CAPTURE METADATA [PARTITION_EVENTS] | audit STORE ID | benchmark STORE ID | replay STORE ID SEQUENCE | source-cutoff STORE ID SOURCE_SEQUENCE | reconcile STORE ID REFERENCE_JSON | verify-source STORE ID CAPTURE | archive STORE ID | archive-query STORE ID SOURCE_SEQUENCE | sensitivity STORE ID CONFIG_JSON | study STORE PLAN_JSON | review-study STORE PLAN_JSON EVIDENCE_JSON | observe STORE ID CONFIG_JSON');
  }
  process.stdout.write(JSON.stringify(report,null,2)+'\n');
 }catch(error){

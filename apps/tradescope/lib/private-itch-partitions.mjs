@@ -446,3 +446,43 @@ export async function runPrivateItchExecutionSensitivity(root,id,configuration,{
    result:results[i]??{status:'arrival-outside-observed-window'}}))};
  return {...evidence,evidenceSha256:digest(JSON.stringify(evidence))};
 }
+
+export async function samplePrivateItchLiquidity(root,id,configuration,{cli=defaultMarketCoreBinary()}={}){
+ const {depthLevels,sourceCutoffs}=configuration??{};
+ if(!configuration||Object.keys(configuration).length!==2||!Number.isInteger(depthLevels)||
+    depthLevels<1||depthLevels>20||!Array.isArray(sourceCutoffs)||!sourceCutoffs.length||sourceCutoffs.length>32){
+  throw new Error('Specify 1 to 32 source cutoffs and 1 to 20 depth levels');
+ }
+ const session=await readSession(root,id);
+ const partitions=session.manifest.partitions;
+ let previous=0;
+ const selection=sourceCutoffs.map(sourceCutoff=>{
+  const frame=frameAt(session,sourceCutoff);
+  if(frame<=previous)throw new Error('Liquidity source cutoffs must increase');
+  previous=frame;
+  return {sourceCutoff,frame,partition:partitions.findLastIndex(part=>part.firstFrame<=frame)};
+ });
+ const rows=[];
+ let partition=-1,record=null,cachedIndex=-1,cachedBook=null;
+ for(const {sourceCutoff,frame,partition:index} of selection){
+  if(index!==partition){
+   partition=index;
+   record=await readPartition(session,index);
+   cachedIndex=-1;
+  }
+  const {events,ordinals}=record;
+  const position=ordinals.findLastIndex(ordinal=>ordinal<=frame);
+  if(position!==cachedIndex){
+   cachedBook=(await replayAt(session,index,events,ordinals,position,cli)).book;
+   cachedIndex=position;
+  }
+  const {sequence,eventTimeNs}=cachedBook;
+  const levels=side=>side.slice(0,depthLevels).map(({priceTicks,quantity})=>({priceTicks,quantity}));
+  rows.push({sourceCutoff,sourceFrame:ordinals[position],sequence,eventTimeNs,
+   ...topOfBookMetrics(cachedBook,depthLevels),bids:levels(cachedBook.bids),asks:levels(cachedBook.asks)});
+ }
+ const evidence={schemaVersion:1,kind:'private-itch-liquidity-samples',datasetId:id,
+  manifestSha256:session.manifestSha256,instrument:session.manifest.instrument,
+  transportContinuity:session.manifest.source.transportContinuity,sourceAxis:sourceAxis(session),depthLevels,rows};
+ return {...evidence,evidenceSha256:digest(JSON.stringify(evidence))};
+}
