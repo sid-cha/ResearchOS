@@ -183,7 +183,7 @@ The integrating release's feature status and verification remain authoritative f
 
 ### Saved studies in the Next.js shell
 
-The private `/saved-studies` route shows strategy and stress journals and opens the saved report. The route expects an existing sign-in gateway to supply an RS256-signed JWT in `X-ResearchOS-Identity`. Configure the gateway to strip incoming copies of that header and send a short-lived assertion with a dedicated ResearchOS audience. Configure the Next server with:
+The private `/saved-studies` route shows strategy and stress journals, opens the saved report, and compares two studies of the same type side by side with their method and input fingerprints. The route expects an existing sign-in gateway to supply an RS256-signed JWT in `X-ResearchOS-Identity`. Configure the gateway to strip incoming copies of that header and send a short-lived assertion with a dedicated ResearchOS audience. Configure the Next server with:
 
 - `STUDY_IDENTITY_ISSUER`, `STUDY_IDENTITY_AUDIENCE` and `STUDY_IDENTITY_JWKS_URL` for the assertion.
 - `STUDY_SUBJECT_CREDENTIALS` as a private JSON mapping from verified subject to the corresponding owner-scoped TradeScope bearer token.

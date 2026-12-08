@@ -6,6 +6,7 @@ export const isStudyId = (id: string) =>
 export type StudyMode = "strategy" | "stress";
 export type StudySummary = {
     id: string;
+    mode: StudyMode;
     name: string;
     savedAt: string;
     source?: string;
@@ -19,8 +20,8 @@ let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 
 export async function readSavedStudies(
     assertion: string | null,
-    selection: { mode: StudyMode; id?: string },
-): Promise<Failure | { status: "ok"; runs?: StudySummary[]; study?: SavedStudy }> {
+    selection: { mode: StudyMode; id?: string; compare?: [string, string] },
+): Promise<Failure | { status: "ok"; runs?: StudySummary[]; study?: SavedStudy; comparison?: [SavedStudy, SavedStudy] }> {
     const { STUDY_IDENTITY_ISSUER, STUDY_IDENTITY_AUDIENCE, STUDY_IDENTITY_JWKS_URL,
         STUDY_SUBJECT_CREDENTIALS, STUDY_API_ORIGIN } = process.env;
     if (!STUDY_IDENTITY_ISSUER || !STUDY_IDENTITY_AUDIENCE || !STUDY_IDENTITY_JWKS_URL ||
@@ -60,25 +61,38 @@ export async function readSavedStudies(
         if (typeof credential !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(credential)) {
             return { status: "forbidden" };
         }
-        const url = new URL("/api/private-research/saved-studies", origin);
-        if (selection.id) url.searchParams.set("id", selection.id);
-        else url.searchParams.set("mode", selection.mode);
-        const response = await fetch(url, {
-            headers: { authorization: "Bearer " + credential },
-            cache: "no-store",
-            redirect: "error",
-            signal: AbortSignal.timeout(7000),
-        });
-        if (response.status === 404) return { status: "missing" };
-        if (response.status === 401 || response.status === 403) return { status: "forbidden" };
-        if (!response.ok) return { status: "unavailable" };
-        const body = await response.json();
-        if (body?.schemaVersion !== 1) return { status: "unavailable" };
-        if (selection.id && body.study?.id === selection.id && body.study.report) {
-            return { status: "ok", study: body.study };
+        async function request(id?: string) {
+            const url = new URL("/api/private-research/saved-studies", origin);
+            if (id) url.searchParams.set("id", id);
+            else url.searchParams.set("mode", selection.mode);
+            const response = await fetch(url, {
+                headers: { authorization: "Bearer " + credential },
+                cache: "no-store",
+                redirect: "error",
+                signal: AbortSignal.timeout(7000),
+            });
+            if (response.status === 404) return { status: "missing" as const };
+            if (response.status === 401 || response.status === 403) return { status: "forbidden" as const };
+            if (!response.ok) return { status: "unavailable" as const };
+            const body = await response.json();
+            if (body?.schemaVersion !== 1) return { status: "unavailable" as const };
+            if (id && body.study?.id === id && body.study.report) {
+                return { status: "ok" as const, study: body.study as SavedStudy };
+            }
+            if (!id && Array.isArray(body.runs)) return { status: "ok" as const, runs: body.runs as StudySummary[] };
+            return { status: "unavailable" as const };
         }
-        if (!selection.id && Array.isArray(body.runs)) return { status: "ok", runs: body.runs };
-        return { status: "unavailable" };
+
+        if (selection.compare) {
+            const [left, right] = await Promise.all(selection.compare.map(id => request(id)));
+            if (left.status !== "ok") return left;
+            if (right.status !== "ok") return right;
+            if (left.study?.mode !== selection.mode || right.study?.mode !== selection.mode) {
+                return { status: "missing" };
+            }
+            return { status: "ok", comparison: [left.study, right.study] };
+        }
+        return await request(selection.id);
     } catch {
         return { status: "unavailable" };
     }

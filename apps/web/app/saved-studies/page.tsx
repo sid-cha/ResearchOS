@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { isStudyId, readSavedStudies } from "@/services/saved-studies";
+import { isStudyId, readSavedStudies, type SavedStudy } from "@/services/saved-studies";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Saved studies | ResearchOS" };
@@ -11,14 +11,46 @@ const messages = {
     unavailable: "Saved studies are currently unavailable.",
 };
 
+function studyFacts(study: SavedStudy) {
+    const report = study.report;
+    const net = report.net as { totalReturn?: number } | undefined;
+    const result = study.mode === "stress" ? report.portfolioReturn : net?.totalReturn;
+    return [
+        ["Saved", new Date(study.savedAt).toUTCString()],
+        ["Method", report.methodVersion],
+        [study.mode === "stress" ? "Portfolio return" : "Net total return",
+            typeof result === "number" && Number.isFinite(result)
+                ? new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 2 }).format(result)
+                : null],
+        ["Input fingerprint", report.inputSha256],
+    ] as const;
+}
+
+function StudyFacts({ study }: { study: SavedStudy }) {
+    return <dl className="space-y-3">
+        {studyFacts(study).map(([label, value]) => (
+            <div key={label}>
+                <dt className="text-sm font-medium">{label}</dt>
+                <dd className="break-all text-sm">{typeof value === "string" ? value : "Unavailable"}</dd>
+            </div>
+        ))}
+    </dl>;
+}
+
 export default async function SavedStudiesPage({
     searchParams,
-}: { searchParams: { mode?: string | string[]; id?: string | string[] } }) {
+}: { searchParams: { mode?: string | string[]; id?: string | string[]; compare?: string | string[] } }) {
     const mode = searchParams.mode === "stress" ? "stress" : "strategy";
     const id = searchParams.id;
+    const selected = searchParams.compare;
+    const compare = Array.isArray(selected) && selected.length === 2 &&
+        selected.every(isStudyId) && selected[0] !== selected[1] && id === undefined
+        ? [selected[0], selected[1]] as [string, string] : undefined;
+    const invalidComparison = selected !== undefined && !compare;
     const result = id !== undefined && (typeof id !== "string" || !isStudyId(id))
         ? { status: "missing" as const }
-        : await readSavedStudies(headers().get("x-researchos-identity"), { mode, id });
+        : invalidComparison ? { status: "missing" as const } :
+            await readSavedStudies(headers().get("x-researchos-identity"), { mode, id, compare });
     const activeLink = "border-b-2 border-current pb-1 font-semibold";
     const study = result.status === "ok" ? result.study : undefined;
 
@@ -32,11 +64,29 @@ export default async function SavedStudiesPage({
                 <a href="/saved-studies?mode=stress" aria-current={mode === "stress" ? "page" : undefined}
                     className={mode === "stress" ? activeLink : ""}>Stress</a>
             </nav>
-            {result.status !== "ok" ? <p>{messages[result.status]}</p> : study ? (
+            {invalidComparison ? (
+                <p>Select two distinct studies. <a href={`/saved-studies?mode=${mode}`} className="underline">Back to studies</a></p>
+            ) : result.status !== "ok" ? <p>{messages[result.status]}</p> : result.comparison ? (
+                <>
+                    <a href={`/saved-studies?mode=${mode}`} className="text-sm underline">Back to studies</a>
+                    <h2 className="my-4 text-xl font-semibold">Study comparison</h2>
+                    <p className="mb-4 text-sm">Check the method and input fingerprints before comparing results.</p>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        {result.comparison.map(run => (
+                            <section key={run.id} className="space-y-4 rounded border border-gray-500 p-4">
+                                <h3 className="font-semibold">
+                                    <a className="underline" href={`/saved-studies?mode=${mode}&id=${run.id}`}>{run.name}</a>
+                                </h3>
+                                <StudyFacts study={run} />
+                            </section>
+                        ))}
+                    </div>
+                </>
+            ) : study ? (
                 <article className="space-y-4">
                     <a href={`/saved-studies?mode=${mode}`} className="text-sm underline">Back to studies</a>
                     <h2 className="text-xl font-semibold">{study.name}</h2>
-                    <time dateTime={study.savedAt}>{new Date(study.savedAt).toUTCString()}</time>
+                    <StudyFacts study={study} />
                     <details className="rounded border border-gray-500 p-4">
                         <summary className="cursor-pointer">Full research report</summary>
                         <pre className="mt-4 overflow-auto whitespace-pre-wrap break-all text-xs">
@@ -45,18 +95,26 @@ export default async function SavedStudiesPage({
                     </details>
                 </article>
             ) : result.runs?.length ? (
-                <ul className="divide-y divide-gray-500">
-                    {result.runs.map(run => (
-                        <li key={run.id} className="flex flex-wrap items-baseline justify-between gap-2 py-4">
-                            <div>
-                                <a className="font-medium underline underline-offset-4"
-                                    href={`/saved-studies?mode=${mode}&id=${encodeURIComponent(run.id)}`}>{run.name}</a>
-                                {run.source && <p className="mt-1 text-sm">{run.source}</p>}
-                            </div>
-                            <time className="text-sm" dateTime={run.savedAt}>{new Date(run.savedAt).toUTCString()}</time>
-                        </li>
-                    ))}
-                </ul>
+                <form>
+                    <input type="hidden" name="mode" value={mode} />
+                    {result.runs.length >= 2 && <button className="rounded border border-current px-3 py-2" type="submit">
+                        Compare two selected studies
+                    </button>}
+                    <ul className="divide-y divide-gray-500">
+                        {result.runs.map(run => (
+                            <li key={run.id} className="flex flex-wrap items-baseline justify-between gap-2 py-4">
+                                <div>
+                                    {(result.runs?.length ?? 0) >= 2 && <input className="mr-3" type="checkbox" name="compare"
+                                        value={run.id} aria-label={`Select ${run.name} for comparison`} />}
+                                    <a className="font-medium underline underline-offset-4"
+                                        href={`/saved-studies?mode=${mode}&id=${encodeURIComponent(run.id)}`}>{run.name}</a>
+                                    {run.source && <p className="mt-1 text-sm">{run.source}</p>}
+                                </div>
+                                <time className="text-sm" dateTime={run.savedAt}>{new Date(run.savedAt).toUTCString()}</time>
+                            </li>
+                        ))}
+                    </ul>
+                </form>
             ) : <p>No saved {mode} studies.</p>}
         </main>
     );

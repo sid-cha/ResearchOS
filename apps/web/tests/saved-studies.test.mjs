@@ -20,6 +20,7 @@ test("saved studies require a signed, mapped identity before calling the private
         new SignJWT({}).setProtectedHeader({ alg: "RS256", kid: "key" })
             .setIssuer(issuer).setAudience(aud).setSubject(sub).setExpirationTime(expiry).sign(privateKey);
     const id = "f457d98d-f2b6-444e-9d6e-80d7ce7a76a5";
+    const secondId = "f457d98d-f2b6-444e-9d6e-80d7ce7a76a6";
     let apiCalls = 0;
     t.mock.method(globalThis, "fetch", async (input, options) => {
         const url = new URL(input);
@@ -31,8 +32,9 @@ test("saved studies require a signed, mapped identity before calling the private
         assert.equal(options.cache, "no-store");
         assert.equal(options.redirect, "error");
         if (url.search === "?mode=strategy") return Response.json({ schemaVersion: 1, runs: [{ id }] });
-        assert.equal(url.search, "?id=" + id);
-        return Response.json({ schemaVersion: 1, study: { id, report: {} } });
+        const selected = url.searchParams.get("id");
+        assert([id, secondId].includes(selected));
+        return Response.json({ schemaVersion: 1, study: { id: selected, mode: "strategy", report: {} } });
     });
     const selection = { mode: "strategy" };
     for (const assertion of [null, "invalid", await sign("researcher", "wrong"), await sign("researcher", audience, 1)]) {
@@ -42,6 +44,10 @@ test("saved studies require a signed, mapped identity before calling the private
     assert.equal(apiCalls, 0);
     const mapped = await sign("researcher");
     assert.deepEqual(await readSavedStudies(mapped, selection), { status: "ok", runs: [{ id }] });
-    assert.deepEqual(await readSavedStudies(mapped, { ...selection, id }), { status: "ok", study: { id, report: {} } });
-    assert.equal(apiCalls, 2);
+    assert.deepEqual(await readSavedStudies(mapped, { ...selection, id }), { status: "ok", study: { id, mode: "strategy", report: {} } });
+    assert.deepEqual(await readSavedStudies(mapped, { ...selection, compare: [id, secondId] }), {
+        status: "ok", comparison: [id, secondId].map(id => ({ id, mode: "strategy", report: {} })),
+    });
+    assert.deepEqual(await readSavedStudies(mapped, { mode: "stress", compare: [id, secondId] }), { status: "missing" });
+    assert.equal(apiCalls, 6);
 });
