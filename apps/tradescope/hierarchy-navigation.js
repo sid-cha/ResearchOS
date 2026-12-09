@@ -185,6 +185,18 @@ const create=(tag,label)=>{
  if(label)node.textContent=label;
  return node;
 };
+const frame=create('div');frame.className='ts-workspace-frame';
+const sidebar=create('aside');sidebar.className='ts-tool-directory';sidebar.id='tradescope-tools';
+sidebar.setAttribute('aria-labelledby','tradescope-tools-title');
+const content=create('div');content.className='ts-workspace-content';content.id='tradescope-content';
+content.tabIndex=-1;
+for(let node=shell.nextElementSibling;node;){
+ const next=node.nextElementSibling;
+ if(!['SCRIPT','STYLE','TEMPLATE'].includes(node.tagName))content.append(node);
+ node=next;
+}
+frame.append(sidebar,content);
+shell.insertAdjacentElement('afterend',frame);
 let searchSequence=0;
 function navigate(event,anchor){
  const target=new URL(anchor.href,window.location.origin);
@@ -193,9 +205,8 @@ function navigate(event,anchor){
  event.preventDefault();
  if(window.location.hash!==target.hash)window.history.pushState(null,'',target.pathname+target.search+target.hash);
  onLocationChange();
- const toggle=shell.querySelector?.('.ts-view-toggle');
- const focusTarget=toggle?.getClientRects().length?toggle:shell.querySelector?.('.ts-section-nav .is-selected');
- focusTarget?.focus({preventScroll:true});
+ const focusTarget=sidebar.querySelector('[aria-current="page"]');
+ (focusTarget??content).focus({preventScroll:true});
 }
 function navLink(id,label,current=false,selection=context()){
  const a=create('a',label??byId.get(id).label);
@@ -251,83 +262,31 @@ function tickerSearch(){
  });
  return form;
 }
-function toolDirectory(){
- const details=create('details');details.className='ts-tool-directory';
- details.append(create('summary','Settings & tools'));
- const panel=create('div');panel.className='ts-tool-directory-panel';
- const filter=create('input');filter.type='search';filter.placeholder='Filter tools';filter.setAttribute('aria-label','Filter tools');
- const list=navigation('Tool directory','ts-tool-directory-list');
- const shortcuts=[
-  ['source-control','Data sources'],['cases','Investigations'],['agent-desk','Research agents']
- ];
- function update(){
-  const query=filter.value.trim().toLowerCase();
-  const sections=[];
-  if(!query){
-   const quick=create('div');quick.className='ts-tool-shortcuts';
-   for(const [id,label] of shortcuts)quick.append(navLink(id,label));
-   sections.push(quick);
+function renderDirectory(active){
+ const heading=create('h2','All tools');heading.id='tradescope-tools-title';
+ const list=navigation('All TradeScope tools','ts-tool-directory-list');
+ for(const group of TREE){
+  const section=create('section');section.className='ts-tool-group';
+  section.append(create('h3',group.label));
+  for(const item of group.sections){
+   section.append(create('h4',item.label));
+   for(const tool of item.tools)section.append(navLink(tool.id,undefined,active.id===tool.id));
   }
-  for(const group of TREE){
-   const matches=group.sections.flatMap(section=>section.tools.filter(tool=>
-    !query||(tool.label+' '+section.label+' '+group.label).toLowerCase().includes(query)));
-   if(!matches.length)continue;
-   const section=create('details');section.className='ts-tool-group';section.open=Boolean(query);
-   section.append(create('summary',group.label));
-   for(const tool of matches)section.append(navLink(tool.id));
-   sections.push(section);
-  }
-  list.replaceChildren(...(sections.length?sections:[create('span','No matching tools.')]));
+  list.append(section);
  }
- filter.addEventListener('input',update);
- panel.append(filter,list);details.append(panel);update();
- return details;
+ sidebar.replaceChildren(heading,list);
 }
-const relatedLabels={
- screener:'Advanced Rules',vintage:'FRED / ALFRED Vintages',
- 'corporate-precursors':'Company News'
-};
 function workspaceViews(active,workspace,tab){
  const group=TREE.find(item=>item.id===active.group);
  const section=group.sections.find(item=>item.id===active.section);
  const options=workspace?.tabs??section.tools;
  const selected=tab??active;
- const area=create('div');area.className='ts-local-navigation';
  const sections=navigation((workspace?.label??section.label)+' views','ts-section-nav');
- sections.id='ts-workspace-views';
  for(const item of options){
   const current=item.id===active.id?'page':item.id===selected.id?'location':false;
   sections.append(navLink(item.id,item.label,current));
  }
- const title=active.id===selected.id?selected.label:active.label;
- const toggle=create('button',title);toggle.type='button';toggle.className='ts-hierarchy-tab ts-view-toggle';
- toggle.setAttribute('aria-label','Choose view, current '+title);
- toggle.setAttribute('aria-controls',sections.id);toggle.setAttribute('aria-expanded','false');
- toggle.addEventListener('click',()=>toggle.setAttribute('aria-expanded',toggle.getAttribute('aria-expanded')==='true'?'false':'true'));
- area.append(toggle,sections);
- const ids=tab?.related??group.sections.filter(item=>item!==section).flatMap(item=>item.tools.map(tool=>tool.id));
- if(ids.length){
-  const related=create('details');related.className='ts-related-tools';
-  const summary=create('summary');
-  const label=create('span','Related tools');label.className='ts-related-label';summary.append(label);
-  if(active.id!==selected.id){
-   const current=create('span',active.label);current.className='ts-related-current';summary.append(current);
-   related.classList.add('has-current');
-   summary.setAttribute('aria-label','Related tools, current '+active.label);
-  }
-  const list=navigation(selected.label+' related tools','ts-related-list');
-  const featured=ids.filter((id,index)=>index<3||id===active.id);
-  for(const id of featured)list.append(navLink(id,relatedLabels[id],active.id===id));
-  const remaining=ids.filter(id=>!featured.includes(id));
-  if(remaining.length){
-   const more=create('details');more.className='ts-tool-group';
-   more.append(create('summary','More for '+selected.label));
-   for(const id of remaining)more.append(navLink(id,relatedLabels[id]));
-   list.append(more);
-  }
-  related.append(summary,list);area.append(related);
- }
- return area;
+ return sections;
 }
 function render(){
  const active=resolve(window.location.pathname,window.location.hash);
@@ -340,8 +299,19 @@ function render(){
   primary.append(link);
  }
  const row=create('div');row.className='ts-hierarchy-row';
- row.append(primary,tickerSearch(),toolDirectory());
+ const jump=create('a','All tools');jump.href='#tradescope-tools';jump.className='ts-hierarchy-tab ts-jump-tools';
+ const skip=create('a','Skip to workspace');skip.href='#tradescope-content';skip.className='ts-skip-tools';
+ for(const [link,target] of [[skip,content],[jump,sidebar]]){
+  target.tabIndex=-1;
+  link.addEventListener('click',event=>{
+   event.preventDefault();
+   target.focus();
+   target.scrollIntoView({block:'start'});
+  });
+ }
+ row.append(skip,primary,tickerSearch(),jump);
  shell.replaceChildren(row,workspaceViews(active,workspace,tab));
+ renderDirectory(active);
  if(isPreview&&['global-feed','global-event-universe','noaa-numerical-precursors','source-control',
     'autonomous-source-monitor','source-monitor-inbox','source-monitor-audit','cases','agent-desk','agent-runs'].includes(active.id)){
   const note=create('p','This view needs the TradeScope backend for source data or saved records. ');
@@ -379,19 +349,6 @@ function onLocationChange(){applyLocalRoute();render();}
 window.addEventListener('popstate',onLocationChange);
 window.addEventListener('hashchange',onLocationChange);
 document.addEventListener('tradescope:navigation-context',render);
-document.addEventListener('click',event=>{
- const keptOpen=event.target.closest('.ts-tool-directory,.ts-related-tools');
- for(const disclosure of shell.querySelectorAll('details[open]'))if(disclosure!==keptOpen)disclosure.open=false;
- const toggle=shell.querySelector('.ts-view-toggle');
- if(!event.target.closest('.ts-local-navigation'))toggle?.setAttribute('aria-expanded','false');
-});
-shell.addEventListener('keydown',event=>{
- if(event.key!=='Escape')return;
- const disclosure=event.target.closest('details[open]');
- if(disclosure){disclosure.open=false;disclosure.querySelector('summary').focus();return;}
- const toggle=shell.querySelector('.ts-view-toggle[aria-expanded="true"]');
- if(toggle){toggle.setAttribute('aria-expanded','false');toggle.focus();}
-});
 document.addEventListener('click',event=>{
  const tab=event.target.closest?.('[data-research-tab]');
  if(!isRoot()||!tab)return;
