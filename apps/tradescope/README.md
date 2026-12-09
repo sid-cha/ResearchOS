@@ -262,6 +262,14 @@ New local `.env` files copied from the template enable both derivatives research
 - Futures use `DATABENTO_API_KEY` with access to CME Globex `GLBX.MDP3` statistics. The current tool queries completed sessions for supported E-mini S&P contracts.
 - Keep `HOST=127.0.0.1` for these local research endpoints. The static Vercel Preview serves IEX snapshots. The bridged Compose service binds to a non-loopback address internally, so use the direct Node quick start for derivatives.
 
+### Public sources and private workspaces
+
+The local template enables manual refresh of keyless USGS, NASA EONET and FAA events. For an existing install, set `GLOBAL_EVENT_COLLECTION_ENABLED=true` and restart the loopback Node server. Open [Event Intelligence](event-portal.html) and refresh the archive. To collect in the background while the process is running, set `GLOBAL_EVENT_AUTO_POLL_ENABLED=true`.
+
+GDELT and Federal Register precursor capture, NOAA numeric capture, mechanism capture, and scheduled source checks have separate opt-in and usage-rights flags in [the environment template](.env.example).
+
+Hosted investigations, evidence, saved studies, alerts and monitoring need a private TradeScope backend, a signed identity gateway, PostgreSQL roles and owner-scoped service tokens. Follow the [integration guide](../../docs/RESEARCHOS_INTEGRATION_STRATEGY.md) for the server and Next.js configuration, including the recurring monitoring worker. For licensed historical Nasdaq order-book data, use the [private MBO import workflow](../../docs/decisions/PRIVATE_MBO_IMPORT.md). Interactive MarketLab replay uses synthetic data.
+
 ## API secrets, local development, and Vercel deployment protection
 
 **Do not commit Alpaca key IDs or secrets, even to a private repository.** Create a local-only `.env` from `.env.example` and paste your **rotated** paper-account credentials there. Key IDs and secrets use `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY`. The paper-trading endpoint (`https://paper-api.alpaca.markets/v2`) is for order/account APIs; this read-only research app sends market-data requests to `https://data.alpaca.markets`.
