@@ -254,6 +254,14 @@ When updating a ZIP installation, stop the old server, extract the new ZIP into 
 
 Do **not** open `index.html` directly when testing actual APIs; use the local Node server. Its API binds to loopback by default. Do not expose the server to the public internet without authentication, per-user rate limits, licensing review and other security work.
 
+### Options and futures research
+
+New local `.env` files copied from the template enable both derivatives research tools. For an existing installation, set `OPTIONS_INTERNAL_RESEARCH_ENABLED=true` and `FUTURES_INTERNAL_RESEARCH_ENABLED=true` in `apps/tradescope/.env` and restart the Node backend.
+
+- Options use `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` with Alpaca OPRA entitlement.
+- Futures use `DATABENTO_API_KEY` with access to CME Globex `GLBX.MDP3` statistics. The current tool queries completed sessions for supported E-mini S&P contracts.
+- Keep `HOST=127.0.0.1` for these local research endpoints. The static Vercel Preview serves IEX snapshots. The bridged Compose service binds to a non-loopback address internally, so use the direct Node quick start for derivatives.
+
 ## API secrets, local development, and Vercel deployment protection
 
 **Do not commit Alpaca key IDs or secrets, even to a private repository.** Create a local-only `.env` from `.env.example` and paste your **rotated** paper-account credentials there. Key IDs and secrets use `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY`. The paper-trading endpoint (`https://paper-api.alpaca.markets/v2`) is for order/account APIs; this read-only research app sends market-data requests to `https://data.alpaca.markets`.
