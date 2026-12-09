@@ -124,11 +124,41 @@ async function findTickers(input){
   (registered.has(x.symbol)?' · Open':' · Register SEC issuer')+'</small></button>').join(''):
  '<div class="micro">No issuer matches found. Search needs the SEC directory connection.</div>';
 }
+const previewMode=document.querySelector('meta[name="tradescope-iex-transport"]')?.content==='snapshot';
+let previewRequest=0;
+async function showPreview(){
+ const request=++previewRequest;
+ const {view,symbol}=state;
+ const supportsQuotes=view==='overview'||view==='dashboard';
+ el('marketPreview').hidden=false;
+ el('previewRefresh').hidden=!supportsQuotes;
+ el('previewQuotes').replaceChildren();
+ el('previewHeading').textContent=view==='overview'?'Latest IEX snapshots':view==='dashboard'?symbol+' · IEX snapshot':'TradeScope backend required';
+ el('previewDescription').textContent=supportsQuotes
+  ? 'Single-venue prices for the Preview symbol list. Trade timestamps show when each price was recorded.'
+  : 'Open this view on your TradeScope backend for its research data and saved records.';
+ if(!supportsQuotes){setStatus('Research data unavailable on this Preview.');return;}
+ setStatus('Loading latest IEX snapshots…');
+ try{
+  const data=await json('/api/live');
+  if(request!==previewRequest)return;
+  if(data.source!=='ALPACA_IEX'||typeof data.snapshots!=='object'||!data.snapshots)throw Error('IEX snapshot response unavailable.');
+  const rows=Object.entries(data.snapshots).filter(([ticker,{trade}])=>
+   (view==='overview'||ticker===symbol)&&validNum(trade?.price)&&trade.price>0&&Number.isFinite(Date.parse(trade.time)));
+  el('previewQuotes').innerHTML=rows.map(([ticker,{trade}])=>
+   '<article><small>'+esc(ticker)+'</small><strong>'+money(trade.price)+'</strong>'+
+   '<small><time datetime="'+esc(trade.time)+'">'+esc(new Date(trade.time).toLocaleString())+'</time></small></article>').join('');
+  setStatus(rows.length?rows.length+' IEX '+(rows.length===1?'snapshot':'snapshots')+' available.':
+   view==='dashboard'?'No IEX trade snapshot for '+symbol+'. See the available symbols in Market Overview.':'No IEX trades returned.');
+ }catch(error){
+  if(request===previewRequest)setStatus('IEX snapshots unavailable. '+error.message);
+ }
+}
 function changeView(key){
  if(!['overview','dashboard','compare','financials','watchlists','screener','themes','macro'].includes(key))return;
  state.view=key;
  const company=['dashboard','financials','compare'].includes(key);
- el('marketTickerSidebar').hidden=!company;
+ el('marketTickerSidebar').hidden=previewMode||!company;
  el('marketWorkspaceTitle').textContent=company?'Company research':'Markets';
  if(window.location?.pathname==='/market-hub.html'&&window.location.hash!=='#'+key){
   const url=new URL(window.location.href);
@@ -144,7 +174,8 @@ function changeView(key){
   x.classList.toggle('active',active);
   x.setAttribute('aria-pressed',String(active));
  });
- document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id==='view-'+key));
+ document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',!previewMode&&x.id==='view-'+key));
+ if(previewMode){void showPreview();return;}
  el('registerSelectedTicker').hidden=!company||allowed().has(state.symbol);
  if(company&&!allowed().has(state.symbol)){
   const body={dashboard:'dashboardCharts',financials:'financialTable',compare:'compareChart'};
@@ -671,9 +702,14 @@ el('macroRefresh').addEventListener('click',()=>void macro());
 let lastRoute;
 function onRouteChange(){
  const route=window.location.search+window.location.hash;
- if(state.catalog&&route!==lastRoute){lastRoute=route;applyRoute();}
+ if((previewMode||state.catalog)&&route!==lastRoute){lastRoute=route;applyRoute();}
 }
 window.addEventListener('hashchange',onRouteChange);
 window.addEventListener('popstate',onRouteChange);
-void init();
+el('previewRefresh').addEventListener('click',()=>void showPreview());
+if(previewMode){
+ el('providerStatus').textContent='IEX snapshot feed';
+ el('sourceMode').textContent='VERCEL PREVIEW';
+ onRouteChange();
+}else void init();
 })();

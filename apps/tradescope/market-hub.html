@@ -32,6 +32,13 @@
 </nav>
 <button type="button" id="registerSelectedTicker" class="quiet" hidden>Register ticker</button>
 <div id="notice" class="notice" role="status" aria-live="polite">Initializing sourced market data…</div>
+<section id="marketPreview" class="surface" hidden aria-labelledby="previewHeading">
+ <div class="section-heading"><div><h2 id="previewHeading">Latest IEX snapshots</h2><p id="previewDescription"></p></div>
+ <button type="button" id="previewRefresh" class="quiet">Refresh quotes</button></div>
+ <div class="overview-stats" id="previewQuotes"></div>
+ <div class="ts-context-links"><a href="/#monitor">Open Intraday Monitor</a>
+ <a href="/market-hub.html#overview">Market Overview</a></div>
+</section>
 <section id="view-overview" class="view active" aria-labelledby="headOverview">
  <div class="section-heading"><div><h2 id="headOverview">Market pulse</h2><p>Curated ETF proxies · completed IEX sessions</p></div><button type="button" id="refreshOverview" class="quiet">↻ Refresh</button></div>
  <div class="ts-context-links"><a href="/market-hub.html#themes">Explore ETF themes</a></div>

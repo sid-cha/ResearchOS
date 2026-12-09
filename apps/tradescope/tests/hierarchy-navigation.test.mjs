@@ -105,10 +105,11 @@ test('context routes retain the selected ticker and event cutoff and reject malf
   '/event-portal.html?eventId=USGS%3Aus7001&asOf=2026-11-13T20%3A53%3A00Z#global-feed');
  assert.equal(model.destination('agent-desk',model.readContext('?eventId=..%2f.env&asOf=bogus')),'/agent-desk.html');
 });
-test('shared shell uses native links, an accessible ticker search and a collapsed tool directory',()=>{
+test('shared shell uses native links, an accessible ticker search and an always-open tool directory',()=>{
  class Element {
   constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attributes={};this.listeners={};this.value='';this.classList={add:()=>{}};}
   append(...items){this.children.push(...items);}
+  insertAdjacentElement(position,node){assert.equal(position,'afterend');this.inserted=node;}
   replaceChildren(...items){this.children=items;}
   setAttribute(k,v){this.attributes[k]=v;}
   getAttribute(k){return this.attributes[k];}
@@ -123,23 +124,25 @@ test('shared shell uses native links, an accessible ticker search and a collapse
   addEventListener:()=>{},requestAnimationFrame:fn=>fn(),history:{pushState(){},replaceState(){}}};
  vm.runInNewContext(js,{window,document,URL,URLSearchParams},{timeout:1000});
  const shell=header.inserted;
- const [row,local]=shell.children;
- const [toggle,sections,related]=local.children;
- const [primary,search,directory]=row.children;
+ const [row,sections]=shell.children;
+ const [,primary,search,jump]=row.children;
+ const [directory,content]=shell.inserted.children;
  assert.equal(primary.attributes['aria-label'],'Workspaces');
  assert.deepEqual(Array.from(primary.children,link=>link.textContent),['Markets','Companies','Events & Climate']);
  assert(primary.children.every(x=>x.tag==='a'));
  assert.equal(primary.children[2].attributes['aria-current'],'location');
  assert.deepEqual(Array.from(sections.children,link=>link.textContent),['Active Events','Case Library','Climate Signals']);
  assert.equal(sections.children[0].attributes['aria-current'],'page');
- assert.equal(toggle.attributes['aria-controls'],sections.id);
- assert.equal(toggle.attributes['aria-expanded'],'false');
- toggle.listeners.click();
- assert.equal(toggle.attributes['aria-expanded'],'true');
- assert.equal(related.tag,'details');
- assert(related.children[1].children.some(link=>link.dataset.navItem==='global-event-universe'));
  assert.equal(search.attributes.role,'search');
- assert.equal(directory.tag,'details');
+ assert.equal(directory.tag,'aside');
+ assert.equal(jump.href,'#tradescope-tools');
+ assert.equal(content.id,'tradescope-content');
+ const groups=directory.children[1].children;
+ assert(groups.every(group=>group.tag==='section'));
+ const links=groups.flatMap(group=>group.children.filter(child=>child.tag==='a'));
+ assert.equal(links.length,model.tools.length);
+ assert.equal(new Set(links.map(link=>link.dataset.navItem)).size,model.tools.length);
+ assert.equal(links.find(link=>link.dataset.navItem==='global-feed').attributes['aria-current'],'page');
  assert.equal(oldNav.hidden,true);
 });
 test('market view supports deep-link initialization, hash changes and browser history',async()=>{
