@@ -179,6 +179,7 @@ header.insertAdjacentElement('afterend',shell);
 const isRoot=()=>rootPath(window.location.pathname)==='/';
 const $=selector=>document.querySelector(selector);
 const context=()=>readContext(window.location.search);
+const isPreview=$('meta[name="tradescope-iex-transport"]')?.content==='snapshot';
 const create=(tag,label)=>{
  const node=document.createElement(tag);
  if(label)node.textContent=label;
@@ -215,6 +216,7 @@ function tickerSearch(){
  const form=create('form');form.className='ts-ticker-search';form.setAttribute('role','search');
  const input=create('input');input.type='search';input.placeholder='Ticker or company';input.maxLength=100;
  input.setAttribute('aria-label','Find a ticker or company');input.autocomplete='off';
+ if(isPreview)input.placeholder='Ticker symbol';
  const button=create('button','Search');button.type='submit';button.className='ts-hierarchy-tab';
  const results=create('div');results.className='ts-ticker-results';results.hidden=true;results.setAttribute('aria-live','polite');
  form.append(input,button,results);
@@ -227,6 +229,12 @@ function tickerSearch(){
   if(!query)return;
   const sequence=++searchSequence;
   results.hidden=false;results.textContent='Searching…';
+  if(isPreview){
+   const symbol=query.toUpperCase();
+   results.replaceChildren(symbolPattern.test(symbol)?navLink('dashboard','Check '+symbol+' snapshot',false,{symbol}):
+    create('span','Enter a ticker symbol. Company name search needs the TradeScope backend.'));
+   return;
+  }
   try{
    const response=await fetch('/api/discovery/search?'+new URLSearchParams({q:query,limit:8}),{cache:'no-store'});
    if(!response.ok)throw Error('Search unavailable');
@@ -249,20 +257,24 @@ function toolDirectory(){
  const panel=create('div');panel.className='ts-tool-directory-panel';
  const filter=create('input');filter.type='search';filter.placeholder='Filter tools';filter.setAttribute('aria-label','Filter tools');
  const list=navigation('Tool directory','ts-tool-directory-list');
- const groups=[
-  {label:'Settings & data',ids:['source-control','feed-health','autonomous-source-monitor','source-monitor-inbox','source-monitor-audit','evidence-ledger','source-contracts','recordings']},
-  {label:'Saved investigations',ids:['cases','assistant','agent-desk','agent-runs','agent-validation','outcome-evidence']},
-  {label:'All tools',ids:tools.map(tool=>tool.id)}
+ const shortcuts=[
+  ['source-control','Data sources'],['cases','Investigations'],['agent-desk','Research agents']
  ];
  function update(){
   const query=filter.value.trim().toLowerCase();
-  const used=new Set();
   const sections=[];
-  for(const group of groups){
-   const ids=group.ids.filter(id=>!used.has(id)&&byId.get(id).label.toLowerCase().includes(query));
-   if(!ids.length)continue;
-   const section=create('div');section.append(create('strong',group.label));
-   for(const id of ids){used.add(id);section.append(navLink(id));}
+  if(!query){
+   const quick=create('div');quick.className='ts-tool-shortcuts';
+   for(const [id,label] of shortcuts)quick.append(navLink(id,label));
+   sections.push(quick);
+  }
+  for(const group of TREE){
+   const matches=group.sections.flatMap(section=>section.tools.filter(tool=>
+    !query||(tool.label+' '+section.label+' '+group.label).toLowerCase().includes(query)));
+   if(!matches.length)continue;
+   const section=create('details');section.className='ts-tool-group';section.open=Boolean(query);
+   section.append(create('summary',group.label));
+   for(const tool of matches)section.append(navLink(tool.id));
    sections.push(section);
   }
   list.replaceChildren(...(sections.length?sections:[create('span','No matching tools.')]));
@@ -304,7 +316,15 @@ function workspaceViews(active,workspace,tab){
    summary.setAttribute('aria-label','Related tools, current '+active.label);
   }
   const list=navigation(selected.label+' related tools','ts-related-list');
-  for(const id of ids)list.append(navLink(id,relatedLabels[id],active.id===id));
+  const featured=ids.filter((id,index)=>index<3||id===active.id);
+  for(const id of featured)list.append(navLink(id,relatedLabels[id],active.id===id));
+  const remaining=ids.filter(id=>!featured.includes(id));
+  if(remaining.length){
+   const more=create('details');more.className='ts-tool-group';
+   more.append(create('summary','More for '+selected.label));
+   for(const id of remaining)more.append(navLink(id,relatedLabels[id]));
+   list.append(more);
+  }
   related.append(summary,list);area.append(related);
  }
  return area;
@@ -322,6 +342,13 @@ function render(){
  const row=create('div');row.className='ts-hierarchy-row';
  row.append(primary,tickerSearch(),toolDirectory());
  shell.replaceChildren(row,workspaceViews(active,workspace,tab));
+ if(isPreview&&['global-feed','global-event-universe','noaa-numerical-precursors','source-control',
+    'autonomous-source-monitor','source-monitor-inbox','source-monitor-audit','cases','agent-desk','agent-runs'].includes(active.id)){
+  const note=create('p','This view needs the TradeScope backend for source data or saved records. ');
+  note.className='ts-preview-note';
+  note.append(navLink('overview','See available IEX quotes'));
+  shell.append(note);
+ }
 }
 function applyLocalRoute(){
  if(!isRoot())return;

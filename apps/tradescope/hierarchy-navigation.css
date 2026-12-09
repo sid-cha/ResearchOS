@@ -178,12 +178,11 @@
 .ts-hierarchy details[open] > summary::after,.ts-view-toggle[aria-expanded=true]::after { transform:rotate(225deg); }
 .ts-hierarchy .ts-view-toggle { display:none; }
 .ts-related-tools.has-current .ts-related-label { display:none; }
-.ts-tool-directory-list strong {
- display:block;
- padding:9px 10px 3px;
- color:var(--ts-muted);
- font-size:11px;
-}
+.ts-tool-group { border-top:1px solid var(--ts-border); }
+.ts-tool-group > summary { padding:9px 10px; }
+.ts-tool-group > a { margin-inline-start:8px; }
+.ts-tool-shortcuts { display:flex; flex-wrap:wrap; gap:4px; margin-block-end:6px; }
+.ts-preview-note { margin:6px 0 0; color:var(--ts-muted); font-size:13px; }
 .ts-context-links {
  display:flex;
  flex-wrap:wrap;

@@ -140,6 +140,15 @@ test('shared shell uses native links, an accessible ticker search and a collapse
  assert(related.children[1].children.some(link=>link.dataset.navItem==='global-event-universe'));
  assert.equal(search.attributes.role,'search');
  assert.equal(directory.tag,'details');
+ const [filter,toolList]=directory.children[1].children;
+ const [shortcuts,...groups]=toolList.children;
+ assert.equal(shortcuts.children.length,3);
+ assert(groups.every(group=>group.tag==='details'&&!group.open));
+ filter.value='options chain';
+ filter.listeners.input();
+ assert.equal(toolList.children.length,1);
+ assert.equal(toolList.children[0].open,true);
+ assert.equal(toolList.children[0].children[1].dataset.navItem,'option-chain');
  assert.equal(oldNav.hidden,true);
 });
 test('market view supports deep-link initialization, hash changes and browser history',async()=>{

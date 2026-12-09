@@ -17,9 +17,11 @@ await rm(DEST, {recursive: true, force: true});
 await mkdir(DEST, {recursive: true});
 for (const name of PUBLIC_ASSETS) await copyFile(join(ROOT,name), join(DEST,name));
 if (process.argv.includes('--vercel-iex')) {
-  const target = join(DEST,'index.html');
-  const html = await readFile(target,'utf8');
-  await writeFile(target,html.replace('<head>','<head>\n<meta name="tradescope-iex-transport" content="snapshot">'));
+  for (const name of PUBLIC_ASSETS.filter(name => name.endsWith('.html'))) {
+    const target = join(DEST,name);
+    const html = await readFile(target,'utf8');
+    await writeFile(target,html.replace('<head>','<head>\n<meta name="tradescope-iex-transport" content="snapshot">'));
+  }
 }
 const actual = await readdir(DEST);
 if (actual.length !== PUBLIC_ASSETS.length || actual.some(name => !PUBLIC_ASSETS.includes(name))) {
