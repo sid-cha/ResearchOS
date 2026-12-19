@@ -157,6 +157,33 @@ export function createCaseRepository({read,write}){
     captureKind:string(revision.captureKind,50)}};
  }
  return {
+  // Server-loaded, integrity-checked Agent Desk runs only. A selected issuer
+  // remains an unverified research target, not a confirmed impacted company.
+  async createFromDeskRun({run,symbol}={}){
+   return write(d=>{
+    if(!allowSymbol(symbol)||!/^desk-[a-f0-9-]{36}$/i.test(run?.id||'')||!(/^[a-f0-9]{64}$/).test(run.integrity||'')||
+     run.debate?.arbiter?.disposition!=='HUMAN_REVIEW_REQUIRED'||!Array.isArray(run.evidence)||run.evidence.length>8)throw err('Invalid saved Agent Desk run');
+    const existing=d.cases.find(c=>c.symbol===symbol&&c.researchRun?.id===run.id);if(existing)return existing;
+    if(d.cases.length>=MAX_CASES)throw err('Local case storage is full',409);
+    const focus=run.evidence.find(e=>e.id===run.debate.focusEventId);
+    if(!focus)throw err('Focus reference missing');
+    const now=new Date().toISOString(),event=normalizeEvent({id:focus.id,headline:focus.title,source:focus.source,
+     sourceUrl:focus.sourceUrl,occurredAt:focus.eventTime,category:focus.family,evidenceLevel:'archived_observation',symbols:[],
+     summary:'Local Agent Desk research hypothesis; no verified issuer relationship or causal impact.'});
+    const evidence=run.evidence.filter(e=>e.sourceLinkVerified&&validUrl(e.sourceUrl)).map(e=>({
+     id:randomUUID(),kind:'SOURCE',label:string(e.ref+' · '+e.title,350),url:validUrl(e.sourceUrl),source:string(e.source,120),
+     claimedAt:validTime(e.eventTime),addedAt:now}));
+    const flags=(run.debate.arbiter.unresolved||[]).map(x=>string(x,150)).slice(0,30);
+    const claims=run.debate.stages.flatMap(s=>(s.claims||[]).map(c=>s.role+': '+c.text)).slice(0,12);
+    const note=string('Research run '+run.id+' · cutoff '+run.asOf+' · SHA-256 '+run.integrity+'\nUNVERIFIED HYPOTHESES\n'+claims.join('\n')+'\nOPEN EVIDENCE FLAGS\n'+flags.join('\n'),5000);
+    const item={id:'CASE-'+randomUUID(),title:string('Research review: '+focus.title,220),symbol,context:null,priority:'MEDIUM',status:'NEEDS_EVIDENCE',
+     relationship:'UNVERIFIED',assignee:'Unassigned',conclusion:'UNDETERMINED',summary:'Human review required; selected issuer exposure is unverified.',
+     event,createdAt:now,updatedAt:now,revision:1,evidence,notes:[{id:randomUUID(),body:note,author:'Research Desk',createdAt:now}],
+     researchRun:{id:run.id,integrity:run.integrity,asOf:run.asOf,mode:run.mode,disposition:run.debate.arbiter.disposition},
+     audit:[audit('CASE_CREATED','From saved Agent Desk run '+run.id,now)]};
+    d.cases.unshift(item);return item;
+   });
+  },
   async createFromArchivedRevision({archive,symbol}={}){
    return write(d=>{
     if(d.cases.length>=MAX_CASES)throw err('Local case storage is full',409);

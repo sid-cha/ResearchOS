@@ -656,6 +656,37 @@ const easternDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',ye
 const riskDefaultDate=new Date(easternDay.format(new Date())+'T00:00:00Z');
 riskDefaultDate.setUTCDate(riskDefaultDate.getUTCDate()-1);
 el('riskAsOf').value=el('riskAsOf').max=riskDefaultDate.toISOString().slice(0,10);
+let journal=null,journalPending=false;
+const journalURL='/api/v1/local/portfolio/';
+const centsMoney=x=>validNum(x)?money(x/100):'—';
+let pendingTransaction=null;
+async function reloadJournal(){
+ try{
+  journal=await json(journalURL+'journal');el('journalFields').disabled=false;
+  el('journalSummary').textContent='Revision '+journal.revision+' · Cash '+centsMoney(journal.cashCents)+' · Net contributions '+centsMoney(journal.netContributionsCents)+' · FIFO realized P/L '+centsMoney(journal.realizedPLCents);
+  el('journalPositions').innerHTML='<h4>Open positions</h4>'+journal.positions.map(p=>'<p>'+esc(p.symbol)+' · '+esc(p.shares)+' shares · basis '+centsMoney(p.costBasisCents)+'</p>').join('');
+  el('journalToHoldings').disabled=!journal.positions.length;
+  el('journalTransactions').innerHTML='<h4>Recent transactions</h4>'+journal.entries.slice(-20).reverse().map(e=>'<p>'+esc(e.transaction.date)+' · '+esc(e.transaction.type)+' · '+esc(e.transaction.symbol||'USD')+' · '+(e.transaction.amountCents?centsMoney(e.transaction.amountCents):esc(e.transaction.shares)+' shares @ '+centsMoney(e.transaction.priceCents))+'</p>').join('');
+ }catch(e){el('journalSummary').textContent=e.message;}
+}
+el('journalReload')?.addEventListener('click',reloadJournal);
+el('journalForm')?.addEventListener('submit',async event=>{
+ event.preventDefault();if(!journal||journalPending)return;
+ const type=el('journalType').value,amount=Math.round(Number(el('journalAmount').value)*100);
+ const transaction={type,date:el('journalDate').value,...(['DEPOSIT','WITHDRAW'].includes(type)?{amountCents:amount}:{symbol:el('journalSymbol').value.trim().toUpperCase(),shares:Number(el('journalShares').value),priceCents:amount,feeCents:Math.round(Number(el('journalFee').value||0)*100)})};
+ const fingerprint=JSON.stringify(transaction);
+ if(!pendingTransaction||pendingTransaction.fingerprint!==fingerprint)pendingTransaction={fingerprint,id:crypto.randomUUID()};
+ journalPending=true;el('journalFields').disabled=true;
+ try{await json(journalURL+'journal',{method:'POST',headers:{'Content-Type':'application/json','X-TradeScope-Local-Workflow':'1'},body:JSON.stringify({id:pendingTransaction.id,expectedRevision:journal.revision,transaction})});pendingTransaction=null;await reloadJournal();}
+ catch(e){el('journalSummary').textContent=e.message+' · reload journal before retrying.';}finally{journalPending=false;el('journalFields').disabled=false;}
+});
+el('journalToHoldings')?.addEventListener('click',()=>{if(journal){el('portfolioShares').value=journal.positions.map(p=>p.symbol+', '+p.shares+', '+(p.costBasisCents/p.shares/100).toFixed(4)).join('\n');clearValuation();}});
+el('journalHistoryForm')?.addEventListener('submit',async event=>{
+ event.preventDefault();const status=el('journalHistoryStatus'),result=el('journalHistoryResult');result.replaceChildren();status.textContent='Requesting raw completed price history…';
+ try{const report=await json(journalURL+'history?'+new URLSearchParams({start:el('journalStart').value,end:el('journalEnd').value}));
+ status.textContent=report.note;result.innerHTML='<div class="table-panel"><table class="data-table"><thead><tr><th>Date</th><th>NAV</th><th>Net contributions</th><th>Economic P/L</th><th>Missing marks</th></tr></thead><tbody>'+report.points.map(p=>'<tr>'+[p.date,centsMoney(p.navCents),centsMoney(p.netContributionsCents),centsMoney(p.economicPLCents),p.missingSymbols.join(', ')||'—'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ }catch(e){status.textContent=e.message;}
+});
 let currentAllocation=null;
 function clearValuation(){currentAllocation=null;el('valueToRisk').disabled=true;el('portfolioValueResult').replaceChildren();el('portfolioValueStatus').textContent='';}
 el('portfolioValueForm').addEventListener('input',clearValuation);

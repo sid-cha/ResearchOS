@@ -1,3 +1,5 @@
+import {createPortfolioLedger,portfolioHistory} from './lib/portfolio-ledger.mjs';
+import {createLocalWorkflowApi} from './lib/local-workflow-api.mjs';
 import {createPortfolioHoldings,createPortfolioHoldingsApi} from './lib/portfolio-holdings.mjs';
 import {createLiveSignalStore} from './lib/live-signal-store.mjs';
 import {createLiveEvaluation} from './lib/live-evaluation.mjs';
@@ -63,6 +65,7 @@ import {createEventIntelligenceApi} from './lib/event-intelligence.mjs';
 import {createGlobalEventCollector,createGlobalEventApi} from './lib/global-event-collector.mjs';
 import {createPrecursorEngine,createPrecursorApi} from './lib/precursor-intelligence.mjs';
 import {createResearchAgentDesk,createResearchAgentDeskApi} from './lib/research-agent-desk.mjs';
+import {createResearchOverviewApi} from './lib/research-overview.mjs';
 import {createResearchValidation,createResearchValidationApi} from './lib/research-validation.mjs';
 import {createOutcomeEvidenceArchive,createOutcomeEvidenceApi} from './lib/outcome-evidence.mjs';
 import {createFacilityExposure,createFacilityExposureApi} from './lib/facility-exposure.mjs';
@@ -281,6 +284,12 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   filename:process.env.RESEARCH_AGENT_STORE_PATH||path.join(ROOT,'.local-data','agent-desk-runs.json'),
   enabled:['127.0.0.1','localhost','::1'].includes(HOST)});
  const handleAgentDesk=createResearchAgentDeskApi({desk:researchDesk,host:HOST});
+ const validateResearchIssuer=async symbol=>{try{await sharedUniverse.getInstrument(symbol);return true;}catch{return false;}};
+ const portfolioLedger=createPortfolioLedger({filename:path.join(researchDirectory,'portfolio-journal.json'),validateSymbol:validateResearchIssuer});
+ const localWorkflow=createLocalWorkflowApi({host:HOST,ledger:portfolioLedger,
+  history:inputs=>portfolioHistory({...inputs,ledger:portfolioLedger,sources:sharedSources}),
+  desk:researchDesk,cases:caseStore,validateSymbol:validateResearchIssuer});
+
  const validation=agentValidation||createResearchValidation({desk:researchDesk,
   filename:process.env.RESEARCH_VALIDATION_STORE_PATH||path.join(ROOT,'.local-data','agent-validation-journal.json'),
   enabled:['127.0.0.1','localhost','::1'].includes(HOST)});
@@ -359,10 +368,13 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   enabled:['127.0.0.1','localhost','::1'].includes(HOST)
  });
  const handleDynamicExposure=createDynamicExposureApi({service:dynamicExposure});
+ const overviewApi=createResearchOverviewApi({host:HOST,globalEvents,corporatePrecursor,mechanismRadar,climateNumeric,dynamicExposure,validation});
  const handleCases=createCaseApi({store:caseStore}),handleAssistant=createAssistantApi({store:caseStore});
  const server=http.createServer(async(req,res)=>{
   try{
     const u=resolveVersionedAlias(new URL(req.url,`http://${HOST}:${PORT}`),req.method);
+    if(await localWorkflow(req,res,u))return;
+    if(await overviewApi(req,res,u))return;
     if(await holdingsApi(req,res,u))return;
     if(await workspaceApi(req,res,u))return;
     if(delivery.handle(req,res,u))return;

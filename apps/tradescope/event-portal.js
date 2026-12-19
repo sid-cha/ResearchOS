@@ -251,6 +251,29 @@ async function runPrecursor(){
   if(seq===precursorSeq){$('precursorState').textContent='ANALYSIS UNAVAILABLE';$('precursorStatus').textContent='Could not analyze local evidence: '+e.message;}
  }finally{if(seq===precursorSeq)button.disabled=false;}
 }
+let overviewSeq=0;
+async function overview(op){
+ const seq=++overviewSeq,results=$('overviewResults'),status=$('overviewStatus'),cutoff=$('globalAsOf').value.trim();
+ results.replaceChildren();status.textContent='Reading local archive…';
+ try{
+  const q=new URLSearchParams();if(cutoff&&op!=='validation')q.set('asOf',cutoff);
+  const r=await fetch('/api/v1/local/intelligence/'+op+'?'+q,{cache:'no-store'}),d=await r.json();
+  if(!r.ok)throw Error(d.error||'Archive unavailable');if(seq!==overviewSeq)return;
+  if(op==='radar'){
+   status.textContent=d.asOf+' · '+d.sources.map(s=>s.source+': '+(s.available?s.count+' observed'+(s.partial?' (partial)':''):'unavailable')).join(' · ');
+   results.innerHTML=d.items.map(x=>'<article class="collected-event"><div class="item-top"><span>'+esc(x.provider)+' · '+esc(x.category)+'</span><span>'+esc(x.status)+'</span></div><h3>'+esc(x.title)+'</h3><p>'+esc(x.observed)+(x.symbol?' · '+esc(x.symbol):'')+'</p>'+link(x.url,'Source')+'</article>').join('')||'<p>No local observations captured. Absence is not proof of no events.</p>';
+  }else if(op==='exposure'){
+   status.textContent=d.asOf+' · '+d.metrics.candidateExposurePaths+' candidate paths · '+d.metrics.verifiedFinancialOutcomes+' verified financial outcomes';
+   results.innerHTML='<p>Adversarial proof gates: '+esc(d.antiAgent.automaticContradictionStatus)+'</p><p>'+esc(d.metrics.incompleteResearchQuestions)+' unresolved research questions. No forecast inferred.</p>';
+  }else{
+   status.textContent='Current validation registry · '+d.registered+' registered · '+d.awaitingTwoReviewers+' awaiting review · '+d.agreedUnverified+' agreed but unverified';
+   results.innerHTML='<p>Validated precision, recall and accuracy: not established.</p>'+d.limitations.map(x=>'<p>'+esc(x)+'</p>').join('');
+  }
+ }catch(e){if(seq===overviewSeq)status.textContent=e.message;}
+}
+$('combinedRadar').addEventListener('click',()=>overview('radar'));
+$('exposureSummary').addEventListener('click',()=>overview('exposure'));
+$('validationSummary').addEventListener('click',()=>overview('validation'));
 let mediaSeq=0;
 $('loadMediaCandidates')?.addEventListener('click',async()=>{
  const seq=++mediaSeq,button=$('loadMediaCandidates'),commodity=$('mediaCommodity').value;
