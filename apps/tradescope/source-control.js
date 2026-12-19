@@ -22,8 +22,8 @@ function table(data){
   '<small>'+esc(s.envNames.join(', ')||'No secret')+'</small></td>'+
   '<td><span class="status '+esc(s.status)+'">'+esc(s.status.replace(/_/g,' '))+'</span>'+
   (s.failureCategory?'<small>'+esc(s.failureCategory.replace(/_/g,' '))+'</small>':'')+'</td>'+
-  '<td>'+esc(displayDate(s.latestObservationDate))+'</td>'+
-  '<td>'+esc(displayDate(s.lastCheckedAt))+'</td>'+
+  '<td>'+esc(displayDate(s.latestObservationDate))+(s.observationAgeDays===null||s.observationAgeDays===undefined?'':'<small>'+esc(s.observationAgeDays)+' calendar days old</small>')+'</td>'+
+  '<td>'+esc(displayDate(s.lastCheckedAt))+(s.latencyMs==null?'':'<small>'+esc(s.latencyMs)+' ms</small>')+'</td>'+
   '<td><button type="button" data-probe="'+esc(s.id)+'" '+(!s.probeSupported||!s.configured||pending?'disabled':'')+
   '>'+(pending===s.id?'Checking…':'Check now')+'</button></td></tr>').join('');
  const rows=data.history||[];
@@ -47,7 +47,36 @@ async function refreshEngines(){
    '</td><td>'+(engine.fallbackAvailable?'JavaScript reference':'—')+'</td></tr>').join('');
  }catch(error){by('engineRows').innerHTML='<tr><td colspan="4">'+esc(error.message)+'</td></tr>';}
 }
-by('refresh').addEventListener('click',()=>{void refresh();void refreshEngines();});
+let evaluationPending=false;
+let evaluationStream=null;
+function stopEvaluation(){
+ evaluationStream?.close();evaluationStream=null;
+ by('evaluationToggle').textContent='Start live evaluation';
+}
+by('evaluationToggle').addEventListener('click',()=>{
+ if(evaluationStream){stopEvaluation();return;}
+ if(document.querySelector('meta[name="tradescope-iex-transport"]')?.content==='snapshot'){by('evaluationStatus').textContent='Live streaming requires the persistent local backend.';return;}
+ evaluationStream=new EventSource('/api/stream');
+ by('evaluationToggle').textContent='Stop live evaluation';
+ by('evaluationStatus').textContent='Connecting to the local IEX stream…';
+ evaluationStream.addEventListener('health',()=>void refreshEvaluations());
+ evaluationStream.onerror=()=>{by('evaluationStatus').textContent='Stream disconnected; browser will retry while evaluation is enabled.';};
+});
+
+async function refreshEvaluations(){
+ if(evaluationPending)return;
+ evaluationPending=true;
+ try{
+  const response=await fetch('/api/v1/market/evaluations',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+  if(!response.ok)throw Error('Live evaluation backend unavailable');
+  const report=await response.json();
+  by('evaluationStatus').textContent=report.transportStatus+' · '+report.note;
+  const number=v=>Number.isFinite(v)?v.toFixed(2):'—';
+  by('evaluationRows').innerHTML=report.rows.map(r=>'<tr>'+[r.symbol,r.status,r.completedBars,number(r.close),number(r.sma20),number(r.relativeVolume),r.candlePattern??'—'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
+ }catch{by('evaluationStatus').textContent='Live evaluation backend unavailable. Open the running TradeScope server.';by('evaluationRows').replaceChildren();}
+ finally{evaluationPending=false;}
+}
+by('refresh').addEventListener('click',()=>{void refresh();void refreshEngines();void refreshEvaluations();});
 by('sourceRows').addEventListener('click',async e=>{
  const button=e.target.closest('[data-probe]');if(!button||pending)return;
  const id=button.dataset.probe;pending=id;
@@ -63,4 +92,7 @@ by('sourceRows').addEventListener('click',async e=>{
 });
 void refresh();
 void refreshEngines();
+void refreshEvaluations();
+const evaluationTimer=setInterval(refreshEvaluations,15000);
+window.addEventListener('pagehide',()=>{clearInterval(evaluationTimer);stopEvaluation();},{once:true});
 })();

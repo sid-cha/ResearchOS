@@ -29,7 +29,9 @@ export function createProviderControl({env=process.env,probes={},now=()=>new Dat
    status:!supported?'NOT_IMPLEMENTED':!configured?'NOT_CONFIGURED':prior?.status||'NOT_PROBED',
    lastCheckedAt:prior?.checkedAt||null,lastSuccessAt:prior?.successAt||null,
    latestObservationDate:prior?.observationDate||null,observedRecords:prior?.observedRecords??null,
-   failureCategory:prior?.failureCategory||null};
+   failureCategory:prior?.failureCategory||null,
+   latencyMs:prior?.latencyMs??null,
+   observationAgeDays:prior?.observationDate?Math.max(0,Math.floor((now().getTime()-Date.parse(prior.observationDate))/86400000)):null};
  };
  function catalog(){
   return {version:1,readOnlyResearchProbes:true,checksNeverAutomatic:true,
@@ -43,7 +45,7 @@ export function createProviderControl({env=process.env,probes={},now=()=>new Dat
   if(!state(def).configured)throw Object.assign(new Error('Provider credentials are not configured'),{status:503});
   if(pending.has(id))throw Object.assign(new Error('A probe is already running for this source'),{status:409});
   pending.add(id);
-  const checkedAt=now().toISOString(),previous=latest.get(id);
+  const started=now(),checkedAt=started.toISOString(),previous=latest.get(id);
   let result;
   try{
    const source=await probes[id]();
@@ -51,7 +53,7 @@ export function createProviderControl({env=process.env,probes={},now=()=>new Dat
    const count=Number.isSafeInteger(source.count)&&source.count>=0?source.count:null;
    const observationDate=safeDate(source.observationDate);
    const status= count===0?'EMPTY':'SUCCESS';
-   result={id,status,checkedAt,successAt:checkedAt,observationDate,observedRecords:count,
+   result={id,status,checkedAt,successAt:now().toISOString(),observationDate,observedRecords:count,
     failureCategory:null,sourceLabel:def.label,verified:false};
   }catch(error){
    const code=error?.status;
@@ -60,6 +62,7 @@ export function createProviderControl({env=process.env,probes={},now=()=>new Dat
     failureCategory:code===429?'RATE_LIMITED':code===504?'TIMEOUT':code===503?'ENTITLEMENT_OR_CONFIGURATION':'UPSTREAM_OR_SCHEMA_ERROR',
     sourceLabel:def.label,verified:false};
   }finally{pending.delete(id);}
+  result.latencyMs=Math.max(0,now().getTime()-started.getTime());
   latest.set(id,result);history.push(result);
   if(history.length>maxHistory)history.splice(0,history.length-maxHistory);
   return publicState(result);

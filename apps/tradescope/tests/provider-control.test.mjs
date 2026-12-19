@@ -127,3 +127,14 @@ test('source control frontend assets are syntax valid, controls exist, no client
  assert(!js.includes('api.eia.gov'));assert(!js.includes('api.stlouisfed.org'));assert(!js.includes('data.alpaca.markets'));
  assert(css.includes('.status.SUCCESS'));
 });
+test('provider diagnostics report probe latency and observation age independently',async()=>{
+ let clock=Date.parse('2026-11-13T20:00:00Z');
+ const svc=createProviderControl({env:{},now:()=>new Date(clock),probes:{gdelt:async()=>{
+  clock+=125;return {count:3,observationDate:'2026-11-12'};
+ }}});
+ const result=await svc.probe('gdelt');
+ assert.equal(result.latencyMs,125);
+ assert.equal(result.successAt,'2026-11-13T20:00:00.125Z');
+ const source=svc.catalog().sources.find(x=>x.id==='gdelt');
+ assert.equal(source.latencyMs,125);assert.equal(source.observationAgeDays,1);
+});

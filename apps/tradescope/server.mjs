@@ -1,3 +1,5 @@
+import {createLiveEvaluation} from './lib/live-evaluation.mjs';
+import {createWorkspaceApi} from './lib/workspace-api.mjs';
 import {createResearchJobQueue} from './lib/research-jobs.mjs';
 import {createResearchRunRegistry} from './lib/research-run-registry.mjs';
 import {createSharedResearchStore} from './lib/shared-research.mjs';
@@ -251,6 +253,8 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   rightsAcknowledged:process.env.MARKET_CAPTURE_RIGHTS_CONFIRMED==='true',
   onIdle:()=>{if(delivery.getClientCount()===0)marketStream.stop();}
  });
+ const liveEvaluation=createLiveEvaluation({stream:marketStream});
+ const workspaceApi=createWorkspaceApi({evaluation:liveEvaluation,stream:marketStream,providers:defaultProviderControl});
  const delivery=createMarketDelivery({...deliveryOptions,stream:marketStream,keepAlive:()=>capture.isRecording()});
  const captureApi=createMarketCaptureApi({service:capture,host:HOST});
  const globalEventApi=createGlobalEventApi({collector:globalEvents,host:HOST});
@@ -351,6 +355,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
  const server=http.createServer(async(req,res)=>{
   try{
     const u=new URL(req.url,`http://${HOST}:${PORT}`);
+    if(workspaceApi(req,res,u))return;
     if(delivery.handle(req,res,u))return;
     if(await captureApi(req,res,u))return;
     if(await monitorChartApi(req,res,u))return;
@@ -450,7 +455,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
  server.once('close',()=>{
   for(const pending of readPools.values())void pending.then(pool=>pool.end()).catch(()=>console.error('Private workspace database shutdown failed'));
  });
- server.once('close',()=>{macroReleases.close();delivery.close();void capture.close();void globalEvents.close?.();void researchDesk.close?.();void validation.close?.();void officialArchive.close?.();void facilityService.close?.();void relationshipService.close?.();void entityGraphService.close?.();void hazardService.close?.();void shakeMapService.close?.();void corporatePrecursor.close?.();void mechanismRadar.close?.();void climateNumeric.close?.();void sourceMonitor.close?.();server.closeResearch();});
+ server.once('close',()=>{macroReleases.close();liveEvaluation.close();delivery.close();void capture.close();void globalEvents.close?.();void researchDesk.close?.();void validation.close?.();void officialArchive.close?.();void facilityService.close?.();void relationshipService.close?.();void entityGraphService.close?.();void hazardService.close?.();void shakeMapService.close?.();void corporatePrecursor.close?.();void mechanismRadar.close?.();void climateNumeric.close?.();void sourceMonitor.close?.();server.closeResearch();});
  return server;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

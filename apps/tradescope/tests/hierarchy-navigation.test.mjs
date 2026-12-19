@@ -74,8 +74,8 @@ test('all user-facing TradeScope pages share the same source-controlled global n
   assert(staticBuild.includes("'"+asset+"'"));
  }
 });
-test('workspace grouping keeps only three routes in the primary navigation',()=>{
- assert.deepEqual(Array.from(model.workspaces,w=>w.label),['Markets','Companies','Events & Climate']);
+test('workspace grouping keeps five consolidated workspaces in the primary navigation',()=>{
+ assert.deepEqual(Array.from(model.workspaces,w=>w.label),['Markets','Company Explorer','Intelligence','Research','Operations']);
  for(const workspace of model.workspaces){
   assert.equal(model.workspaceSelection(workspace.default).workspace,workspace);
   for(const tool of workspace.tabs){
@@ -86,9 +86,9 @@ test('workspace grouping keeps only three routes in the primary navigation',()=>
    }
   }
  }
- assert.equal(model.workspaceSelection('source-control').workspace,null);
- assert.equal(model.workspaceSelection('agent-desk').workspace,null);
- assert.equal(model.workspaceSelection('screener').tab.label,'Screener');
+ assert.equal(model.workspaceSelection('source-control').workspace.id,'operations');
+ assert.equal(model.workspaceSelection('agent-desk').workspace.id,'research');
+ assert.equal(model.workspaceSelection('screener').tab.label,'Universal Screener');
  assert.equal(model.workspaceSelection('vintage').tab.label,'Macro');
 });
 test('context routes retain the selected ticker and event cutoff and reject malformed input',()=>{
@@ -128,10 +128,10 @@ test('shared shell uses native links, an accessible ticker search and an always-
  const [,primary,search,jump]=row.children;
  const [directory,content]=shell.inserted.children;
  assert.equal(primary.attributes['aria-label'],'Workspaces');
- assert.deepEqual(Array.from(primary.children,link=>link.textContent),['Markets','Companies','Events & Climate']);
+ assert.deepEqual(Array.from(primary.children,link=>link.textContent),['Markets','Company Explorer','Intelligence','Research','Operations']);
  assert(primary.children.every(x=>x.tag==='a'));
  assert.equal(primary.children[2].attributes['aria-current'],'location');
- assert.deepEqual(Array.from(sections.children,link=>link.textContent),['Active Events','Case Library','Climate Signals']);
+ assert.deepEqual(Array.from(sections.children,link=>link.textContent),['Active Events','Case Library','Climate & Commodities']);
  assert.equal(sections.children[0].attributes['aria-current'],'page');
  assert.equal(search.attributes.role,'search');
  assert.equal(directory.tag,'aside');
