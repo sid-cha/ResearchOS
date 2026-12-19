@@ -15,5 +15,6 @@ export default function WorkspaceNavigation() {
                 return <a key={group.id} href={"/#" + group.id} aria-current={active ? "location" : undefined}>{group.name}</a>;
             })}
         </nav>
+        <Link href="/account" className="workspace-account">Account</Link>
     </header>;
 }

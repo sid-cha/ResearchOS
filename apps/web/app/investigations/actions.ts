@@ -1,4 +1,5 @@
 "use server";
+import { currentIdentity } from "@/services/current-identity";
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -13,7 +14,7 @@ export async function editInvestigation(form: FormData) {
         (action !== "update" && action !== "note" && action !== "evidence")) redirect(destination + "&edit=invalid");
     const requestHeaders = await headers();
     if (requestHeaders.get("sec-fetch-site") === "cross-site") redirect(destination + "&edit=forbidden");
-    const access = await openPrivateResearch(requestHeaders.get("x-researchos-identity"), "investigation-edit");
+    const access = await openPrivateResearch(await currentIdentity(), "investigation-edit");
     if (access.status !== "ok") redirect(destination + "&edit=" + access.status);
     const fields = action === "update" ? ["status", "priority", "summary"] :
         action === "note" ? ["body"] : ["label", "url"];

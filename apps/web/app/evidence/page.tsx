@@ -1,4 +1,4 @@
-import { headers } from "next/headers";
+import { currentIdentity } from "@/services/current-identity";
 import { openPrivateResearch } from "@/services/private-research";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export default async function EvidencePage({ searchParams: pendingSearchParams }
         if (typeof value === "string" && value.trim()) query.set(field, value.trim());
     }
     const caseFilter = query.get("caseFilter");
-    const access = await openPrivateResearch((await headers()).get("x-researchos-identity"), "investigation-evidence");
+    const access = await openPrivateResearch(await currentIdentity(), "investigation-evidence");
     const attempted = query.has("asOf");
     const result = attempted && access.status === "ok" ? await access.request(query) : access;
     const data = "body" in result ? result.body as { evidence?: Evidence[]; truncated?: boolean } : undefined;

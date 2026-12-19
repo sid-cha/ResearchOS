@@ -41,3 +41,6 @@ body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sa
  .workspace-overview { grid-template-columns: minmax(0,1fr); }
  .workspace-card { padding: .85rem; }
 }
+
+.workspace-account { padding: .5rem .65rem; min-height: 44px; display: inline-flex; align-items: center; justify-self: start; text-decoration: underline; }
+@media (min-width: 641px) { .workspace-shell { grid-template-columns: auto minmax(0, 1fr) auto; } }

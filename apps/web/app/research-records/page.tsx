@@ -1,5 +1,5 @@
+import { currentIdentity } from "@/services/current-identity";
 import Link from "next/link";
-import { headers } from "next/headers";
 import { openPrivateResearch } from "@/services/private-research";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ type Row = { id: string; name?: string; ruleName?: string; status?: string; symb
 export default async function ResearchRecordsPage({ searchParams: pendingSearchParams }: { searchParams: Promise<{ type?: string | string[] }> }) {
     const searchParams = await pendingSearchParams;
     const type = tabs.find(value => value === searchParams.type) ?? "watchlists";
-    const access = await openPrivateResearch((await headers()).get("x-researchos-identity"), "research-records");
+    const access = await openPrivateResearch(await currentIdentity(), "research-records");
     const result = access.status === "ok" ? await access.request(new URLSearchParams({ type })) : access;
     const rows = result.status === "ok" && "body" in result ? (result.body as { rows?: Row[] }).rows : undefined;
     const error = result.status === "sign-in" ? "Sign in through your research workspace." :

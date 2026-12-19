@@ -1,5 +1,5 @@
+import { currentIdentity } from "@/services/current-identity";
 import Link from "next/link";
-import { headers } from "next/headers";
 import { openPrivateResearch } from "@/services/private-research";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ type Detail = { run?: Run; runs?: Run[]; review?: { status: string; reviewId: st
 
 export default async function ResearchRunsPage({ searchParams: pendingSearchParams }: { searchParams: Promise<{ id?: string | string[]; caseFilter?: string }> }) {
     const searchParams = await pendingSearchParams;
-    const access = await openPrivateResearch((await headers()).get("x-researchos-identity"), "research-runs");
+    const access = await openPrivateResearch(await currentIdentity(), "research-runs");
     const id = searchParams.id;
     const caseFilter = typeof searchParams.caseFilter === "string" && /^CASE-[a-f0-9-]{36}$/.test(searchParams.caseFilter)
         ? searchParams.caseFilter : undefined;

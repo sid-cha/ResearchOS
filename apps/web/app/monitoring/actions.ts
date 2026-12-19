@@ -1,4 +1,5 @@
 "use server";
+import { currentIdentity } from "@/services/current-identity";
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -16,7 +17,7 @@ export async function changeOperation(form: FormData) {
         return done("invalid");
     }
     if ((await headers()).get("sec-fetch-site") === "cross-site") return done("forbidden");
-    const access = await openPrivateResearch((await headers()).get("x-researchos-identity"), "research-operations", true);
+    const access = await openPrivateResearch(await currentIdentity(), "research-operations", true);
     if (access.status !== "ok") return done(access.status);
     const body: Record<string, unknown> = { action, id };
     if (action === "schedule") body.intervalMinutes = Number(form.get("intervalMinutes"));

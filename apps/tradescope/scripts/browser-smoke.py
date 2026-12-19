@@ -1,6 +1,6 @@
 """Run against local production builds; requires Python Playwright + Chromium."""
 import os
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 legacy = os.environ.get("TRADESCOPE_BROWSER_ORIGIN", "http://127.0.0.1:18025")
 web = os.environ.get("RESEARCHOS_BROWSER_ORIGIN", "http://127.0.0.1:18027")
@@ -15,7 +15,7 @@ with sync_playwright() as p:
         assert nav.get_by_role("link").all_text_contents() == expected
         assert page.locator("#portfolioRisk").evaluate("(e) => e.open")
         page.locator("#journalReload").click()
-        page.wait_for_function("document.querySelector('#journalSummary').textContent.includes('Revision')")
+        expect(page.locator("#journalSummary")).to_contain_text("Revision")
         assert page.locator("#journalFields").is_enabled()
         page.goto(web, wait_until="domcontentloaded")
         nav = page.get_by_role("navigation", name="Workspaces", exact=True)
@@ -25,6 +25,12 @@ with sync_playwright() as p:
         page.locator("#investigations").get_by_role("link", name="Investigations", exact=True).click()
         page.get_by_role("heading", name="Investigations", exact=True).wait_for()
         assert page.get_by_text("Investigations are currently unavailable.").is_visible() or page.get_by_text("Sign in through your research workspace to view investigations.").is_visible()
+        page.goto(web + "/portfolio", wait_until="domcontentloaded")
+        expect(page.get_by_role("heading", name="Portfolio", exact=True)).to_be_visible()
+        expect(page.get_by_text("Portfolio unavailable.", exact=False)).to_be_visible()
+        page.get_by_role("link", name="Account", exact=True).click()
+        expect(page.get_by_role("heading", name="Account")).to_be_visible()
+        expect(page.get_by_text("Sign-in is unavailable until an identity provider is configured.")).to_be_visible()
         print(f"PASS {width}x{height}: navigation, local journal, hosted fail-closed investigation")
         page.close()
     browser.close()

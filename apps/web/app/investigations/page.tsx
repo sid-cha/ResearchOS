@@ -1,7 +1,7 @@
+import { currentIdentity } from "@/services/current-identity";
 import Link from "next/link";
 import { editInvestigation } from "./actions";
 import { openPrivateResearch } from "@/services/private-research";
-import { headers } from "next/headers";
 import { readInvestigations, statuses } from "@/services/investigations";
 
 export const dynamic = "force-dynamic";
@@ -30,11 +30,11 @@ export default async function InvestigationsPage({ searchParams: pendingSearchPa
     const { id, revision, compareFrom, status = "ALL", search = "" } = searchParams;
     const result = typeof status !== "string" || typeof search !== "string" ||
         Array.isArray(id) || Array.isArray(revision) || Array.isArray(compareFrom) ? { status: "missing" as const } :
-        await readInvestigations((await headers()).get("x-researchos-identity"), { id, revision, status, search, compareFrom });
+        await readInvestigations(await currentIdentity(), { id, revision, status, search, compareFrom });
     const document = result.status === "ok" && result.view === "detail" ? result.document : undefined;
 
     const editable = document && !revision &&
-        (await openPrivateResearch((await headers()).get("x-researchos-identity"), "investigation-edit")).status === "ok";
+        (await openPrivateResearch(await currentIdentity(), "investigation-edit")).status === "ok";
     const editStatus = typeof searchParams.edit === "string" ? searchParams.edit : "";
     const fieldClass = "rounded border border-gray-500 bg-transparent p-2";
     const editKeys = document && <>

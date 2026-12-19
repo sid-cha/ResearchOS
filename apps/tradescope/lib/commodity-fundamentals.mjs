@@ -361,7 +361,7 @@ export function createCommodityFundamentals({env=process.env,fetchImpl=fetch,clo
    return cached('gdelt:'+commodity,async()=>{
     const today=clockIso(clock);
     let payload;
-    try{payload=await providerFetch(gdeltUrl(commodity),{fetchImpl,label:'GDELT',timeoutMs:6000});}
+    try{payload=await providerFetch(gdeltUrl(commodity),{fetchImpl,label:'GDELT',timeoutMs:12000});}
     catch(e){
      // One bounded retry for explicit upstream 5xx only, never a quota or auth rejection.
      if(![500,502,503,504].includes(e.upstreamStatus))throw e;

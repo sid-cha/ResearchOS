@@ -6,12 +6,12 @@ let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 
 export async function openPrivateResearch(
     assertion: string | null,
-    resource: "saved-studies" | "investigations" | "investigation-edit" | "investigation-evidence" | "research-records" | "research-runs" | "research-operations",
+    resource: "saved-studies" | "investigations" | "investigation-edit" | "investigation-evidence" | "research-records" | "research-runs" | "research-operations" | "portfolio",
     write = false,
 ): Promise<Failure | { status: "ok"; request: (params: URLSearchParams, edit?: Record<string, unknown>) => Promise<Failure | { status: "ok"; body: unknown }> }> {
     const { STUDY_IDENTITY_ISSUER, STUDY_IDENTITY_AUDIENCE, STUDY_IDENTITY_JWKS_URL,
         STUDY_API_ORIGIN } = process.env;
-    const mapping = resource === "saved-studies" ? process.env.STUDY_SUBJECT_CREDENTIALS :
+    const mapping = resource === "portfolio" ? (write ? process.env.PORTFOLIO_WRITE_SUBJECT_CREDENTIALS : process.env.PORTFOLIO_READ_SUBJECT_CREDENTIALS) : resource === "saved-studies" ? process.env.STUDY_SUBJECT_CREDENTIALS :
         resource === "research-operations" && write ? process.env.RESEARCH_OPERATIONS_SUBJECT_CREDENTIALS :
         resource === "investigation-edit" ? process.env.INVESTIGATION_EDIT_SUBJECT_CREDENTIALS :
             (resource === "research-records" || resource === "research-runs" || resource === "research-operations") ? process.env.RESEARCH_RECORDS_SUBJECT_CREDENTIALS :
@@ -58,7 +58,7 @@ export async function openPrivateResearch(
         const credential = credentials && Object.hasOwn(credentials, subject) ? credentials[subject] : null;
         const assigned = new Map<string, string>();
         for (const name of ["STUDY_SUBJECT_CREDENTIALS", "INVESTIGATION_SUBJECT_CREDENTIALS",
-            "INVESTIGATION_EDIT_SUBJECT_CREDENTIALS", "RESEARCH_RECORDS_SUBJECT_CREDENTIALS", "RESEARCH_OPERATIONS_SUBJECT_CREDENTIALS"]) {
+            "INVESTIGATION_EDIT_SUBJECT_CREDENTIALS", "RESEARCH_RECORDS_SUBJECT_CREDENTIALS", "RESEARCH_OPERATIONS_SUBJECT_CREDENTIALS", "PORTFOLIO_READ_SUBJECT_CREDENTIALS", "PORTFOLIO_WRITE_SUBJECT_CREDENTIALS"]) {
             const raw = process.env[name];
             if (!raw) continue;
             const map = JSON.parse(raw);

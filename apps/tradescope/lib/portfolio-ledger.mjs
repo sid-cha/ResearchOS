@@ -8,7 +8,7 @@ const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const day=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
 const positive=(x,limit)=>Number.isSafeInteger(x)&&x>0&&x<=limit;
 const currentDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-function normalize(input,today){
+export function normalizePortfolioTransaction(input,today=currentDay()){
  if(!input||Array.isArray(input)||!day(input.date)||input.date>today||!['DEPOSIT','WITHDRAW','BUY','SELL'].includes(input.type))throw fail('Choose a valid past or current transaction date and type');
  const {date,type}=input;
  if(['DEPOSIT','WITHDRAW'].includes(type)){
@@ -59,7 +59,7 @@ export function createPortfolioLedger({filename,today=currentDay,maxEntries=2000
    if(parsed.schemaVersion!==1||!Array.isArray(parsed.entries)||parsed.entries.length>maxEntries)throw Error('schema');
    let previous=null,previousDate='';
    for(const [i,e] of parsed.entries.entries()){
-    const core={revision:i+1,id:e.id,previousHash:previous,transaction:normalize(e.transaction,today()),recordedAt:e.recordedAt};
+    const core={revision:i+1,id:e.id,previousHash:previous,transaction:normalizePortfolioTransaction(e.transaction,today()),recordedAt:e.recordedAt};
     if(!/^[a-f0-9-]{36}$/.test(e.id)||!Number.isFinite(Date.parse(e.recordedAt))||e.transaction.date<previousDate||e.hash!==hash(core)||e.revision!==i+1||e.previousHash!==previous)throw Error('integrity');
     previous=e.hash;previousDate=e.transaction.date;
    }
@@ -70,7 +70,7 @@ export function createPortfolioLedger({filename,today=currentDay,maxEntries=2000
  const snapshot=async()=>{await queue;const s=await load();return structuredClone({schemaVersion:1,revision:s.entries.length,...replayPortfolio(s.entries),entries:s.entries});};
  function append({expectedRevision,transaction,id}={}){
   const work=queue.then(async()=>{
-   const s=await load(),t=normalize(transaction,today());
+   const s=await load(),t=normalizePortfolioTransaction(transaction,today());
    if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))throw fail('A unique transaction ID is required');
    const prior=s.entries.find(e=>e.id===id);
    if(prior){if(hash(prior.transaction)!==hash(t))throw fail('Transaction ID conflict',409);return structuredClone({revision:s.entries.length,entry:prior,duplicate:true});}

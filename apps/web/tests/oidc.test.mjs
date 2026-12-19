@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes,createHash} from 'node:crypto';
+import {generateKeyPair,exportJWK,SignJWT,jwtDecrypt} from 'jose';
+import {identityConfig,beginIdentity,completeIdentity,readSession} from '../services/oidc.ts';
+test('OIDC authorization uses encrypted PKCE/state/nonce; rejects mismatch, validates signed assertion and encrypts session',async t=>{
+ const env={STUDY_IDENTITY_ISSUER:'https://identity.example',TRADESCOPE_OIDC_AUTHORIZATION_URL:'https://identity.example/authorize',TRADESCOPE_OIDC_TOKEN_URL:'https://identity.example/token',STUDY_IDENTITY_JWKS_URL:'https://identity.example/keys',TRADESCOPE_APP_ORIGIN:'https://staging.example',STUDY_IDENTITY_AUDIENCE:'test-client',TRADESCOPE_OIDC_CLIENT_SECRET:'test-only-secret',TRADESCOPE_SESSION_KEY:randomBytes(32).toString('base64url')};
+ const config=identityConfig(env);
+ assert.throws(()=>identityConfig({...env,TRADESCOPE_OIDC_TOKEN_URL:'https://evil.example/token'}));
+ await assert.rejects(beginIdentity(config,true));
+ const start=await beginIdentity(config);
+ const tx=(await jwtDecrypt(start.cookie,config.key)).payload;
+ assert.equal(start.url.searchParams.get('code_challenge'),createHash('sha256').update(tx.verifier).digest('base64url'));
+ assert.equal(start.url.searchParams.get('state'),tx.state);
+ assert(!start.cookie.includes(tx.verifier));
+ let calls=0;await assert.rejects(completeIdentity(config,start.cookie,'test-code','a'.repeat(43),async()=>{calls++;}),/state/);assert.equal(calls,0);
+ const {privateKey,publicKey}=await generateKeyPair('RS256');
+ const jwt=await new SignJWT({nonce:tx.nonce}).setProtectedHeader({alg:'RS256',kid:'test'}).setIssuer(config.issuer).setAudience(config.clientId).setSubject('alice').setIssuedAt().setExpirationTime('5m').sign(privateKey);
+ const jwk={...await exportJWK(publicKey),kid:'test',alg:'RS256'};
+ t.mock.method(globalThis,'fetch',async url=>{assert.equal(String(url),config.keys.href);return Response.json({keys:[jwk]});});
+ const session=await completeIdentity(config,start.cookie,'test-code',tx.state,async (url,opts)=>{assert.equal(url.href,config.token.href);assert.equal(opts.body.get('code_verifier'),tx.verifier);return Response.json({id_token:jwt});});
+ assert(!session.session.includes(jwt));assert.equal(await readSession(session.session,config),jwt);
+ assert.equal(await readSession(session.session,identityConfig({...env,TRADESCOPE_SESSION_KEY:randomBytes(32).toString('base64url')})),null);
+ assert.equal(await readSession(start.cookie,config),null);
+});

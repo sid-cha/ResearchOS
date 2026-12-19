@@ -33,6 +33,7 @@ export const workspaceGroups: { id: string; name: string; description: string; l
         {label:"Saved studies",path:"/saved-studies"},
     ]},
     { id:"portfolio",name:"Portfolio",description:"Positions, transactions, allocation and risk.",links:[
+        {label:"Personal portfolio",path:"/portfolio"},
         {label:"Portfolio analytics",path:"/market-hub.html#portfolio",workstation:true},
     ]},
     { id: "operations", name: "Data Operations", description: "Manage alerts, monitoring and source diagnostics.", links: [

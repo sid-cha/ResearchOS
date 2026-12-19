@@ -1,0 +1,24 @@
+[Unit]
+Description=TradeScope authenticated private research backend
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=tradescope
+Group=tradescope
+WorkingDirectory=/srv/researchos/apps/tradescope
+EnvironmentFile=/etc/tradescope/backend.env
+Environment=HOST=127.0.0.1
+Environment=PORT=8000
+Environment=RESEARCHOS_HOSTED_PRIVATE_ONLY=1
+ExecStart=/usr/bin/node server.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/tradescope
+UMask=0077
+[Install]
+WantedBy=multi-user.target

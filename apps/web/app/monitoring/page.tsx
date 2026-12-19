@@ -1,4 +1,4 @@
-import { headers } from "next/headers";
+import { currentIdentity } from "@/services/current-identity";
 import { openPrivateResearch } from "@/services/private-research";
 import { changeOperation } from "./actions";
 
@@ -19,7 +19,7 @@ const outcomes: Record<string, string> = {
 
 export default async function MonitoringPage({ searchParams: pendingSearchParams }: { searchParams: Promise<{ outcome?: string }> }) {
     const searchParams = await pendingSearchParams;
-    const assertion = (await headers()).get("x-researchos-identity");
+    const assertion = await currentIdentity();
     const [access, catalog, writer] = await Promise.all([
         openPrivateResearch(assertion, "research-operations"),
         openPrivateResearch(assertion, "research-records"),

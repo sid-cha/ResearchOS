@@ -1,5 +1,5 @@
+import { currentIdentity } from "@/services/current-identity";
 import Link from "next/link";
-import { headers } from "next/headers";
 import { isStudyId, readSavedStudies, type SavedStudy } from "@/services/saved-studies";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +52,7 @@ export default async function SavedStudiesPage({ searchParams: pendingSearchPara
     const result = id !== undefined && (typeof id !== "string" || !isStudyId(id))
         ? { status: "missing" as const }
         : invalidComparison ? { status: "missing" as const } :
-            await readSavedStudies((await headers()).get("x-researchos-identity"), { mode, id, compare });
+            await readSavedStudies(await currentIdentity(), { mode, id, compare });
     const activeLink = "border-b-2 border-current pb-1 font-semibold";
     const study = result.status === "ok" ? result.study : undefined;
 
