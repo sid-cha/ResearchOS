@@ -36,10 +36,18 @@ async function sessions(enabled){
  for(const s of list){
   const row=element('div');row.className='session';
   const meta=element('div');meta.append(element('strong',s.id),element('small',
-   s.status+' · '+(s.observations??'?')+' observations · '+(s.interruptions??'?')+' observed interruptions'));
+   s.status+' · '+(s.observations??'?')+' observations · '+(s.corrections??0)+' bar corrections · '+(s.interruptions??'?')+' observed interruptions'));
   const button=element('button','Verify & replay');button.className='secondary';button.disabled=!s.verified;
   button.addEventListener('click',()=>{selected=s.id;offset=0;void replay();});
-  row.append(meta,button);box.append(row);
+  const audit=element('button','Correction audit');audit.className='secondary';audit.disabled=!s.verified;
+  audit.addEventListener('click',async()=>{try{
+   const data=await call('corrections?id='+encodeURIComponent(s.id)+'&limit=100');
+   const output=element('details');output.open=true;
+   output.append(element('summary',data.total+' corrected bars (first '+data.corrections.length+' shown)'));
+   for(const r of data.corrections){const o=r.entry.observation;output.append(element('p',o.symbol+' · '+o.exchangeEventTime+' · corrected close '+o.bar.close+' · received '+o.receivedAt+' · sequence '+r.seq));}
+   row.querySelector('details')?.remove();row.append(output);
+  }catch(e){status(e.message);}});
+  row.append(meta,button,audit);box.append(row);
  }
 }
 async function replay(){

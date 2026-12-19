@@ -285,7 +285,7 @@ $('loadMediaCandidates')?.addEventListener('click',async()=>{
   if(seq!==mediaSeq)return;
   status.textContent=data.results.length+' classified media candidates · retrieved '+data.fetchedAt+' · NOT verified events';
   list.innerHTML=data.results.map(r=>'<article class="collected-event"><div class="item-top"><span>'+esc(r.category.replaceAll('_',' '))+'</span><span>UNVERIFIED MEDIA</span></div><h3>'+esc(r.title)+'</h3><p>Provider first seen: '+esc(r.providerFirstSeenAt)+'</p>'+link(r.sourceUrl,'Original report')+'</article>').join('');
- }catch(e){if(seq===mediaSeq)status.textContent='GDELT unavailable; no events inferred. See provider diagnostics.';}
+ }catch(e){if(seq===mediaSeq)status.textContent='GDELT unavailable; no media events inferred. Use the independent official Federal Register feed in the commodity evidence workspace; it is not a substitute for media coverage.';}
  finally{if(seq===mediaSeq)button.disabled=false;}
 });
 $('mediaCommodity')?.addEventListener('change',()=>{mediaSeq++;$('loadMediaCandidates').disabled=false;$('mediaCandidateList').replaceChildren();$('mediaCandidateStatus').textContent='Load current media for the selected commodity.';});

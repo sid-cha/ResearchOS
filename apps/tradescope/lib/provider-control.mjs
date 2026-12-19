@@ -20,7 +20,7 @@ const publicState=s=>structuredClone(s);
 export function createProviderControl({env=process.env,probes={},now=()=>new Date(),maxHistory=80}={}){
  const history=[],latest=new Map(),pending=new Set();
  const state=(def)=>{
-  const configured=def.config.every(k=>k==='EODHD_INTERNAL_RESEARCH_ENABLED'?env[k]==='true':typeof env[k]==='string'&&env[k].trim().length>0);
+  const configured=def.config.every(k=>k==='EODHD_INTERNAL_RESEARCH_ENABLED'?env[k]==='true':typeof env[k]==='string'&&env[k].trim().length>0&&!/^(replace_with|your_|example|changeme)/i.test(env[k].trim()));
   const supported=typeof probes[def.id]==='function';
   const prior=latest.get(def.id)||null;
   return {id:def.id,label:def.label,area:def.area,method:def.method,

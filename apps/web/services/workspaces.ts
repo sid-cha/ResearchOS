@@ -5,8 +5,7 @@ export const workspaceGroups: { id: string; name: string; description: string; l
         {label:"Universal Screener",path:"/#research/screener",workstation:true},
         {label:"Watchlists",path:"/market-hub.html#watchlists",workstation:true},
         {label:"Live terminal",path:"/#monitor",workstation:true},
-    ]},
-    { id: "companies", name: "Company Explorer", description: "Price, financial metrics, filings and corporate developments.", links: [
+
         {label:"Company Explorer",path:"/company/AAPL"},
         {label:"Financials",path:"/market-hub.html#financials",workstation:true},
         {label:"Filings",path:"/#research/filings",workstation:true},
@@ -19,19 +18,25 @@ export const workspaceGroups: { id: string; name: string; description: string; l
         {label:"Commodity disruptions",path:"/commodity.html",workstation:true},
         {label:"Economic transmission",path:"/transmission-lab.html",workstation:true},
     ]},
-    { id: "research", name: "Research", description: "Investigate evidence and compare reproducible quantitative studies.", links: [
+    { id: "research", name: "AI Research", description: "Evidence-backed agent research and review.", links: [
         {label:"AI Research Desk",path:"/agent-desk.html",workstation:true},
+        {label:"Research runs",path:"/research-runs"},
+    ]},
+    { id:"investigations",name:"Investigations",description:"Cases, evidence and research records.",links:[
         {label:"Investigations",path:"/investigations"},
         {label:"Evidence",path:"/evidence"},
-        {label:"Research runs",path:"/research-runs"},
+        {label:"Research records",path:"/research-records"},
+    ]},
+    { id:"quant",name:"Quant Lab",description:"Replay and quantitative experiments.",links:[
         {label:"MarketLab",path:"/market-lab"},
         {label:"Quant Lab",path:"/quant-lab.html",workstation:true},
-        {label:"Portfolio analytics",path:"/market-hub.html#portfolio",workstation:true},
         {label:"Saved studies",path:"/saved-studies"},
     ]},
-    { id: "operations", name: "Operations", description: "Manage alerts, monitoring and source diagnostics.", links: [
+    { id:"portfolio",name:"Portfolio",description:"Positions, transactions, allocation and risk.",links:[
+        {label:"Portfolio analytics",path:"/market-hub.html#portfolio",workstation:true},
+    ]},
+    { id: "operations", name: "Data Operations", description: "Manage alerts, monitoring and source diagnostics.", links: [
         {label:"Data Operations",path:"/source-control.html",workstation:true},
-        {label:"Research records",path:"/research-records"},
         {label:"Alerts",path:"/alerts"},
         {label:"Monitoring",path:"/monitoring"},
     ]},

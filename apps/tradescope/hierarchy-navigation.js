@@ -17,6 +17,7 @@ const TREE=[
    {id:'compare',label:'Compare',href:'/market-hub.html#compare'},
    {id:'financials',label:'Financials',href:'/market-hub.html#financials'},
    {id:'watchlists',label:'Watchlists',href:'/market-hub.html#watchlists'},
+   {id:'portfolio',label:'Portfolio positions',href:'/market-hub.html#portfolio'},
    {id:'etfs',label:'ETF Themes',href:'/market-hub.html#themes'},
    {id:'macro',label:'Macro',href:'/market-hub.html#macro'},
    {id:'data-coverage',label:'Historical Coverage',href:'/research-data.html#coverage'},
@@ -120,9 +121,7 @@ const workspaces=[
   {id:'screener',label:'Universal Screener',related:['market-screener','atlas']},
   {id:'watchlists',label:'Watchlists',related:[]},
   {id:'macro',label:'Macro',related:['vintage','cpi-releases','data-coverage','futures-statistics','quant-rates']},
-  {id:'monitor',label:'Live Terminal',related:['blotter','feed-health']}
- ]},
- {id:'companies',label:'Company Explorer',default:'dashboard',tabs:[
+  {id:'monitor',label:'Live Terminal',related:['blotter','feed-health']},
   {id:'dashboard',label:'Price & Compare',related:['compare','option-chain']},
   {id:'financials',label:'Financials',related:['company']},
   {id:'filings',label:'Filings & News',related:['discovery','corporate-precursors','news-first-seen']},
@@ -133,14 +132,22 @@ const workspaces=[
   {id:'crisis',label:'Case Library',related:['analogues','aviation','quant-event-study']},
   {id:'noaa-numerical-precursors',label:'Climate & Commodities',related:['noaa-precursor-vintages','mechanism-radar','mechanism-ensopath','transmission-lab','commodity']}
  ]},
- {id:'research',label:'Research',default:'agent-desk',tabs:[
+ {id:'research',label:'AI Research',default:'agent-desk',tabs:[
   {id:'agent-desk',label:'AI Research Desk',related:['anti-agent','agent-runs','assistant']},
-  {id:'cases',label:'Investigations & Evidence',related:['agent-validation','prospective-review','outcome-evidence','dataset-export','evidence-ledger']},
+  {id:'agent-validation',label:'Research Validation',related:['prospective-review','outcome-evidence','dataset-export']}
+ ]},
+ {id:'investigations',label:'Investigations',default:'cases',tabs:[
+  {id:'cases',label:'Investigations & Evidence',related:['evidence-ledger']}
+ ]},
+ {id:'quant',label:'Quant Lab',default:'mbo-replay',tabs:[
   {id:'mbo-replay',label:'MarketLab',related:['replay','recordings','quant-strategy']},
-  {id:'quant-factors',label:'Quant Lab',related:['quant-pairs','quant-volatility','quant-options']},
+  {id:'quant-factors',label:'Quant Lab',related:['quant-pairs','quant-volatility','quant-options']}
+ ]},
+ {id:'portfolio',label:'Portfolio',default:'portfolio',tabs:[
+  {id:'portfolio',label:'Positions & Ledger',related:[]},
   {id:'quant-allocation',label:'Portfolio Analytics',related:['quant-stress']}
  ]},
- {id:'operations',label:'Operations',default:'source-control',tabs:[
+ {id:'operations',label:'Data Operations',default:'source-control',tabs:[
   {id:'source-control',label:'Data Operations',related:['source-monitor-audit']},
   {id:'signals',label:'Signals & Monitoring',related:['monitoring','autonomous-source-monitor','source-monitor-inbox']}
  ]}

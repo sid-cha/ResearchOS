@@ -1,5 +1,6 @@
+import {hostedBoundary} from './lib/hosted-boundary.mjs';
 import {createPortfolioLedger,portfolioHistory} from './lib/portfolio-ledger.mjs';
-import {createLocalWorkflowApi} from './lib/local-workflow-api.mjs';
+import {createLocalWorkflowApi,localRequest} from './lib/local-workflow-api.mjs';
 import {createPortfolioHoldings,createPortfolioHoldingsApi} from './lib/portfolio-holdings.mjs';
 import {createLiveSignalStore} from './lib/live-signal-store.mjs';
 import {createLiveEvaluation} from './lib/live-evaluation.mjs';
@@ -373,6 +374,11 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
  const server=http.createServer(async(req,res)=>{
   try{
     const u=resolveVersionedAlias(new URL(req.url,`http://${HOST}:${PORT}`),req.method);
+    const boundary=hostedBoundary(HOST,u.pathname);
+    if(boundary==='health'){json(res,200,{ready:true,scope:'authenticated-private-service'});return;}
+    if(boundary==='deny'){json(res,403,{error:'Local workstation route unavailable on hosted service'});return;}
+    if(boundary==='private'){if(!await privateWorkspaceApi(req,res,u))json(res,404,{error:'Unknown private route'});return;}
+    if(!u.pathname.startsWith('/api/private-research/')){try{localRequest(req,HOST);}catch{json(res,403,{error:'Local workstation host and origin required'});return;}}
     if(await localWorkflow(req,res,u))return;
     if(await overviewApi(req,res,u))return;
     if(await holdingsApi(req,res,u))return;

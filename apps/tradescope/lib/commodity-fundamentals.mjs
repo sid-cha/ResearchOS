@@ -94,6 +94,7 @@ export function gdeltUrl(commodity){
  url.searchParams.set('query',GDELT_QUERIES[commodity]);
  url.searchParams.set('mode','artlist');url.searchParams.set('maxrecords','30');
  url.searchParams.set('format','json');url.searchParams.set('sort','datedesc');
+ url.searchParams.set('timespan','1week');
  return url.href;
 }
 
@@ -327,7 +328,7 @@ async function providerFetch(url,{fetchImpl=fetch,headers={},timeoutMs=12000,lab
   const res=await fetchImpl(url,{method:'GET',redirect:'error',signal:controller.signal,
    headers:{Accept:'application/json',...headers}});
   if(!res.ok){await res.body?.cancel?.();
-   throw Object.assign(err(res.status===429?label+' rate limited this request':label+' is unavailable',res.status===429?429:502),{upstreamStatus:[401,403,429].includes(res.status)?res.status:null,diagnostic:'UPSTREAM_HTTP_ERROR'});}
+   throw Object.assign(err(res.status===429?label+' rate limited this request':label+' is unavailable',res.status===429?429:502),{upstreamStatus:res.status,diagnostic:'UPSTREAM_HTTP_ERROR'});}
   const type=res.headers?.get?.('content-type')||'';
   if(type&&!type.toLowerCase().includes('json')){await res.body?.cancel?.();throw Object.assign(err(label+' returned unsupported content type',502),{diagnostic:'NON_JSON_RESPONSE'});}
   return await responseJson(res);
@@ -337,13 +338,15 @@ async function providerFetch(url,{fetchImpl=fetch,headers={},timeoutMs=12000,lab
 }
 export function createCommodityFundamentals({env=process.env,fetchImpl=fetch,clock=nowIso,
  usgsFile,officialDocuments=()=>[],cacheMs=300000}={}){
- const cache=new Map();
+ const cache=new Map(),pending=new Map();
  const cached=async(key,fn)=>{
   const hit=cache.get(key);
   if(hit?.expires>Date.now())return copy(hit.value);
-  const value=await fn();
-  cache.set(key,{expires:Date.now()+cacheMs,value:copy(value)});
-  return copy(value);
+  if(!pending.has(key)){
+   const task=Promise.resolve().then(fn).then(value=>{cache.set(key,{expires:Date.now()+cacheMs,value:copy(value)});return value;});
+   pending.set(key,task);task.finally(()=>pending.delete(key)).catch(()=>{});
+  }
+  return copy(await pending.get(key));
  };
  const usgs=createUsgsLedger({filename:usgsFile,clock});
  return {
@@ -357,7 +360,14 @@ export function createCommodityFundamentals({env=process.env,fetchImpl=fetch,clo
    requireCommodity(commodity);
    return cached('gdelt:'+commodity,async()=>{
     const today=clockIso(clock);
-    const payload=await providerFetch(gdeltUrl(commodity),{fetchImpl,label:'GDELT'});
+    let payload;
+    try{payload=await providerFetch(gdeltUrl(commodity),{fetchImpl,label:'GDELT',timeoutMs:6000});}
+    catch(e){
+     // One bounded retry for explicit upstream 5xx only, never a quota or auth rejection.
+     if(![500,502,503,504].includes(e.upstreamStatus))throw e;
+     await new Promise(resolve=>setTimeout(resolve,250));
+     payload=await providerFetch(gdeltUrl(commodity),{fetchImpl,label:'GDELT',timeoutMs:6000});
+    }
     const normalized=normalizeGdeltCommodityFeed(payload,{commodity,today:today.slice(0,10),fetchedAt:today});
     return {...normalized,corroboration:corroborateDocuments(normalized.results,officialDocuments())};
    });},

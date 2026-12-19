@@ -250,3 +250,15 @@ test('workbench briefs include captured USGS fundamentals and explicit exposure-
  assert.equal(brief.fundamentals.length,1);
  workbench.close();
 });
+test('GDELT uses a bounded time window, coalesces requests and retries only transient upstream failures',async t=>{
+ const file=await temp(t);let calls=0;
+ const svc=createCommodityFundamentals({usgsFile:file,clock:now,fetchImpl:async url=>{
+  assert.equal(new URL(url).searchParams.get('timespan'),'1week');
+  if(++calls===1)return new Response('',{status:503});
+  return Response.json({articles:[article('Potash shipping report')]});
+ }});
+ const [a,b]=await Promise.all([svc.gdelt({commodity:'potash'}),svc.gdelt({commodity:'potash'})]);
+ assert.equal(calls,2);assert.deepEqual(a,b);assert.equal(a.results.length,1);
+ let limits=0;const throttled=createCommodityFundamentals({usgsFile:file,clock:now,fetchImpl:async()=>{limits++;return new Response('',{status:429});}});
+ await assert.rejects(throttled.gdelt({commodity:'potash'}),{status:429});assert.equal(limits,1);
+});

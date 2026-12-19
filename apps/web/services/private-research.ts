@@ -49,7 +49,26 @@ export async function openPrivateResearch(
         }
 
         const credentials = JSON.parse(mapping);
+        // A bearer credential shared by distinct subjects defeats owner isolation.
+        // Fail closed before calling any private data API.
+        if (!credentials || Array.isArray(credentials) || typeof credentials !== "object" ||
+            Object.values(credentials).some(value => typeof value !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(value)) ||
+            new Set(Object.values(credentials)).size !== Object.keys(credentials).length)
+            return { status: "unavailable" };
         const credential = credentials && Object.hasOwn(credentials, subject) ? credentials[subject] : null;
+        const assigned = new Map<string, string>();
+        for (const name of ["STUDY_SUBJECT_CREDENTIALS", "INVESTIGATION_SUBJECT_CREDENTIALS",
+            "INVESTIGATION_EDIT_SUBJECT_CREDENTIALS", "RESEARCH_RECORDS_SUBJECT_CREDENTIALS", "RESEARCH_OPERATIONS_SUBJECT_CREDENTIALS"]) {
+            const raw = process.env[name];
+            if (!raw) continue;
+            const map = JSON.parse(raw);
+            if (!map || Array.isArray(map) || typeof map !== "object") return { status: "unavailable" };
+            for (const [owner, token] of Object.entries(map)) {
+                if (!owner || typeof token !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(token) ||
+                    (assigned.has(token) && assigned.get(token) !== owner)) return { status: "unavailable" };
+                assigned.set(token, owner);
+            }
+        }
         if (typeof credential !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(credential)) {
             return { status: "forbidden" };
         }

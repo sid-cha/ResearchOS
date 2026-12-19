@@ -1,4 +1,5 @@
 /** Opt-in, single-process local IEX observation capture. No raw frames, credentials, or licensed redistribution. */
+import {localRequest} from './local-workflow-api.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -74,7 +75,7 @@ export function createMarketCapture({stream,dir,enabled=false,rightsAcknowledged
  const state=()=>({enabled:enabledHere,configured:stream.getHealth().configured===true,
   provider:'alpaca',feed:'iex',coverage:'single-venue',marketCompleteness:false,
   providerRetentionUnverified:true,
-  active:current?{id:current.id,startedAt:current.startedAt,observations:current.rows,
+  active:current?{id:current.id,startedAt:current.startedAt,observations:current.rows,corrections:current.corrections,
    interruptions:current.interruptions,connector:stream.getHealth().status}:null,
   limits:{maxSessions,maxRows,maxBytes},
   note:'Only observed IEX messages; reconnect gaps unknown. This is a single-process local research archive.'});
@@ -90,7 +91,7 @@ export function createMarketCapture({stream,dir,enabled=false,rightsAcknowledged
   else await fs.appendFile(file(s.id),data,'utf8');
   s.bytes+=Buffer.byteLength(data);s.hash=record.hash;s.seq++;
  }
- function detach(s){stream.off('observation',s.observer);stream.off('health',s.healthListener);}
+ function detach(s){stream.off('observation',s.observer);stream.off('bar-revision',s.revisionObserver);stream.off('health',s.healthListener);}
  function seal(s,reason){
   if(s.ending)return s.queue;
   s.ending=true;detach(s);
@@ -105,11 +106,12 @@ export function createMarketCapture({stream,dir,enabled=false,rightsAcknowledged
     await append(s,entry);
     if(entry.kind==='observation')s.rows++;
     if(entry.kind==='interruption')s.interruptions++;
+    if(entry.kind==='bar_revision')s.corrections++;
    }catch{
     s.ending=true;detach(s);if(current===s)current=null;onIdle();
    }
   });
-  if(entry.kind==='observation'&&++s.enqueued>=maxRows)lastStop=seal(s,'record_limit');
+  if(['observation','bar_revision','interruption'].includes(entry.kind)&&++s.enqueued>=maxRows)lastStop=seal(s,'record_limit');
  }
  async function start(){
   if(!enabledHere)throw problem('Enable capture and acknowledge provider retention rights locally',403);
@@ -118,11 +120,12 @@ export function createMarketCapture({stream,dir,enabled=false,rightsAcknowledged
   await lastStop;
   if((await allNames()).length>=maxSessions)throw problem('Local session capacity reached; export/retire files manually',409);
   const s={id:'cap-'+randomUUID(),startedAt:now(),seq:0,hash:'GENESIS',bytes:0,
-   rows:0,enqueued:0,interruptions:0,ending:false,queue:Promise.resolve(),lastHealth:null};
+   rows:0,corrections:0,enqueued:0,interruptions:0,ending:false,queue:Promise.resolve(),lastHealth:null};
   await append(s,{kind:'start',at:s.startedAt,source:'ALPACA_IEX',captureSchema:1,
    symbols:(stream.getHealth().symbols||[]).slice(0,100),scope:'local_research_only',
    completeness:'observed_messages_only'},true);
   s.observer=o=>{const clean=captureObservation(o);if(clean)queue(s,{kind:'observation',at:now(),observation:clean});};
+  s.revisionObserver=o=>{const clean=captureObservation(o);if(clean?.eventType==='bar')queue(s,{kind:'bar_revision',at:now(),observation:clean});};
   s.healthListener=h=>{
    if(s.ending)return;
    const status=token(h?.status)||'unknown',interruptions=h?.gaps?.interruptions||0;
@@ -130,7 +133,7 @@ export function createMarketCapture({stream,dir,enabled=false,rightsAcknowledged
     queue(s,{kind:'interruption',at:now(),status,continuity:'UNKNOWN'});
    s.lastHealth=status;
   };
-  current=s;stream.on('observation',s.observer);stream.on('health',s.healthListener);stream.start();
+  current=s;stream.on('observation',s.observer);stream.on('bar-revision',s.revisionObserver);stream.on('health',s.healthListener);stream.start();
   return state();
  }
  async function stop(reason='operator'){
@@ -153,8 +156,9 @@ export function createMarketCapture({stream,dir,enabled=false,rightsAcknowledged
    if(base.schemaVersion!==1||base.seq!==i||base.previousHash!==previous||
     typeof base.entry!=='object'||sha(JSON.stringify(base))!==actual)throw problem('Capture integrity mismatch',422);
    if(i===0&&(base.entry.kind!=='start'||base.entry.source!=='ALPACA_IEX'))throw problem('Invalid source metadata',422);
-   if(!['start','observation','interruption','stop'].includes(base.entry.kind)||
+   if(!['start','observation','bar_revision','interruption','stop'].includes(base.entry.kind)||
     base.entry.kind==='observation'&&!captureObservation(base.entry.observation)||
+    base.entry.kind==='bar_revision'&&captureObservation(base.entry.observation)?.eventType!=='bar'||
     records.at(-1)?.entry.kind==='stop')throw problem('Invalid capture sequence',422);
    previous=actual;records.push(row);
   }
@@ -163,6 +167,7 @@ export function createMarketCapture({stream,dir,enabled=false,rightsAcknowledged
    status:records.at(-1).entry.kind==='stop'?'COMPLETE':'INTERRUPTED_UNSEALED',
    endedAt:records.at(-1).entry.kind==='stop'?records.at(-1).entry.at:null,
    interruptions:records.filter(x=>x.entry.kind==='interruption').length,
+   corrections:records.filter(x=>x.entry.kind==='bar_revision').length,
    count:observations.length,terminalHash:previous,verified:true};
  }
  async function sessions(){
@@ -170,7 +175,7 @@ export function createMarketCapture({stream,dir,enabled=false,rightsAcknowledged
   return Promise.all((await allNames()).reverse().map(async n=>{
    const id=n.slice(0,-6);
    try{const s=await readSession(id);return {id,status:s.status,observations:s.count,
-    interruptions:s.interruptions,startedAt:s.startedAt,endedAt:s.endedAt,verified:true};}
+    corrections:s.corrections,interruptions:s.interruptions,startedAt:s.startedAt,endedAt:s.endedAt,verified:true};}
    catch{return {id,status:'CORRUPT_OR_UNREADABLE',verified:false};}
   }));
  }
@@ -186,8 +191,13 @@ export function createMarketCapture({stream,dir,enabled=false,rightsAcknowledged
    coverage:'single-venue',continuity:'unknown',gaps:'unknown',observations:scored.slice(offset,offset+limit),
    note:'Deterministic VOL-01 replay from captured IEX messages; not a consolidated market tape.'};
  }
+ async function corrections(id,{offset=0,limit=100}={}){
+  if(!Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>250)throw problem('Invalid correction audit window');
+  const s=await readSession(id),rows=s.records.filter(r=>r.entry.kind==='bar_revision');
+  return {id,total:rows.length,offset,limit,nextOffset:offset+limit<rows.length?offset+limit:null,terminalHash:s.terminalHash,verified:true,corrections:rows.slice(offset,offset+limit)};
+ }
  async function close(){if(current)await stop('server_shutdown');}
- return {state,start,stop,readSession,sessions,replay,close,isRecording:()=>Boolean(current&&!current.ending)};
+ return {state,start,stop,readSession,sessions,replay,corrections,close,isRecording:()=>Boolean(current&&!current.ending)};
 }
 const reply=(res,status,payload)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8',
  'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(payload));};
@@ -196,8 +206,9 @@ export function createMarketCaptureApi({service,host='127.0.0.1'}={}){
   if(!url.pathname.startsWith('/api/market-capture/'))return false;
   const op=url.pathname.slice('/api/market-capture/'.length);
   try{
-   if(!['catalog','sessions','session','replay','start','stop'].includes(op))throw problem('Unknown capture operation',404);
+   if(!['catalog','sessions','session','replay','corrections','start','stop'].includes(op))throw problem('Unknown capture operation',404);
    if(op==='catalog'&&req.method==='GET'){reply(res,200,service.state());return true;}
+   localRequest(req,host);
    if(!service.state().enabled)throw problem('Local capture disabled or provider retention not acknowledged',403);
    if(op==='start'||op==='stop'){
     if(req.method!=='POST')throw problem('Use POST for capture controls',405);
@@ -214,14 +225,14 @@ export function createMarketCaptureApi({service,host='127.0.0.1'}={}){
    }
    if(req.method!=='GET')throw problem('Read-only capture query',405);
    if(op==='sessions'){if(url.searchParams.size)throw problem('Unexpected query');reply(res,200,{sessions:await service.sessions()});return true;}
-   if(!['session','replay'].includes(op)||url.searchParams.getAll('id').length!==1||
+   if(!['session','replay','corrections'].includes(op)||url.searchParams.getAll('id').length!==1||
     [...url.searchParams.keys()].some(k=>!['id','offset','limit'].includes(k)||url.searchParams.getAll(k).length!==1)||
     op==='session'&&url.searchParams.size!==1)throw problem('Invalid capture query');
    const id=url.searchParams.get('id');
    if(op==='session'){const x=await service.readSession(id);reply(res,200,{id,status:x.status,
-    observations:x.count,interruptions:x.interruptions,terminalHash:x.terminalHash,verified:x.verified});return true;}
+    observations:x.count,corrections:x.corrections,interruptions:x.interruptions,terminalHash:x.terminalHash,verified:x.verified});return true;}
    const value=(k,d)=>url.searchParams.has(k)?Number(url.searchParams.get(k)):d;
-   reply(res,200,await service.replay(id,{offset:value('offset',0),limit:value('limit',100)}));
+   reply(res,200,await service[op==='corrections'?'corrections':'replay'](id,{offset:value('offset',0),limit:value('limit',100)}));
   }catch(e){const status=[400,403,404,405,409,413,415,422,503,507].includes(e?.status)?e.status:503;
    reply(res,status,{error:e?.status?e.message:'Local capture store unavailable'});}
   return true;

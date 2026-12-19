@@ -122,3 +122,13 @@ test('source normalization excludes unknown provider fields and disallows synthe
  assert.equal(captureObservation({...input,mode:'SYNTHETIC'}),null);
  assert.equal(captureObservation({...input,provider:'not-alpaca'}),null);
 });
+test('revised bars enter a separate verified correction audit, never observation replay',async t=>{
+ const {stream,capture}=await make(t);
+ const id=(await capture.start()).active.id;
+ const bar={...observation(),eventType:'bar',trade:null,bar:{open:125,high:127,low:124,close:126,volume:100}};
+ stream.emit('observation',bar);stream.emit('bar-revision',{...bar,bar:{...bar.bar,close:125.5}});
+ await capture.stop();
+ const audit=await capture.corrections(id);assert.equal(audit.total,1);
+ assert.equal(audit.corrections[0].entry.observation.bar.close,125.5);
+ assert.equal((await capture.replay(id)).total,1);assert.equal((await capture.sessions())[0].corrections,1);
+});
