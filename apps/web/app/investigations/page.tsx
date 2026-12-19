@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { editInvestigation } from "./actions";
 import { openPrivateResearch } from "@/services/private-research";
 import { headers } from "next/headers";
@@ -24,17 +25,16 @@ const sourceLink = (value?: string) => {
     } catch { return undefined; }
 };
 
-export default async function InvestigationsPage({
-    searchParams,
-}: { searchParams: Record<string, string | string[] | undefined> }) {
+export default async function InvestigationsPage({ searchParams: pendingSearchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+    const searchParams = await pendingSearchParams;
     const { id, revision, compareFrom, status = "ALL", search = "" } = searchParams;
     const result = typeof status !== "string" || typeof search !== "string" ||
         Array.isArray(id) || Array.isArray(revision) || Array.isArray(compareFrom) ? { status: "missing" as const } :
-        await readInvestigations(headers().get("x-researchos-identity"), { id, revision, status, search, compareFrom });
+        await readInvestigations((await headers()).get("x-researchos-identity"), { id, revision, status, search, compareFrom });
     const document = result.status === "ok" && result.view === "detail" ? result.document : undefined;
 
     const editable = document && !revision &&
-        (await openPrivateResearch(headers().get("x-researchos-identity"), "investigation-edit")).status === "ok";
+        (await openPrivateResearch((await headers()).get("x-researchos-identity"), "investigation-edit")).status === "ok";
     const editStatus = typeof searchParams.edit === "string" ? searchParams.edit : "";
     const fieldClass = "rounded border border-gray-500 bg-transparent p-2";
     const editKeys = document && <>
@@ -44,7 +44,7 @@ export default async function InvestigationsPage({
 
     return <main className="mx-auto min-h-screen max-w-4xl px-6 py-12">
         <nav aria-label="Research navigation" className="mb-6 flex gap-4 text-sm underline underline-offset-4">
-            <a href="/">ResearchOS</a>
+            <Link href="/">ResearchOS</Link>
             {id && <a href="/investigations">All investigations</a>}
             {typeof searchParams.alert === "string" && /^ALERT-[a-f0-9-]{36}$/.test(searchParams.alert) &&
                 <a href={"/alerts?" + new URLSearchParams({ id: searchParams.alert })}>Back to alert</a>}

@@ -9,6 +9,6 @@ test('five distinct workspace groups preserve native and first-party legacy rout
  for(const link of links){
   assert(link.path.startsWith('/')&&!link.path.startsWith('//'));
   const path=link.path.split('#')[0];
-  await access(new URL(link.workstation?'../../tradescope'+(path==='/'?'/index.html':path):'../app'+path+'/page.tsx',import.meta.url));
+  await access(new URL(link.workstation?'../../tradescope'+(path==='/'?'/index.html':path):'../app'+(path.startsWith('/company/')?'/company/[ticker]':path)+'/page.tsx',import.meta.url));
  }
 });

@@ -72,7 +72,7 @@ async function refreshEvaluations(){
   const report=await response.json();
   by('evaluationStatus').textContent=report.transportStatus+' · '+report.note;
   const number=v=>Number.isFinite(v)?v.toFixed(2):'—';
-  by('evaluationRows').innerHTML=report.rows.map(r=>'<tr>'+[r.symbol,r.status,r.completedBars,number(r.close),number(r.sma20),number(r.relativeVolume),r.candlePattern??'—'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
+  by('evaluationRows').innerHTML=report.rows.map(r=>'<tr>'+[r.symbol,r.status,r.completedBars,number(r.close),number(r.sma20),number(r.relativeVolume),number(r.rsi14),number(r.ema12),number(r.ema26),number(r.macd),number(r.macdSignal),number(r.returnZScore),(r.signals||[]).join(', ')||'—',r.candlePattern??'—'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
  }catch{by('evaluationStatus').textContent='Live evaluation backend unavailable. Open the running TradeScope server.';by('evaluationRows').replaceChildren();}
  finally{evaluationPending=false;}
 }

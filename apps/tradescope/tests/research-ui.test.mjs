@@ -199,21 +199,21 @@ test('rule evaluations retain warming states, persist revisioned alert changes a
 
 test('screener copies colon-containing preset IDs, explains unknowns and never submits empty numeric values',async()=>{
  const h=harness(route(async(url,options)=>{
-  if(url==='/api/research/screens'&&options.method==='GET')return response({screens:[],presets:catalog.presets});
-  if(url==='/api/research/screens'&&options.method==='POST'){const input=JSON.parse(options.body);return response({...input.screen||input,id:'saved:1',revision:input.expectedRevision?input.expectedRevision+1:1});}
-  if(url==='/api/research/screens/saved%3A1')return response({deleted:true});
-  if(url==='/api/research/screen')return response({results:[{symbol:'AAPL',match:true,status:'triggered',evidence:[evidence]},{symbol:'NVDA',match:null,status:'unavailable',reason:'Required fiscal period is missing.',evidence:[]}],coverage:'Two selected pilot symbols.'});
+  if(url==='/api/v1/research/screens'&&options.method==='GET')return response({screens:[],presets:catalog.presets});
+  if(url==='/api/v1/research/screens'&&options.method==='POST'){const input=JSON.parse(options.body);return response({...input.screen||input,id:'saved:1',revision:input.expectedRevision?input.expectedRevision+1:1});}
+  if(url==='/api/v1/research/screens/saved%3A1')return response({deleted:true});
+  if(url==='/api/v1/research/screen')return response({results:[{symbol:'AAPL',match:true,status:'triggered',evidence:[evidence]},{symbol:'NVDA',match:null,status:'unavailable',reason:'Required fiscal period is missing.',evidence:[]}],coverage:'Two selected pilot symbols.'});
   throw Error('Unexpected '+url);
  }));
  await h.open('screener');await h.change('researchScreenSelect','preset:builtin:oversold');
  assert.equal(h.element('researchScreenName').value,'Oversold');
  await h.click('researchSaveScreen');
- const saved=JSON.parse(h.requests.find(row=>row.options.method==='POST'&&row.url==='/api/research/screens').options.body);
+ const saved=JSON.parse(h.requests.find(row=>row.options.method==='POST'&&row.url==='/api/v1/research/screens').options.body);
  assert.equal(saved.id,undefined);assert.equal(saved.conditions[0].value,30);
  assert.deepEqual(saved.symbols,['AAPL','NVDA']);
  assert.equal(h.element('researchSaveScreen').textContent,'SAVE CHANGES');
  await h.click('researchSaveScreen');
- const update=JSON.parse(h.requests.filter(row=>row.options.method==='POST'&&row.url==='/api/research/screens').at(-1).options.body);
+ const update=JSON.parse(h.requests.filter(row=>row.options.method==='POST'&&row.url==='/api/v1/research/screens').at(-1).options.body);
  assert.equal(update.screen.id,'saved:1');assert.equal(update.expectedRevision,1);
  await h.click('researchRunScreen');
  assert.match(h.element('researchScreenResultCount').textContent,/1 MATCHES \/ 2 EVALUATED/);
@@ -221,9 +221,9 @@ test('screener copies colon-containing preset IDs, explains unknowns and never s
  assert.match(h.element('researchScreenResults').innerHTML,/UNAVAILABLE/);
  await h.delegate('researchConditions',{conditionValue:'0'},'input',{value:''});
  assert.equal(h.element('researchScreenResultCount').textContent,'NOT RUN');
- const before=h.requests.filter(row=>row.url==='/api/research/screen').length;
+ const before=h.requests.filter(row=>row.url==='/api/v1/research/screen').length;
  await h.click('researchRunScreen');
- assert.equal(h.requests.filter(row=>row.url==='/api/research/screen').length,before);
+ assert.equal(h.requests.filter(row=>row.url==='/api/v1/research/screen').length,before);
  assert.match(h.element('researchStatus').textContent,/finite threshold/);
  await h.click('researchDeleteScreen');
  const deleted=h.requests.find(row=>row.options.method==='DELETE');

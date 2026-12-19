@@ -11,7 +11,7 @@ export async function editInvestigation(form: FormData) {
     const destination = "/investigations?" + new URLSearchParams({ id });
     if (typeof revision !== "string" || !/^[1-9][0-9]{0,14}$/.test(revision) ||
         (action !== "update" && action !== "note" && action !== "evidence")) redirect(destination + "&edit=invalid");
-    const requestHeaders = headers();
+    const requestHeaders = await headers();
     if (requestHeaders.get("sec-fetch-site") === "cross-site") redirect(destination + "&edit=forbidden");
     const access = await openPrivateResearch(requestHeaders.get("x-researchos-identity"), "investigation-edit");
     if (access.status !== "ok") redirect(destination + "&edit=" + access.status);

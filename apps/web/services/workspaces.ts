@@ -7,7 +7,7 @@ export const workspaceGroups: { id: string; name: string; description: string; l
         {label:"Live terminal",path:"/#monitor",workstation:true},
     ]},
     { id: "companies", name: "Company Explorer", description: "Price, financial metrics, filings and corporate developments.", links: [
-        {label:"Company search & charts",path:"/market-hub.html#dashboard",workstation:true},
+        {label:"Company Explorer",path:"/company/AAPL"},
         {label:"Financials",path:"/market-hub.html#financials",workstation:true},
         {label:"Filings",path:"/#research/filings",workstation:true},
         {label:"Corporate news",path:"/corporate-precursor.html",workstation:true},

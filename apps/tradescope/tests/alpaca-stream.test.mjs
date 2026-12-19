@@ -222,3 +222,14 @@ test('bounds and allowlist configuration reject unbounded or unsafe inputs', () 
     assert.throws(() => createMarketStream(options),TypeError);
   }
 });
+test('optional updated-bar subscription requires acknowledgement and isolates revisions',()=>{
+ const h=harness({updatedBars:true});const revisions=[];
+ h.stream.on('bar-revision',r=>revisions.push(r));h.stream.start();
+ const socket=h.sockets[0];socket.open();
+ socket.message([{T:'success',msg:'connected'},{T:'success',msg:'authenticated'}]);
+ assert.deepEqual(socket.sent[1].updatedBars,['AAPL']);
+ socket.message([{T:'subscription',trades:['AAPL'],quotes:['AAPL'],bars:['AAPL'],updatedBars:['AAPL']}]);
+ socket.message([{T:'u',S:'AAPL',t:'2026-11-12T14:59:00Z',o:255,h:260,l:250,c:258,v:200}]);
+ assert.equal(revisions[0].bar.close,258);assert.equal(h.observations.length,0);
+ assert.equal(h.stream.getHealth().updatedBarMessages,1);h.stream.stop();
+});

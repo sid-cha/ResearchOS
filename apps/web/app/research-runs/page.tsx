@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { headers } from "next/headers";
 import { openPrivateResearch } from "@/services/private-research";
 
@@ -10,8 +11,9 @@ type Detail = { run?: Run; runs?: Run[]; review?: { status: string; reviewId: st
     checks: { fingerprint: string; integrity: boolean; availableAtCutoff: boolean }[] };
     decisions?: { sha256: string; disposition: string; note: string }[] };
 
-export default async function ResearchRunsPage({ searchParams }: { searchParams: { id?: string | string[]; caseFilter?: string } }) {
-    const access = await openPrivateResearch(headers().get("x-researchos-identity"), "research-runs");
+export default async function ResearchRunsPage({ searchParams: pendingSearchParams }: { searchParams: Promise<{ id?: string | string[]; caseFilter?: string }> }) {
+    const searchParams = await pendingSearchParams;
+    const access = await openPrivateResearch((await headers()).get("x-researchos-identity"), "research-runs");
     const id = searchParams.id;
     const caseFilter = typeof searchParams.caseFilter === "string" && /^CASE-[a-f0-9-]{36}$/.test(searchParams.caseFilter)
         ? searchParams.caseFilter : undefined;
@@ -23,7 +25,7 @@ export default async function ResearchRunsPage({ searchParams }: { searchParams:
 
     return <main className="mx-auto min-h-screen max-w-4xl px-6 py-12">
         <nav className="flex gap-4 text-sm underline">
-            <a href="/">ResearchOS</a>
+            <Link href="/">ResearchOS</Link>
             {id && <a href={caseFilter ? "/research-runs?" + new URLSearchParams({ caseFilter }) : "/research-runs"}>Back to runs</a>}
             {caseFilter && <a href={"/investigations?" + new URLSearchParams({ id: caseFilter })}>Back to investigation</a>}
         </nav>

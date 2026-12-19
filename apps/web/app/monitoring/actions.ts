@@ -15,8 +15,8 @@ export async function changeOperation(form: FormData) {
         typeof action !== "string" || !["acknowledge", "resolve", "open-case", "schedule", "pause", "resume", "cancel-job"].includes(action)) {
         return done("invalid");
     }
-    if (headers().get("sec-fetch-site") === "cross-site") return done("forbidden");
-    const access = await openPrivateResearch(headers().get("x-researchos-identity"), "research-operations", true);
+    if ((await headers()).get("sec-fetch-site") === "cross-site") return done("forbidden");
+    const access = await openPrivateResearch((await headers()).get("x-researchos-identity"), "research-operations", true);
     if (access.status !== "ok") return done(access.status);
     const body: Record<string, unknown> = { action, id };
     if (action === "schedule") body.intervalMinutes = Number(form.get("intervalMinutes"));

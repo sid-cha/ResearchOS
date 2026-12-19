@@ -37,6 +37,7 @@ export function createMarketStream({
   idleTimeoutMs = 120000,
   stableConnectionMs = 60000,
   dedupeLimit = 10000,
+  updatedBars = false,
 } = {}) {
   if (!Array.isArray(symbols) || !symbols.length || symbols.length > 100 ||
       symbols.some(symbol => typeof symbol !== 'string' || !/^[A-Z][A-Z0-9.\-]{0,9}$/.test(symbol)) ||
@@ -67,7 +68,7 @@ export function createMarketStream({
   const health = {
     provider: 'alpaca', feed: 'iex', coverage: 'single-venue', mode: 'LIVE',
     transport: 'websocket', configured, status: 'idle',
-    symbols: supported,
+    symbols: supported, updatedBarsRequested:updatedBars, updatedBarMessages:0,
     lastExchangeEventTime: null, lastIngestedAt: null, lastReceivedAt: null,
     observationsReceived: 0, observationsEmitted: 0, duplicatesDiscarded: 0,
     malformedMessages: 0, outOfOrderObservations: 0,
@@ -160,7 +161,7 @@ export function createMarketStream({
     }
   }
   function subscriptionMatches(message) {
-    return ['trades', 'quotes', 'bars'].every(channel => {
+    return ['trades', 'quotes', 'bars',...(updatedBars?['updatedBars']:[])].every(channel => {
       const actual = message[channel];
       return Array.isArray(actual) && actual.length === supported.length &&
         new Set(actual).size === supported.length && supported.every(symbol => actual.includes(symbol));
@@ -183,7 +184,7 @@ export function createMarketStream({
         phase = 'subscribing';
         notify('subscribing', 'Authenticated; confirming the supported IEX subscriptions.');
         deadline(subscriptionTimeoutMs, 'Provider subscription acknowledgement timed out.');
-        send({action: 'subscribe', trades: supported, quotes: supported, bars: supported});
+        send({action: 'subscribe', trades: supported, quotes: supported, bars: supported,...(updatedBars?{updatedBars:supported}:{})});
       }
       return true;
     }
@@ -211,6 +212,13 @@ export function createMarketStream({
   }
   function acceptObservation(message, receivedAt) {
     if (phase !== 'streaming') return;
+    // Route revisions independently: legacy capture and charts must not append them as new bars.
+    if(message.T==='u'&&updatedBars){
+      const revision=normalizeAlpacaEvent({...message,T:'b'},{symbols:supported,receivedAt,ingestedAt:timestamp()});
+      if(!revision){health.malformedMessages++;return;}
+      health.updatedBarMessages++;
+      events.emit('bar-revision',revision);return;
+    }
     const observation = normalizeAlpacaEvent(message, {
       symbols: supported, receivedAt, ingestedAt: timestamp(),
     });

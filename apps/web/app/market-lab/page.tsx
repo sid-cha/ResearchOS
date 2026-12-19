@@ -5,7 +5,8 @@ export const metadata = { title: "MarketLab | ResearchOS" };
 
 type Search = { sequence?: string; side?: string; quantity?: string; fee?: string };
 
-export default async function MarketLab({ searchParams }: { searchParams: Search }) {
+export default async function MarketLab({ searchParams: pendingSearchParams }: { searchParams: Promise<Search> }) {
+    const searchParams = await pendingSearchParams;
     const attempted = searchParams.sequence !== undefined;
     const request = { sequence: searchParams.sequence ?? "11", side: searchParams.side ?? "buy",
         quantity: searchParams.quantity ?? "10", fee: searchParams.fee ?? "0" };

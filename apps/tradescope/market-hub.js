@@ -188,7 +188,7 @@ function changeView(key){
  const load={overview, dashboard,compare,financials,watchlists, themes,macro};
  if(key==='compare'&&!state.comparison.includes(state.symbol))state.comparison=[state.symbol,...state.comparison.slice(0,9)];
  if(load[key])void load[key]();
- else if(key==='screener')setStatus('The screener covers registered pilot issuers; run it to fetch filed company metrics.');
+ else if(key==='screener')setStatus('Use Universal Screener for shared saved conditions and results.');
 }
 function groupRows(group,symLimit=10){
  const items=state.catalog.etfs.filter(x=>x.group===group).slice(0,symLimit);
@@ -490,33 +490,6 @@ async function deleteWatch(){
   newWatch();await watchlists();el('watchStatus').textContent='Watchlist deleted from local universe store.';
  }catch(e){el('watchStatus').textContent=e.message;}
 }
-async function screen(){
- const floorRevenue=Number(el('screenRevenue').value),floorGrowth=Number(el('screenGrowth').value),floorMargin=Number(el('screenMargin').value);
- if(![floorRevenue,floorGrowth,floorMargin].every(Number.isFinite)){el('screenStatus').textContent='Choose numeric screen limits.';return;}
- const symbols=state.catalog.equities.map(x=>x.symbol);let index=0,results=[];
- el('screenStatus').textContent='Checking '+symbols.length+' registered pilot issuers against SEC annual filings…';
- async function worker(){while(index<symbols.length){
-  const symbol=symbols[index++];
-  try{
-   const data=await fin(symbol),rev=recent(data.series.revenue)?.value,gr=recent(data.series.revenueGrowth)?.value,
-     margin=recent(data.series.netMargin)?.value;
-   results.push({symbol,name:data.company||symbol,rev,growth:gr,margin,
-    complete:validNum(rev)&&validNum(gr)&&validNum(margin)});
-  }catch(e){results.push({symbol,name:symbol,rev:null,growth:null,margin:null,error:e.message,complete:false});}
- }}
- await Promise.all([worker(),worker()]);
- const matched=results.filter(x=>x.complete&&x.rev/1e9>=floorRevenue&&x.growth>=floorGrowth&&x.margin>=floorMargin);
- const missing=results.filter(x=>!x.complete);
- const rows=matched.sort((a,b)=>b.rev-a.rev).map(x=>'<tr><td><button data-screen-symbol="'+esc(x.symbol)+'" class="symbol">'+
-  esc(x.symbol)+'</button> · '+esc(x.name)+'</td><td>$'+compact(x.rev)+'</td><td class="'+tone(x.growth)+'">'+
-  pct(x.growth)+'</td><td>'+pct(x.margin)+'</td></tr>').join('');
- el('screenResult').innerHTML='<table class="data-table"><thead><tr><th>Issuer</th><th>Annual Revenue</th><th>Revenue YoY</th>'+
-  '<th>Net Margin</th></tr></thead><tbody>'+rows+'</tbody></table>'+
-  (!rows?'<div class="empty">No complete-data issuers meet all three filters.</div>':'');
- el('screenStatus').textContent=matched.length+' of '+symbols.length+' pilot issuers met the criteria; '+
-  missing.length+' had incomplete or unavailable SEC fields and were excluded (not treated as zero).';
- setStatus('Screener evaluated only SEC-filing facts for the 8 seeded companies, not 5,000 public securities.');
-}
 const tablePerf=(item,data)=>{
  const bar=data?.values?.[item.symbol],r=bar?.returns||{},last=bar?.last;
  const stats=['d1','d5','m1','ytd','y1','y3'].map(k=>'<td class="'+tone(r[k])+'">'+pct(r[k])+'</td>').join('');
@@ -694,8 +667,7 @@ el('watchReload').addEventListener('click',()=>void watchlists());el('watchDelet
 el('savedWatchlists').addEventListener('click',e=>{const id=e.target.closest('[data-watch]')?.dataset.watch;
  const w=state.watchlists.find(x=>x.id===id);if(!w)return;state.activeWatch=w;
  el('watchName').value=w.name;el('watchSymbols').value=w.symbols.join(', ');el('watchDelete').disabled=false;void watchlists();});
-el('screenRun').addEventListener('click',()=>void screen());el('screenResult').addEventListener('click',e=>{
- const symbol=e.target.closest('[data-screen-symbol]')?.dataset.screenSymbol;if(symbol)selectSymbol(symbol);});
+
 el('themeGroup').addEventListener('change',()=>void themes());el('themeRefresh').addEventListener('click',()=>void themes());
 el('macroGroup').addEventListener('change',()=>void macro());el('macroYears').addEventListener('change',()=>void macro());
 el('macroRefresh').addEventListener('click',()=>void macro());

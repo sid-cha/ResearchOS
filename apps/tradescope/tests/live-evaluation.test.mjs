@@ -40,17 +40,28 @@ test('gaps, duplicate bars, stale values and transport interruptions cannot masq
  bar(4,{mode:'HISTORICAL'});assert.equal(evaluation.snapshot().rows[0].completedBars,0);
  evaluation.close();assert.equal(stream.listenerCount('observation'),0);
 });
-test('versioned API rejects writes, undocumented paths and query inputs',()=>{
+test('versioned API rejects writes, undocumented paths and query inputs',async()=>{
  const {evaluation,stream}=setup();
  const handle=createWorkspaceApi({evaluation,stream,providers:{catalog:()=>({sources:[]})}});
- function get(path,method='GET'){
+ async function get(path,method='GET'){
   let status,body;
-  assert(handle({method},{writeHead:s=>status=s,end:s=>body=JSON.parse(s)},new URL(path,'http://localhost')));
+  assert(await handle({method},{writeHead:s=>status=s,end:s=>body=JSON.parse(s)},new URL(path,'http://localhost')));
   return {status,body};
  }
- assert.equal(get('/api/v1/market/evaluations').body.schemaVersion,1);
- assert.equal(get('/api/v1/market/evaluations','POST').status,405);
- assert.equal(get('/api/v1/market/feed?x=1').status,400);
- assert.equal(get('/api/v1/other').status,404);
+ assert.equal((await get('/api/v1/market/evaluations')).body.schemaVersion,1);
+ assert.equal((await get('/api/v1/market/evaluations','POST')).status,405);
+ assert.equal((await get('/api/v1/market/feed?x=1')).status,400);
+ assert.equal((await get('/api/v1/other')).status,404);
+ evaluation.close();
+});
+test('recent provider corrections replace known bars without creating continuity',()=>{
+ const {bar,evaluation,stream}=setup();bar(0);bar(1);
+ const revision=normalizeAlpacaEvent({T:'b',S:'AAPL',t:new Date(base+60000).toISOString(),o:101,h:105,l:100,c:104,v:200},{symbols:['AAPL'],receivedAt:new Date(base+120000).toISOString()});
+ stream.emit('bar-revision',revision);stream.emit('bar-revision',revision);
+ assert.equal(evaluation.snapshot().rows[0].close,104);
+ assert.equal(evaluation.snapshot().rows[0].completedBars,2);
+ assert.equal(evaluation.snapshot().correctionsApplied,1);
+ stream.emit('bar-revision',{...revision,exchangeEventTime:new Date(base-60000).toISOString()});
+ assert.equal(evaluation.snapshot().correctionsApplied,1);
  evaluation.close();
 });

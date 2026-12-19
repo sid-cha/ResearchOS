@@ -10,7 +10,8 @@ type Evidence = {
     item: { label: string; source: string; archive?: { revisionId: string; contentHash: string } };
 };
 
-export default async function EvidencePage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
+export default async function EvidencePage({ searchParams: pendingSearchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+    const searchParams = await pendingSearchParams;
     const fields = ["asOf", "symbol", "source", "eventId", "caseFilter"] as const;
     const query = new URLSearchParams();
     for (const field of fields) {
@@ -18,7 +19,7 @@ export default async function EvidencePage({ searchParams }: { searchParams: Rec
         if (typeof value === "string" && value.trim()) query.set(field, value.trim());
     }
     const caseFilter = query.get("caseFilter");
-    const access = await openPrivateResearch(headers().get("x-researchos-identity"), "investigation-evidence");
+    const access = await openPrivateResearch((await headers()).get("x-researchos-identity"), "investigation-evidence");
     const attempted = query.has("asOf");
     const result = attempted && access.status === "ok" ? await access.request(query) : access;
     const data = "body" in result ? result.body as { evidence?: Evidence[]; truncated?: boolean } : undefined;
