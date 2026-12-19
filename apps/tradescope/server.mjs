@@ -1,3 +1,5 @@
+import {createPortfolioHoldings,createPortfolioHoldingsApi} from './lib/portfolio-holdings.mjs';
+import {createLiveSignalStore} from './lib/live-signal-store.mjs';
 import {createLiveEvaluation} from './lib/live-evaluation.mjs';
 import {createCompanyWorkspace} from './lib/company-workspace.mjs';
 import {createWorkspaceApi,resolveVersionedAlias} from './lib/workspace-api.mjs';
@@ -135,6 +137,7 @@ const defaultCommodityApi=createCommodityApi({service:defaultCommodityWorkbench}
 const defaultMarketHub=createMarketHub({companyFacts:sharedSources.companyFacts,validateSymbol:async symbol=>{
  try{await sharedUniverse.getInstrument(symbol);return true;}catch{return false;}
 }});
+const holdingsApi=createPortfolioHoldingsApi({value:createPortfolioHoldings({series:defaultMarketHub.series})});
 const defaultPortfolioRiskApi=createPortfolioRiskApi({series:defaultMarketHub.series});
 const defaultMarketHubApi=createMarketHubApi({service:defaultMarketHub});
 const defaultFredExplorerApi=createFredExplorerApi({service:createFredExplorer({ledger:defaultEvidenceLedger})});
@@ -208,7 +211,7 @@ const defaultGlobalEvents=createGlobalEventCollector({
  intervalMs:Math.max(60000,Math.min(3600000,(Number(process.env.GLOBAL_EVENT_POLL_SECONDS)||300)*1000))
 });
 
-export function createServer({marketStream = createMarketStream({key:KEY,secret:SECRET,symbols:DEFAULT_SYMBOLS,updatedBars:process.env.MARKET_UPDATED_BARS_ENABLED==='1'}), deliveryOptions = {}, researchApi = createResearchApi({filename:researchFile,monitorFilename:monitorFile,sources:sharedSources}), intelligenceApi = handleIntelligence, caseStore = defaultCaseStore, regulatoryApi = defaultRegulatoryApi, discoveryApi=defaultDiscoveryApi, monitorChartApi=defaultMonitorChartApi, intradayChartApi=defaultIntradayChartApi, predictiveBaselineApi=defaultPredictiveBaselineApi, crisisAtlasApi=defaultCrisisAtlasApi, macroVintageApi=defaultMacroVintageApi,backtestApi=defaultBacktestApi,climateApi=defaultCpcEnsoApi,transmissionApi=defaultTransmissionApi,regionalClimateApi=defaultRegionalClimateApi,commodityApi=defaultCommodityApi,commodityWorkbench=defaultCommodityWorkbench,fundamentalsApi=defaultFundamentalsApi,marketHubApi=defaultMarketHubApi,portfolioRiskApi=defaultPortfolioRiskApi,quantLabApi=null,providerControlApi=defaultProviderControlApi,transmissionDossierApi=defaultTransmissionDossierApi,fredExplorerApi=defaultFredExplorerApi,evidenceLedgerApi=defaultEvidenceLedgerApi,geoExposureApi=defaultGeoExposureApi,facilityVerificationApi=defaultFacilityVerificationApi,exposureProofApi=defaultExposureProofApi,eventIntelligenceApi=defaultEventIntelligenceApi,captureService=null,globalEvents=defaultGlobalEvents,precursorApi=null,agentDesk=null,agentValidation=null,outcomeArchive=null,facilityExposure=null,relationshipVerifier=null,entityGraph=null} = {}){
+export function createServer({marketStream = createMarketStream({key:KEY,secret:SECRET,symbols:DEFAULT_SYMBOLS,updatedBars:process.env.MARKET_UPDATED_BARS_ENABLED==='1'}), deliveryOptions = {}, researchApi = createResearchApi({filename:researchFile,monitorFilename:monitorFile,sources:sharedSources,registeredUniverse:sharedUniverse}), intelligenceApi = handleIntelligence, caseStore = defaultCaseStore, regulatoryApi = defaultRegulatoryApi, discoveryApi=defaultDiscoveryApi, monitorChartApi=defaultMonitorChartApi, intradayChartApi=defaultIntradayChartApi, predictiveBaselineApi=defaultPredictiveBaselineApi, crisisAtlasApi=defaultCrisisAtlasApi, macroVintageApi=defaultMacroVintageApi,backtestApi=defaultBacktestApi,climateApi=defaultCpcEnsoApi,transmissionApi=defaultTransmissionApi,regionalClimateApi=defaultRegionalClimateApi,commodityApi=defaultCommodityApi,commodityWorkbench=defaultCommodityWorkbench,fundamentalsApi=defaultFundamentalsApi,marketHubApi=defaultMarketHubApi,portfolioRiskApi=defaultPortfolioRiskApi,quantLabApi=null,providerControlApi=defaultProviderControlApi,transmissionDossierApi=defaultTransmissionDossierApi,fredExplorerApi=defaultFredExplorerApi,evidenceLedgerApi=defaultEvidenceLedgerApi,geoExposureApi=defaultGeoExposureApi,facilityVerificationApi=defaultFacilityVerificationApi,exposureProofApi=defaultExposureProofApi,eventIntelligenceApi=defaultEventIntelligenceApi,captureService=null,globalEvents=defaultGlobalEvents,precursorApi=null,agentDesk=null,agentValidation=null,outcomeArchive=null,facilityExposure=null,relationshipVerifier=null,entityGraph=null} = {}){
  const studyReadDatabase=process.env.RESEARCHOS_STUDY_READ_DATABASE_URL;
  const investigationReadDatabase=process.env.RESEARCHOS_INVESTIGATION_READ_DATABASE_URL;
  const investigationWriteDatabase=process.env.RESEARCHOS_INVESTIGATION_WRITE_DATABASE_URL;
@@ -254,7 +257,11 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   rightsAcknowledged:process.env.MARKET_CAPTURE_RIGHTS_CONFIRMED==='true',
   onIdle:()=>{if(delivery.getClientCount()===0)marketStream.stop();}
  });
- const liveEvaluation=createLiveEvaluation({stream:marketStream});
+ const liveLocal=['127.0.0.1','localhost','::1'].includes(HOST);
+ const livePersistence=liveLocal&&process.env.MARKET_SIGNAL_HISTORY_ENABLED==='1'&&process.env.MARKET_CAPTURE_RIGHTS_CONFIRMED==='true';
+ const liveEvaluation=createLiveEvaluation({stream:marketStream,
+  backfill:liveLocal&&process.env.MARKET_BACKFILL_ENABLED==='1'?sharedSources.recoveryBars:null,
+  signalStore:createLiveSignalStore({filename:livePersistence?path.join(ROOT,'.local-data','live-signal-history.json'):null})});
  const workspaceApi=createWorkspaceApi({evaluation:liveEvaluation,stream:marketStream,providers:defaultProviderControl,company:createCompanyWorkspace({market:defaultMarketHub,sources:sharedSources})});
  const delivery=createMarketDelivery({...deliveryOptions,stream:marketStream,keepAlive:()=>capture.isRecording()});
  const captureApi=createMarketCaptureApi({service:capture,host:HOST});
@@ -356,6 +363,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
  const server=http.createServer(async(req,res)=>{
   try{
     const u=resolveVersionedAlias(new URL(req.url,`http://${HOST}:${PORT}`),req.method);
+    if(await holdingsApi(req,res,u))return;
     if(await workspaceApi(req,res,u))return;
     if(delivery.handle(req,res,u))return;
     if(await captureApi(req,res,u))return;

@@ -72,8 +72,13 @@ async function refreshEvaluations(){
   const report=await response.json();
   by('evaluationStatus').textContent=report.transportStatus+' · '+report.note;
   const number=v=>Number.isFinite(v)?v.toFixed(2):'—';
-  by('evaluationRows').innerHTML=report.rows.map(r=>'<tr>'+[r.symbol,r.status,r.completedBars,number(r.close),number(r.sma20),number(r.relativeVolume),number(r.rsi14),number(r.ema12),number(r.ema26),number(r.macd),number(r.macdSignal),number(r.returnZScore),(r.signals||[]).join(', ')||'—',r.candlePattern??'—'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
- }catch{by('evaluationStatus').textContent='Live evaluation backend unavailable. Open the running TradeScope server.';by('evaluationRows').replaceChildren();}
+  by('evaluationRows').innerHTML=report.rows.map(r=>'<tr>'+[r.symbol,r.status,r.recoveryStatus||'—',r.completedBars,number(r.close),number(r.sma20),number(r.relativeVolume),number(r.rsi14),number(r.ema12),number(r.ema26),number(r.macd),number(r.macdSignal),number(r.returnZScore),(r.signals||[]).join(', ')||'—',r.candlePattern??'—'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
+  const history=await fetch('/api/v1/market/alerts',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+  if(!history.ok)throw Error('Signal history unavailable');
+  const state=await history.json();
+  by('signalStatus').textContent=state.status+' · '+state.note;
+  by('signalRows').innerHTML=state.records.slice(0,50).map(r=>'<tr>'+[r.observedAt,r.symbol,r.type,r.barStart,r.type==='SIGNAL_CHANGE'?(r.signals.join(', ')||'Signals cleared'):'Close '+r.previous.close+' → '+r.revised.close].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
+ }catch{by('signalStatus').textContent='History unavailable';by('signalRows').replaceChildren();by('evaluationStatus').textContent='Live evaluation backend unavailable. Open the running TradeScope server.';by('evaluationRows').replaceChildren();}
  finally{evaluationPending=false;}
 }
 by('refresh').addEventListener('click',()=>{void refresh();void refreshEngines();void refreshEvaluations();});

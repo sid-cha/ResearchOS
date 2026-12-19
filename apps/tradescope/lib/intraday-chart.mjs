@@ -1,3 +1,4 @@
+import {predictiveValidationSummary} from './predictive-validation-summary.mjs';
 /** Authenticated-to-provider on server; no synthetic intraday candles. */
 import {evaluatePredictiveBaseline,PREDICTIVE_INTERVALS} from './predictive-baseline.mjs';
 const SYMBOLS=new Set(['NVDA','AAPL','MSFT','TSLA','SPY','AMD','QQQ','META','AMZN','PLTR']);
@@ -60,6 +61,7 @@ export function createIntradayResearch({sources,now=Date.now,evaluate=null}={}){
       predictiveResearch={...evaluatePredictiveBaseline(allBars,options),engine:'js-reference'};
      }
     }
+    if(predictiveResearch)predictiveResearch={...predictiveResearch,validationAcceptance:predictiveValidationSummary(predictiveResearch,source,chart)};
     const data={...chart,predictiveResearch};
     cache.set(key,{data,until:now()+45000});
     return data;

@@ -59,7 +59,7 @@ export function createProviderControl({env=process.env,probes={},now=()=>new Dat
    const code=error?.status;
    result={id,status:'FAILED',checkedAt,successAt:previous?.successAt||null,
     observationDate:previous?.observationDate||null,observedRecords:previous?.observedRecords??null,
-    failureCategory:code===429?'RATE_LIMITED':code===504?'TIMEOUT':code===503?'ENTITLEMENT_OR_CONFIGURATION':'UPSTREAM_OR_SCHEMA_ERROR',
+    failureCategory:error?.upstreamStatus===401?'AUTHORIZATION_REJECTED':error?.upstreamStatus===403?'ACCESS_FORBIDDEN':code===429?'RATE_LIMITED':code===504?'TIMEOUT':['NON_JSON_RESPONSE','SCHEMA_MISMATCH','INVALID_JSON','UPSTREAM_HTTP_ERROR','NETWORK_FAILURE'].includes(error?.diagnostic)?error.diagnostic:code===503?'ENTITLEMENT_OR_CONFIGURATION':'UPSTREAM_OR_SCHEMA_ERROR',
     sourceLabel:def.label,verified:false};
   }finally{pending.delete(id);}
   result.latencyMs=Math.max(0,now().getTime()-started.getTime());

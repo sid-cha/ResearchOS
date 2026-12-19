@@ -26,7 +26,7 @@ export const workspaceGroups: { id: string; name: string; description: string; l
         {label:"Research runs",path:"/research-runs"},
         {label:"MarketLab",path:"/market-lab"},
         {label:"Quant Lab",path:"/quant-lab.html",workstation:true},
-        {label:"Portfolio analytics",path:"/quant-lab.html#allocation",workstation:true},
+        {label:"Portfolio analytics",path:"/market-hub.html#portfolio",workstation:true},
         {label:"Saved studies",path:"/saved-studies"},
     ]},
     { id: "operations", name: "Operations", description: "Manage alerts, monitoring and source diagnostics.", links: [

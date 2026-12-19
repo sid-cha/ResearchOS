@@ -2,7 +2,9 @@
  * compatible; this is not a public authenticated gateway. */
 export function createWorkspaceApi({evaluation,stream,providers,company}){
  const paths=new Map([
+  ['/api/v1/contracts',()=>({schemaVersion:1,scope:'local-workstation',routes:[...paths.keys()].map(path=>({path,methods:['GET']})).concat([{path:'/api/v1/company/explorer',methods:['GET']},{path:'/api/v1/portfolio/holdings',methods:['POST']}],[...aliases].map(([path,[,methods]])=>({path,methods})))} )],
   ['/api/v1/market/evaluations',()=>evaluation.snapshot()],
+  ['/api/v1/market/alerts',()=>evaluation.alerts()],
   ['/api/v1/market/feed',()=>({schemaVersion:1,marketData:stream.getHealth()})],
   ['/api/v1/data/providers',()=>({schemaVersion:1,...providers.catalog()})]
  ]);
@@ -39,6 +41,26 @@ const aliases=new Map([
  ['/api/v1/intelligence/commodities',['/api/commodity/catalog',['GET']]],
  ['/api/v1/intelligence/commodity-companies',['/api/commodity/companies',['GET']]],
  ['/api/v1/quant/catalog',['/api/quant-lab/catalog',['GET']]],
+ ['/api/v1/company/search',['/api/discovery/search',['GET']]],
+ ['/api/v1/company/instruments',['/api/discovery/instruments',['GET']]],
+ ['/api/v1/company/intraday',['/api/chart/intraday',['GET']]],
+ ['/api/v1/data/probe',['/api/provider-control/probe',['POST']]],
+ ['/api/v1/intelligence/event-detail',['/api/global-events/detail',['GET']]],
+ ['/api/v1/intelligence/event-refresh',['/api/global-events/refresh',['POST']]],
+ ['/api/v1/intelligence/climate-observations',['/api/climate-numeric/view',['GET']]],
+ ['/api/v1/intelligence/commodity-events',['/api/commodity/events',['GET']]],
+ ['/api/v1/intelligence/commodity-fundamentals',['/api/commodity/fundamentals/catalog',['GET']]],
+ ['/api/v1/intelligence/gdelt',['/api/commodity/fundamentals/gdelt',['GET']]],
+ ['/api/v1/intelligence/crisis-catalog',['/api/crisis/catalog',['GET']]],
+ ['/api/v1/intelligence/crisis-case',['/api/crisis/case',['GET']]],
+ ['/api/v1/intelligence/crisis-evidence',['/api/crisis/evidence',['GET']]],
+ ['/api/v1/intelligence/transmission-catalog',['/api/transmission-dossier/catalog',['GET']]],
+ ['/api/v1/research/agent-catalog',['/api/agent-desk/catalog',['GET']]],
+ ['/api/v1/research/validation-catalog',['/api/agent-validation/catalog',['GET']]],
+ ['/api/v1/quant/backtest-catalog',['/api/backtest/catalog',['GET']]],
+ ['/api/v1/quant/replay',['/api/research/mbo/replay',['GET']]],
+ ['/api/v1/quant/orderbook-capabilities',['/api/research/mbo/capabilities',['GET']]],
+ ['/api/v1/quant/run',['/api/quant-lab/run',['POST']]],
  ['/api/v1/portfolio/risk',['/api/market-hub/portfolio-risk',['POST']]]
 ]);
 export function resolveVersionedAlias(url,method){

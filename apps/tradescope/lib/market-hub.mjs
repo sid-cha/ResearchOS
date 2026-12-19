@@ -154,7 +154,7 @@ export function createMarketHub({fetchImpl=fetch,env=process.env,now=()=>new Dat
  async function get(url,headers,max){
   const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);
   try{const response=await fetchImpl(url,{headers:{Accept:'application/json',...headers},method:'GET',redirect:'error',signal:c.signal});
-   if(!response.ok){await response.body?.cancel?.();throw fault(response.status===429?'Upstream provider rate limited':response.status===401||response.status===403?'Provider authentication or access denied':'Upstream source unavailable',response.status===429?429:response.status===401||response.status===403?503:502);}
+   if(!response.ok){await response.body?.cancel?.();throw Object.assign(fault(response.status===429?'Upstream provider rate limited':response.status===401||response.status===403?'Provider authentication or access denied':'Upstream source unavailable',response.status===429?429:response.status===401||response.status===403?503:502),{upstreamStatus:[401,403,429].includes(response.status)?response.status:null});}
    return await boundedJson(response,max);
   }catch(e){throw errUp(e);}finally{clearTimeout(timer);}
  }

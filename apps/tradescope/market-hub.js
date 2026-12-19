@@ -563,6 +563,7 @@ async function init(){
 
 function applyRoute(){
  const requested=window.location.hash.slice(1);
+ if(requested==='portfolio'){changeView('watchlists');el('portfolioRisk').open=true;return;}
  const symbol=window.TradeScopeNavigationModel?.readContext(window.location.search).symbol;
  if(symbol)state.symbol=symbol;
  renderTickers();
@@ -655,6 +656,31 @@ const easternDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',ye
 const riskDefaultDate=new Date(easternDay.format(new Date())+'T00:00:00Z');
 riskDefaultDate.setUTCDate(riskDefaultDate.getUTCDate()-1);
 el('riskAsOf').value=el('riskAsOf').max=riskDefaultDate.toISOString().slice(0,10);
+let currentAllocation=null;
+function clearValuation(){currentAllocation=null;el('valueToRisk').disabled=true;el('portfolioValueResult').replaceChildren();el('portfolioValueStatus').textContent='';}
+el('portfolioValueForm').addEventListener('input',clearValuation);
+el('portfolioValueForm').addEventListener('submit',async event=>{
+ event.preventDefault();clearValuation();
+ const status=el('portfolioValueStatus'),input=el('portfolioShares'),original=input.value;
+ const holdings=original.trim().toUpperCase().split(/\r?\n/).map(row=>{const p=row.split(',').map(s=>s.trim());return {symbol:p[0],shares:Number(p[1]),costPerShare:Number(p[2])};});
+ status.textContent='Reading latest completed prices…';
+ try{
+  const report=await json('/api/v1/portfolio/holdings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({holdings})});
+  if(input.value!==original)return;
+  status.textContent=report.status+' · '+(report.asOf||'No shared completed session')+' · '+report.note;
+  el('portfolioValueResult').innerHTML='<p>Total value '+money(report.marketValue)+' · Unrealized P/L '+money(report.unrealizedPL)+'</p><div class="table-panel"><table class="data-table"><thead><tr><th>Symbol</th><th>Close</th><th>Value</th><th>Unrealized P/L</th><th>Allocation</th></tr></thead><tbody>'+report.rows.map(r=>'<tr>'+[r.symbol,money(r.close),money(r.marketValue),money(r.unrealizedPL),r.allocation===null?'—':fmt(r.allocation*100)+'%'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  if(report.status==='AVAILABLE'){currentAllocation=report.rows;el('valueToRisk').disabled=false;}
+ }catch(e){if(input.value===original)status.textContent=e.message;}
+});
+el('valueToRisk').addEventListener('click',()=>{
+ if(!currentAllocation)return;
+ const units=currentAllocation.map(r=>Math.floor(r.allocation*10000));
+ let remainder=10000-units.reduce((a,b)=>a+b,0);
+ const ranked=currentAllocation.map((r,i)=>({i,frac:r.allocation*10000-units[i]})).sort((a,b)=>b.frac-a.frac);
+ for(let n=0;n<remainder;n++)units[ranked[n%ranked.length].i]++;
+ if(units.some(v=>v<=0)){el('portfolioValueStatus').textContent='A holding is below 0.01%; enter more precise weights manually.';return;}
+ el('riskHoldings').value=currentAllocation.map((r,i)=>r.symbol+', '+(units[i]/100).toFixed(2)).join('\n');clearRisk();
+});
 el('portfolioRiskForm').addEventListener('submit',runRisk);
 el('riskHorizon').addEventListener('input',()=>{
  const block=el('riskBlockLength'),horizon=Number(el('riskHorizon').value);

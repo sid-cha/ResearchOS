@@ -81,7 +81,10 @@
  <div class="form-actions"><button type="submit" class="primary">Save collection</button><button type="button" id="watchNew">New list</button><button type="button" id="watchDelete" class="danger" disabled>Delete selected</button></div>
  </form><div id="watchStatus" class="micro" role="status"></div></div></div>
  <details class="surface portfolio-risk" id="portfolioRisk">
-  <summary>Portfolio risk</summary>
+  <summary>Portfolio analytics &amp; risk</summary>
+  <form id="portfolioValueForm"><label>Current holdings (symbol, shares, cost per share in USD)<textarea id="portfolioShares" rows="3" maxlength="500" required placeholder="AAPL, 10, 150&#10;MSFT, 5, 300"></textarea></label>
+  <div class="form-actions"><button class="primary" type="submit">Calculate holdings value</button><button id="valueToRisk" type="button" disabled>Use allocation in risk model</button></div></form>
+  <p id="portfolioValueStatus" role="status" class="micro"></p><div id="portfolioValueResult"></div>
   <p class="micro">Compare historical and simulated losses for a hypothetical allocation using split-adjusted IEX prices.</p>
   <form id="portfolioRiskForm">
    <fieldset id="riskFields">

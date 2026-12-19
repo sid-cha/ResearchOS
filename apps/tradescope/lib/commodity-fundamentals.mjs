@@ -52,7 +52,7 @@ const dayBetween=(a,b)=>Math.abs((Date.parse(a.slice(0,10))-Date.parse(b.slice(0
 export function normalizeGdeltCommodityFeed(payload,{commodity,fetchedAt=nowIso(),today=fetchedAt.slice(0,10)}={}){
  requireCommodity(commodity);
  if(!day(today))throw err('Malformed request metadata',502);
- if(!payload||!Array.isArray(payload.articles))throw err('Malformed GDELT response',502);
+ if(!payload||!Array.isArray(payload.articles))throw Object.assign(err('Malformed GDELT response',502),{diagnostic:'SCHEMA_MISMATCH'});
  const seen=new Set(),items=[];
  for(const article of payload.articles.slice(0,30)){
   const url=typeof article?.url==='string'?article.url:'',domain=safe(article?.domain,120);
@@ -319,7 +319,7 @@ async function responseJson(res,limit=420000){
   finally{reader.releaseLock();}
   text=Buffer.concat(buffers).toString('utf8');
  }else{text=await res.text();if(Buffer.byteLength(text)>limit)throw err('Provider response exceeds size limit',502);}
- try{return JSON.parse(text)}catch{throw err('Provider response is not JSON',502);}
+ try{return JSON.parse(text)}catch{throw Object.assign(err('Provider response is not JSON',502),{diagnostic:'INVALID_JSON'});}
 }
 async function providerFetch(url,{fetchImpl=fetch,headers={},timeoutMs=12000,label='Provider'}={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
@@ -327,12 +327,12 @@ async function providerFetch(url,{fetchImpl=fetch,headers={},timeoutMs=12000,lab
   const res=await fetchImpl(url,{method:'GET',redirect:'error',signal:controller.signal,
    headers:{Accept:'application/json',...headers}});
   if(!res.ok){await res.body?.cancel?.();
-   throw err(res.status===429?label+' rate limited this request':label+' is unavailable',res.status===429?429:502);}
+   throw Object.assign(err(res.status===429?label+' rate limited this request':label+' is unavailable',res.status===429?429:502),{upstreamStatus:[401,403,429].includes(res.status)?res.status:null,diagnostic:'UPSTREAM_HTTP_ERROR'});}
   const type=res.headers?.get?.('content-type')||'';
-  if(type&&!type.toLowerCase().includes('json')){await res.body?.cancel?.();throw err(label+' returned unsupported content type',502);}
+  if(type&&!type.toLowerCase().includes('json')){await res.body?.cancel?.();throw Object.assign(err(label+' returned unsupported content type',502),{diagnostic:'NON_JSON_RESPONSE'});}
   return await responseJson(res);
  }catch(e){if(e?.name==='AbortError')throw err(label+' timed out',504);if(e?.status)throw e;
-  throw err(label+' request failed',502);}
+  throw Object.assign(err(label+' request failed',502),{diagnostic:'NETWORK_FAILURE'});}
  finally{clearTimeout(timer);}
 }
 export function createCommodityFundamentals({env=process.env,fetchImpl=fetch,clock=nowIso,
@@ -358,7 +358,7 @@ export function createCommodityFundamentals({env=process.env,fetchImpl=fetch,clo
    return cached('gdelt:'+commodity,async()=>{
     const today=clockIso(clock);
     const payload=await providerFetch(gdeltUrl(commodity),{fetchImpl,label:'GDELT'});
-    const normalized=normalizeGdeltCommodityFeed(payload,{commodity,today,fetchedAt:today});
+    const normalized=normalizeGdeltCommodityFeed(payload,{commodity,today:today.slice(0,10),fetchedAt:today});
     return {...normalized,corroboration:corroborateDocuments(normalized.results,officialDocuments())};
    });},
   async eia({indicatorId='henry_hub_spot'}={}){

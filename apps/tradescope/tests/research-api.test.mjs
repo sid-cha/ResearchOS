@@ -89,3 +89,13 @@ test('filing, event and outcome failures never return upstream exception text',a
   const response=await h.request(path);assert.equal(response.status,502);assert(!JSON.stringify(response.body).includes('FIXTURE_PRIVATE'));
  }
 });
+test('registered non-pilot screen universe is bounded and saved definitions reopen unchanged',async t=>{
+ const registeredUniverse={listInstruments:async()=>[{symbol:'MSFT',name:'Microsoft'},{symbol:'ORCL',name:'Oracle'}]};
+ const h=await harness(t,{registeredUniverse});
+ const catalog=await h.request('catalog');assert.equal(catalog.body.instruments.length,10);assert.equal(catalog.body.screenInstruments.length,2);
+ const screen={name:'Registered research',symbols:['ORCL'],conditions:[{metricId:'price.close',operator:'gt',value:1}]};
+ const save=await h.request('screens','POST',screen);assert.equal(save.status,201);
+ assert.deepEqual((await createResearchStore(h.filename).getScreen(save.body.id)).symbols,['ORCL']);
+ const report=await h.request('screen','POST',{symbols:['ORCL'],screen:save.body});assert.equal(report.status,200);assert.equal(report.body.results[0].symbol,'ORCL');
+ assert.equal((await h.request('screen','POST',{symbols:['EVIL'],screen})).status,400);
+});

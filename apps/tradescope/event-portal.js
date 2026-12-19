@@ -251,6 +251,21 @@ async function runPrecursor(){
   if(seq===precursorSeq){$('precursorState').textContent='ANALYSIS UNAVAILABLE';$('precursorStatus').textContent='Could not analyze local evidence: '+e.message;}
  }finally{if(seq===precursorSeq)button.disabled=false;}
 }
+let mediaSeq=0;
+$('loadMediaCandidates')?.addEventListener('click',async()=>{
+ const seq=++mediaSeq,button=$('loadMediaCandidates'),commodity=$('mediaCommodity').value;
+ const status=$('mediaCandidateStatus'),list=$('mediaCandidateList');
+ button.disabled=true;list.replaceChildren();status.textContent='Requesting current GDELT media candidates…';
+ try{
+  const response=await fetch('/api/v1/intelligence/gdelt?'+new URLSearchParams({commodity}),{cache:'no-store',signal:AbortSignal.timeout(15000)});
+  const data=await response.json();if(!response.ok)throw Error('Provider unavailable; inspect Data Operations');
+  if(seq!==mediaSeq)return;
+  status.textContent=data.results.length+' classified media candidates · retrieved '+data.fetchedAt+' · NOT verified events';
+  list.innerHTML=data.results.map(r=>'<article class="collected-event"><div class="item-top"><span>'+esc(r.category.replaceAll('_',' '))+'</span><span>UNVERIFIED MEDIA</span></div><h3>'+esc(r.title)+'</h3><p>Provider first seen: '+esc(r.providerFirstSeenAt)+'</p>'+link(r.sourceUrl,'Original report')+'</article>').join('');
+ }catch(e){if(seq===mediaSeq)status.textContent='GDELT unavailable; no events inferred. See provider diagnostics.';}
+ finally{if(seq===mediaSeq)button.disabled=false;}
+});
+$('mediaCommodity')?.addEventListener('change',()=>{mediaSeq++;$('loadMediaCandidates').disabled=false;$('mediaCandidateList').replaceChildren();$('mediaCandidateStatus').textContent='Load current media for the selected commodity.';});
 $('runPrecursor').addEventListener('click',runPrecursor);
 $('precursorResults').addEventListener('click',event=>{
  const source=event.target.closest('[data-precursor-source]')?.dataset.precursorSource;

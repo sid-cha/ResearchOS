@@ -59,7 +59,15 @@ const isoDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
 export function createResearchApi({filename,sources=makeSources(),store=createResearchStore(filename),
  filingReader=createFilingReader(),earthquakes=createEarthquakeResearch(),now=Date.now,themes,
  monitorFilename=join(dirname(filename),'monitors.json'),monitorFactory=createResearchMonitor,
- javaAdapter=createJavaResearchAdapter()}={}){
+ javaAdapter=createJavaResearchAdapter(),registeredUniverse=null}={}){
+ async function screenSymbols(value){
+  if(!registeredUniverse)return checkedSymbols(value);
+  if(value===undefined)return [...RESEARCH_SYMBOLS];
+  if(!Array.isArray(value)||!value.length||value.length>10||value.some(s=>typeof s!=='string'||!/^[A-Z][A-Z0-9.-]{0,11}$/.test(s)))throw fail('Choose one to ten registered symbols');
+  const allowed=new Set((await registeredUniverse.listInstruments()).map(i=>i.symbol));
+  if(value.some(s=>!allowed.has(s)))throw fail('Register each issuer before screening');
+  return [...new Set(value)];
+ }
  const thematic=themes??createThematicResearch({sources,now});
  const companies=new Map(),inflight=new Map(),queue=[];
  let active=0;
@@ -89,7 +97,8 @@ export function createResearchApi({filename,sources=makeSources(),store=createRe
     asOf:technical.asOf||null,checkedAt:timestamp,errors,
     quality:{technical:technical.inputQuality,financial:fundamentals.quality,partial:errors.length>0,partialHistory:marketData?.partialHistory??false},
     methodology:{technical:technical.methodology,financial:fundamentals.methodology,adjustment:marketData?.adjustment||'split'},
-    coverage:'Ten-symbol US-listed pilot; IEX single venue; reported SEC facts where supported'};
+    coverage:registeredUniverse?'Registered US-listed research subset; IEX single venue; reported SEC facts where supported':'Ten-symbol US-listed pilot; IEX single venue; reported SEC facts where supported'};
+   if(companies.size>=128&&!companies.has(symbol))companies.delete(companies.keys().next().value);
    companies.set(symbol,{until:now()+(errors.length?10000:60000),value:item});
    return item;
   });
@@ -104,17 +113,17 @@ export function createResearchApi({filename,sources=makeSources(),store=createRe
   return {company:record,evaluations:results.map(result=>({...result,reason:(result.reasons||[]).join(' ')})),alerts:await store.listAlerts({symbol})};
  }
  async function runScreen(body){
-  const symbols=checkedSymbols(body.symbols);
+  const symbols=await screenSymbols(body.symbols);
   const input=body.screen||BUILTIN_SCREENS.find(item=>item.id===body.presetId);
   if(!input)throw fail('Supply a screen or a supported preset');
   const criteria=validateScreen(input,{metricIds:METRIC_IDS});
-  if(criteria.symbols)checkedSymbols(criteria.symbols);
+  if(criteria.symbols)await screenSymbols(criteria.symbols);
   const outcomes=await Promise.allSettled(symbols.map(symbol=>company(symbol)));
   const records=outcomes.flatMap((result,index)=>result.status==='fulfilled'?[result.value]:[{symbol:symbols[index],observations:[],errors:[{source:'research',message:'Company research unavailable'}]}]);
   const result=screenCompanies(records.map(record=>({...record,previousObservations:previousObservations(record)})),criteria,{now:now(),mode:'LIVE'});
   return {...result,errors:records.flatMap(record=>(record.errors||[]).map(error=>({...error,symbol:record.symbol}))),
    coverage:{requested:symbols.length,available:records.filter(record=>record.observations.some(metric=>metric.status==='available')).length,
-    universe:'requested subset of ten pilot symbols',completeMarket:false}};
+    universe:registeredUniverse?'requested subset of registered universe (maximum ten per run)':'requested subset of ten pilot symbols',completeMarket:false}};
  }
  async function runMonitor({monitor,signal,checkpoint}){
   const summary={evaluated:0,triggered:0,ready:0,unavailable:0,warmingUp:0,alertsCreated:0,alertsUpdated:0,alertsResolved:0,suppressed:0};
@@ -172,7 +181,7 @@ export function createResearchApi({filename,sources=makeSources(),store=createRe
   try{
    if(!sameOrigin(req))throw fail('Use the same-origin local TradeScope terminal',403);
    const resource=url.pathname.slice('/api/research/'.length),parts=resource.split('/'),method=req.method;
-   if(method==='GET'&&resource==='catalog'){respond(res,200,researchCatalog());return true;}
+   if(method==='GET'&&resource==='catalog'){const catalog=researchCatalog();respond(res,200,registeredUniverse?{...catalog,screenInstruments:await registeredUniverse.listInstruments()}:catalog);return true;}
    if(method==='GET'&&resource==='company'){respond(res,200,await company(checkedSymbol(url.searchParams.get('symbol'))));return true;}
    if(method==='POST'&&resource==='evaluate'){const body=await readBody(req);respond(res,200,await evaluations(checkedSymbol(body.symbol)));return true;}
    if(method==='POST'&&resource==='screen'){respond(res,200,await runScreen(await readBody(req)));return true;}
@@ -203,7 +212,7 @@ export function createResearchApi({filename,sources=makeSources(),store=createRe
    if(method==='GET'&&resource==='screens'){respond(res,200,{screens:await store.listScreens(),presets:BUILTIN_SCREENS});return true;}
    if(method==='POST'&&resource==='screens'){
     const body=await readBody(req),screen=validateScreen(body.screen||body,{metricIds:METRIC_IDS});
-    if(screen.symbols)checkedSymbols(screen.symbols);
+    if(screen.symbols)await screenSymbols(screen.symbols);
     const saved=await store.saveScreen(screen,{expectedRevision:body.expectedRevision});respond(res,201,saved);return true;
    }
    if(method==='DELETE'&&parts[0]==='screens'&&parts.length===2){const body=await readBody(req);await store.deleteScreen(parts[1],{expectedRevision:body.expectedRevision});respond(res,200,{deleted:true});return true;}
