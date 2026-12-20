@@ -1,4 +1,5 @@
 "use client";
+import {useState} from "react";
 import type {PulseData,PulseEvent} from "@/services/pulse-model";
 import {eventHypothesis} from "@/services/pulse-model";
 import {eventNotices,observedThemes,relatedCases,scenarioBranches,type IntelligenceData} from "@/services/intelligence-model";
@@ -9,7 +10,9 @@ function Section({title,description,children,id,wide=false}:{title:string;descri
  return <section id={id} className={"pulse-card intel-panel"+(wide?" intel-wide":"")}><div className="pulse-card-head"><div><h2>{title}</h2><p>{description}</p></div></div>{children}</section>;
 }
 export default function PulseIntelligence({data,intelligence,event,onSelect,marketReads,benchmark,crisis,desk}:{data:PulseData;intelligence:IntelligenceData;event?:PulseEvent;onSelect:(event:PulseEvent)=>void;marketReads:boolean;benchmark:boolean;crisis:string|null;desk:string|null}){
- const located=data.events.filter(e=>e.location).slice(0,100),themes=observedThemes(data),themeMax=Math.max(1,...themes.map(t=>Math.max(t.current,t.prior)));
+ const [layer,setLayer]=useState("all"),[pathId,setPathId]=useState("");
+ const geoProviders=Array.from(new Set(data.events.filter(e=>e.location).map(e=>e.provider)));
+ const located=data.events.filter(e=>e.location&&(layer==="all"||e.provider===layer)).slice(0,100),themes=observedThemes(data),themeMax=Math.max(1,...themes.map(t=>Math.max(t.current,t.prior)));
  const oldId=event?.id.startsWith("official-events|")?event.id.split("|").slice(2).join("|"):null;
  const paths=event?oldId?intelligence.paths.filter(p=>p.originId==="event:"+oldId):[]:intelligence.paths;
  const cases=relatedCases(event,intelligence.cases),notices=eventNotices(data);
@@ -17,22 +20,23 @@ export default function PulseIntelligence({data,intelligence,event,onSelect,mark
  const ready=data.rows.filter(r=>r.status==="READY"),earlyHits=intelligence.early.filter(r=>r.eligible&&r.status==="INVESTIGATE_OBSERVED_ACTIVITY");
  const v=intelligence.validationCounts;
  return <div className="intel-grid">
-   <Section id="global-impact" title="Global Event Impact Map" description="Captured source coordinates • equirectangular geographic grid" wide>
+   <Section id="global-impact" title="Global Event Impact Map" description="Natural Earth land outlines • captured provider coordinates" wide>
+     <label className="intel-map-layer">Event layer <select value={layer} onChange={e=>setLayer(e.target.value)}><option value="all">All mapped providers</option>{geoProviders.map(p=><option key={p}>{p}</option>)}</select></label>
      <div className="intel-map" role="group" aria-label="Global longitude and latitude event plot">
        <span className="intel-map-n">90° N</span><span className="intel-map-s">90° S</span><span className="intel-map-w">180° W</span><span className="intel-map-e">180° E</span><span className="intel-equator">Equator</span>
-       {located.map(e=><button key={e.id} className="intel-pin" type="button" title={e.title} aria-label={"Select event: "+e.title} aria-pressed={event?.id===e.id} style={{left:(e.location![0]+180)/360*100+"%",top:(90-e.location![1])/180*100+"%"}} onClick={()=>onSelect(e)} />)}
+       {located.map(e=><button key={e.id} className="intel-pin" data-provider={e.provider} type="button" title={e.title} aria-label={"Select event: "+e.title} aria-pressed={event?.id===e.id} style={{left:(e.location![0]+180)/360*100+"%",top:(90-e.location![1])/180*100+"%"}} onClick={()=>onSelect(e)} />)}
        {!located.length&&<div className="intel-map-empty"><strong>No geolocated observations</strong><span>Captured provider coordinates will appear here.</span></div>}
      </div>
-     <div className="intel-map-meta"><span>{located.length} mapped • {data.events.filter(e=>!e.location).length} without coordinates in returned archive</span><span>Markers indicate locations, not damage extent or financial impact.</span></div>
+     <div className="intel-map-meta"><span>Natural Earth public-domain 1:110m land</span><span>{located.length} mapped • {data.events.filter(e=>!e.location).length} without coordinates in returned archive</span><span>Markers indicate locations, not damage extent or financial impact.</span></div>
      {located.length>0&&<div className="intel-map-list">{located.slice(0,8).map(e=><button type="button" key={e.id} onClick={()=>onSelect(e)} aria-pressed={event?.id===e.id}>{e.title} <small>{e.provider}</small></button>)}</div>}
    </Section>
    <Section id="causal-network" title="Dynamic Causal Network" description="Source-linked candidate paths • proof gates remain open" wide>
-     {paths.length?<div className="intel-paths">{paths.slice(0,8).map(p=><article key={p.id} className="intel-network"><div><small>Origin observation</small><strong>{p.origin}</strong></div><span aria-hidden="true">→</span><div><small>Candidate facility</small><strong>{p.site||"Not identified"}</strong></div><span aria-hidden="true">→</span><div><small>Issuer relationship</small><strong>{p.issuer||"No captured link"}</strong></div><p>{p.method.replaceAll("_"," ")} · {p.linkStatus.replaceAll("_"," ")}</p><p>{p.description}</p><p className="intel-proof">{p.openGates.length} open proof gates{p.openGates.length?": "+p.openGates.join(", ").replaceAll("_"," "):""}</p></article>)}</div>:<Empty>{intelligence.graphAvailable?(event?"No captured path for the selected event in the returned graph.":"No candidate exposure paths available."):"Exposure graph unavailable."}</Empty>}
+     {paths.length?<div className="intel-paths">{paths.slice(0,8).map(p=><article key={p.id} className="intel-network"><button className="intel-path-toggle" type="button" aria-expanded={pathId===p.id} onClick={()=>setPathId(pathId===p.id?"":p.id)}>Inspect candidate {p.id.slice(0,8)}</button><div><small>Origin observation</small><strong>{p.origin}</strong></div><span aria-hidden="true">→</span><div><small>Candidate facility</small><strong>{p.site||"Not identified"}</strong></div><span aria-hidden="true">→</span><div><small>Issuer relationship</small><strong>{p.issuer||"No captured link"}</strong></div><p>{p.method.replaceAll("_"," ")} · {p.linkStatus.replaceAll("_"," ")}</p>{pathId===p.id&&<p>{p.description}</p>}<p className="intel-proof">{p.openGates.length} open proof gates{p.openGates.length?": "+p.openGates.join(", ").replaceAll("_"," "):""}</p></article>)}</div>:<Empty>{intelligence.graphAvailable?(event?"No captured path for the selected event in the returned graph.":"No candidate exposure paths available."):"Exposure graph unavailable."}</Empty>}
      <p className="pulse-disclaimer">{intelligence.graphPartial?"Graph projection is truncated; further paths may exist. ":""}Paths are search leads, not verified causation, ownership, damage, materiality, or a return forecast.</p>
    </Section>
    <Section id="heatmaps" title="Market & Sector Heatmaps" description="Split-adjusted price changes between available completed IEX daily bars" wide>
      <div className="intel-heatmap">{intelligence.heatmap.map(r=><div key={r.symbol} className="intel-heat" data-state={r.change===null?"missing":r.change>0?"up":r.change<0?"down":"flat"} style={{"--strength":r.change===null?0:Math.min(Math.abs(r.change)/3,1)} as React.CSSProperties}><strong>{r.symbol}</strong><span>{r.label}</span><b>{r.change===null?"—":(r.change>0?"+":"")+r.change.toFixed(2)+"%"}</b><small>{r.change===null?"Unavailable":r.asOf}</small></div>)}</div>
-     <p className="pulse-disclaimer">{marketReads?"ETF proxies; not constituent performance or verified exposure. Missing and truncated bars are not filled.":"Enable licensed market reads on the local workstation to retrieve completed bars."}</p>
+     <p className="pulse-disclaimer">{marketReads?"ETF proxies plus a fixed eight-company sample; not full constituent coverage or verified exposure. Missing and truncated bars are not filled.":"Enable licensed market reads on the local workstation to retrieve completed bars."}</p>
    </Section>
    <Section id="trends" title="Emerging Trend Radar" description="Returned archive observations • by qualitative research theme">
      {themes.length?<div className="intel-themes">{themes.map(t=><article key={t.theme}><strong>{t.theme}</strong><small>{t.providers} distinct source labels</small><div><span>Last 7 days</span><i style={{width:100*t.current/themeMax+"%"}}/><b>{t.current}</b></div><div><span>Prior 7 days</span><i className="prior" style={{width:100*t.prior/themeMax+"%"}}/><b>{t.prior}</b></div></article>)}</div>:<Empty>No eligible captured observations in the two windows.</Empty>}

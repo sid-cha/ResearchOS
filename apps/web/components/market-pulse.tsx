@@ -1,14 +1,16 @@
 "use client";
 import {useEffect,useState} from "react";
+import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {eventHypothesis,type PulseData} from "@/services/pulse-model";
+import PulsePhase2 from "@/components/pulse-phase2";
 import PulseIntelligence from "@/components/pulse-intelligence";
 import type {IntelligenceData} from "@/services/intelligence-model";
 
 function when(value:string){return new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeStyle:"short",timeZone:"America/New_York"}).format(new Date(value))+" ET";}
-export default function MarketPulse({data,intelligence,marketReads,benchmark,radar,evidence,atlas,crisis,desk}:{data:PulseData;intelligence:IntelligenceData;marketReads:boolean;benchmark:boolean;radar:string|null;evidence:string|null;atlas:string|null;crisis:string|null;desk:string|null}){
+export default function MarketPulse({data,intelligence,marketReads,benchmark,radar,evidence,atlas,crisis,desk,asOf,invalidCutoff,phase2}:{asOf:string|null;invalidCutoff:boolean;phase2:unknown;data:PulseData;intelligence:IntelligenceData;marketReads:boolean;benchmark:boolean;radar:string|null;evidence:string|null;atlas:string|null;crisis:string|null;desk:string|null}){
  const router=useRouter();
- useEffect(()=>{if(benchmark||(data.eventStatus!=="available"&&data.evaluationStatus!=="available"))return;const timer=setInterval(()=>{if(document.visibilityState==="visible")router.refresh();},30000);return()=>clearInterval(timer);},[router,data.eventStatus,data.evaluationStatus,benchmark]);
+ useEffect(()=>{if(benchmark||asOf||(data.eventStatus!=="available"&&data.evaluationStatus!=="available"))return;const timer=setInterval(()=>{if(document.visibilityState==="visible")router.refresh();},30000);return()=>clearInterval(timer);},[router,data.eventStatus,data.evaluationStatus,benchmark,asOf]);
  const [filter,setFilter]=useState("all"),[selected,setSelected]=useState(data.events[0]?.id??"");
  const providers=Array.from(new Set(data.events.map(e=>e.provider))).sort();
  const shown=data.events.filter(e=>filter==="all"||e.provider===filter);
@@ -21,6 +23,7 @@ export default function MarketPulse({data,intelligence,marketReads,benchmark,rad
  const max=Math.max(1,...counts.map(x=>x.count));
  return <main className="pulse-page">
   <div className="pulse-header"><div><p className="pulse-kicker"><i/> MARKET INTELLIGENCE</p><h1>Market Pulse</h1><p>Track global events, their economic transmission and emerging market signals.</p></div><div className="pulse-header-actions"><span className="pulse-status"><i data-live={data.transportStatus==="streaming"}/>{data.transportStatus==="streaming"?"Streaming IEX":"Market feed "+data.transportStatus}</span><button type="button" onClick={()=>router.refresh()}>Refresh <span aria-hidden="true">↻</span></button></div></div>
+  <div className="pulse-card pulse-playback"><form method="GET"><label>Historical playback (UTC) <input type="datetime-local" name="asOf" required defaultValue={asOf?.slice(0,16)}/></label><button type="submit">Replay as of cutoff</button>{asOf&&<Link href="/">Return to current observations</Link>}</form>{invalidCutoff&&<p role="alert">Invalid or future cutoff; no historical data loaded.</p>}{asOf&&<p>Historical archive as of {asOf}. Current market, outcome review and alert data are suppressed to prevent look-ahead.</p>}</div>
   <section className="pulse-metrics" aria-label="Data coverage">
    <article><span>Captured event observations</span><strong>{data.eventStatus==="available"?data.events.length:"—"}</strong><small>{data.eventStatus==="available"?(data.partial?"Partial source coverage":"Local captured sources"):"Archive unavailable"}</small></article>
    <article><span>Active evaluation coverage</span><strong>{data.evaluationStatus==="available"?ready.length+" / "+data.rows.length:"—"}</strong><small>Ready completed-bar evaluations</small></article>
@@ -52,6 +55,7 @@ export default function MarketPulse({data,intelligence,marketReads,benchmark,rad
     <p className="pulse-disclaimer">Counts describe captured records, not risk severity, likelihood or market impact.</p>
    </section>
   </div>
+  <PulsePhase2 phase2={phase2} event={event} cutoff={asOf} marketReads={marketReads}/>
   <PulseIntelligence data={data} intelligence={intelligence} event={event} onSelect={e=>{setFilter("all");setSelected(e.id);}} marketReads={marketReads} benchmark={benchmark} crisis={crisis} desk={desk}/>
  </main>;
 }

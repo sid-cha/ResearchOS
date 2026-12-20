@@ -28,7 +28,18 @@ with sync_playwright() as p:
         for heading in ["Global Event Impact Map", "Dynamic Causal Network", "Market & Sector Heatmaps", "Emerging Trend Radar", "Forward Scenario Engine", "Precursor & Early-Warning Monitor", "Historical Analogue Visualizer", "Market Briefing", "Prediction Accuracy Tracker", "Event-Driven Alerts"]:
             expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
         expect(page.get_by_text("No geolocated observations", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="Evidence & Research Operations", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="Replay as of cutoff")).to_be_visible()
+        expect(page.get_by_role("combobox", name="Event layer")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        page.goto(web + "/?asOf=2026-01-01T00%3A00", wait_until="domcontentloaded")
+        expect(page.get_by_role("heading", name="Historical knowledge boundary")).to_be_visible()
+        expect(page.get_by_text("Historical archive as of", exact=False)).to_be_visible()
+        assert not page.get_by_role("button", name="Create alert rule").is_visible()
+        page.goto(web, wait_until="domcontentloaded")
+        if width <= 700:
+            page.get_by_role("button", name="Workspaces", exact=True).click()
+        nav = page.get_by_role("navigation", name="Workspaces", exact=True)
         nav.get_by_role("button", name="Investigations", exact=False).click()
         nav.get_by_role("link", name="Investigations", exact=True).click()
         page.get_by_role("heading", name="Investigations", exact=True).wait_for()

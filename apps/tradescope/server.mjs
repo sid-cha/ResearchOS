@@ -1,3 +1,4 @@
+import {createPulsePipeline,createPulsePhase2Api} from './lib/pulse-pipeline.mjs';
 import {createPostgresPortfolioStore} from './lib/portfolio-postgres.mjs';
 import {hostedBoundary} from './lib/hosted-boundary.mjs';
 import {createPortfolioLedger,portfolioHistory} from './lib/portfolio-ledger.mjs';
@@ -264,11 +265,12 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   investigationEdits:investigationWriteDatabase?async scope=>
    createPostgresInvestigationStore(await privateDatabasePool(investigationWriteDatabase,false),scope,{requireActive:true}):undefined
  });
+ const persistentStream=['127.0.0.1','localhost','::1'].includes(HOST)&&process.env.MARKET_CONTINUOUS_STREAM_ENABLED==='1'&&process.env.MARKET_CAPTURE_RIGHTS_CONFIRMED==='true';
  const capture=captureService||createMarketCapture({stream:marketStream,
   dir:process.env.MARKET_CAPTURE_PATH||path.join(ROOT,'.local-data','market-captures'),
   enabled:process.env.MARKET_CAPTURE_ENABLED==='true'&&['127.0.0.1','localhost','::1'].includes(HOST),
   rightsAcknowledged:process.env.MARKET_CAPTURE_RIGHTS_CONFIRMED==='true',
-  onIdle:()=>{if(delivery.getClientCount()===0)marketStream.stop();}
+  onIdle:()=>{if(!persistentStream&&delivery.getClientCount()===0)marketStream.stop();}
  });
  const liveLocal=['127.0.0.1','localhost','::1'].includes(HOST);
  const livePersistence=liveLocal&&process.env.MARKET_SIGNAL_HISTORY_ENABLED==='1'&&process.env.MARKET_CAPTURE_RIGHTS_CONFIRMED==='true';
@@ -276,7 +278,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   backfill:liveLocal&&process.env.MARKET_BACKFILL_ENABLED==='1'?sharedSources.recoveryBars:null,
   signalStore:createLiveSignalStore({filename:livePersistence?path.join(ROOT,'.local-data','live-signal-history.json'):null})});
  const workspaceApi=createWorkspaceApi({evaluation:liveEvaluation,stream:marketStream,providers:defaultProviderControl,company:createCompanyWorkspace({market:defaultMarketHub,sources:sharedSources})});
- const delivery=createMarketDelivery({...deliveryOptions,stream:marketStream,keepAlive:()=>capture.isRecording()});
+ const delivery=createMarketDelivery({...deliveryOptions,stream:marketStream,keepAlive:()=>persistentStream||capture.isRecording()});
  const captureApi=createMarketCaptureApi({service:capture,host:HOST});
  const globalEventApi=createGlobalEventApi({collector:globalEvents,host:HOST});
  const researchLocal=['127.0.0.1','localhost','::1'].includes(HOST);
@@ -378,6 +380,8 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   enabled:['127.0.0.1','localhost','::1'].includes(HOST)
  });
  const handleDynamicExposure=createDynamicExposureApi({service:dynamicExposure});
+ const pulsePipeline=createPulsePipeline({filename:process.env.PULSE_PIPELINE_STORE_PATH||path.join(researchDirectory,'pulse-pipeline.json'),collector:globalEvents,exposureView:query=>dynamicExposure.view(query),enabled:researchLocal&&process.env.PULSE_PIPELINE_ENABLED==='1'});
+ const pulsePhase2=createPulsePhase2Api({host:HOST,pipeline:pulsePipeline,collector:globalEvents,sources:sharedSources,desk:researchDesk,validation,providerProbe:id=>defaultProviderControl.probe(id),marketEnabled:researchLocal&&process.env.PULSE_MARKET_RESEARCH_ENABLED==='1'});
  const overviewApi=createResearchOverviewApi({host:HOST,globalEvents,corporatePrecursor,mechanismRadar,climateNumeric,dynamicExposure,validation});
  const handleCases=createCaseApi({store:caseStore}),handleAssistant=createAssistantApi({store:caseStore});
  const server=http.createServer(async(req,res)=>{
@@ -390,6 +394,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
     if(!u.pathname.startsWith('/api/private-research/')){try{localRequest(req,HOST);}catch{json(res,403,{error:'Local workstation host and origin required'});return;}}
     if(await localWorkflow(req,res,u))return;
     if(await overviewApi(req,res,u))return;
+    if(await pulsePhase2(req,res,u))return;
     if(await holdingsApi(req,res,u))return;
     if(await workspaceApi(req,res,u))return;
     if(delivery.handle(req,res,u))return;
@@ -470,7 +475,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
  // Close delivery before HTTP shutdown because SSE connections are long-lived.
  server.closeMarketData=()=>delivery.close();
  server.closeCapture=()=>capture.close();
- server.closeGlobalEvents=()=>globalEvents.close?.();
+ server.closeGlobalEvents=async()=>{await pulsePipeline.close();await globalEvents.close?.();};
  server.closeAgentDesk=()=>researchDesk.close?.();
  server.closeAgentValidation=()=>validation.close?.();
  server.closeOutcomeEvidence=()=>officialArchive.close?.();
@@ -484,14 +489,14 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
  server.closeClimateNumeric=()=>climateNumeric.close?.();
  server.closeSourceMonitor=()=>sourceMonitor.close?.();
  server.closeResearch=()=>{researchApi.close?.();commodityWorkbench.close?.();};
- server.once('listening',async()=>{macroReleases.start();try{globalEvents.start?.();}catch{console.error('Global event collector could not start.');}
+ server.once('listening',async()=>{pulsePipeline.start();if(persistentStream)marketStream.start();macroReleases.start();try{globalEvents.start?.();}catch{console.error('Global event collector could not start.');}
   try{await researchApi.start?.();}catch{console.error('Local research monitoring could not start; check the monitor store.');}
   try{await commodityWorkbench.start?.();}catch{console.error('Local commodity pilot scheduler could not start; check its store.');}
   try{await sourceMonitor.start();}catch{console.error('Local source monitoring did not start; inspect private journal and opt-in settings.');}});
  server.once('close',()=>{
   for(const pending of readPools.values())void pending.then(pool=>pool.end()).catch(()=>console.error('Private workspace database shutdown failed'));
  });
- server.once('close',()=>{macroReleases.close();liveEvaluation.close();delivery.close();void capture.close();void globalEvents.close?.();void researchDesk.close?.();void validation.close?.();void officialArchive.close?.();void facilityService.close?.();void relationshipService.close?.();void entityGraphService.close?.();void hazardService.close?.();void shakeMapService.close?.();void corporatePrecursor.close?.();void mechanismRadar.close?.();void climateNumeric.close?.();void sourceMonitor.close?.();server.closeResearch();});
+ server.once('close',()=>{void pulsePipeline.close();macroReleases.close();liveEvaluation.close();delivery.close();void capture.close();void globalEvents.close?.();void researchDesk.close?.();void validation.close?.();void officialArchive.close?.();void facilityService.close?.();void relationshipService.close?.();void entityGraphService.close?.();void hazardService.close?.();void shakeMapService.close?.();void corporatePrecursor.close?.();void mechanismRadar.close?.();void climateNumeric.close?.();void sourceMonitor.close?.();server.closeResearch();});
  return server;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

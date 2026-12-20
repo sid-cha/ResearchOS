@@ -26,3 +26,6 @@ test('missing data, inadequate coverage, invalid chronology and outcome agreemen
  assert.equal(r.early[0].status,'ABSTAIN_COVERAGE');assert.equal(r.early[0].count,null);assert.equal(r.validationCounts.agreed,1);assert.ok(Math.abs(r.horizons[0].skill-.2)<1e-9);assert.equal(r.horizons[1].skill,null);
  assert.deepEqual(normalizeIntelligence({benchmark:{validationAcceptance:{...fixture,partialHistory:true}}}).horizons,[]);
 });
+test('phase 2 company heatmap stays blank without licensed source rows',()=>{
+ const r=normalizeHeatmap(null,null,null);assert.equal(r.length,22);assert.equal(r.find(x=>x.symbol==='NVDA').change,null);
+});

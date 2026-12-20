@@ -71,7 +71,7 @@ export function normalizeEonet(payload){
  for(const e of payload.events.slice(0,150)){
   const id=strId(e?.id);if(!id)continue;
   const category=Array.isArray(e.categories)?e.categories.map(x=>clean(x?.id||x?.title,32)).filter(Boolean):[];
-  const latest=Array.isArray(e.geometry)?e.geometry.filter(x=>iso(x?.date)).at(-1):null;
+  const latest=Array.isArray(e.geometry)?e.geometry.filter(x=>iso(x?.date)).reduce((latest,entry)=>!latest||Date.parse(entry.date)>Date.parse(latest.date)?entry:latest,null):null;
   const point=latest?.type==='Point'&&Array.isArray(latest.coordinates)?
    validCoord(latest.coordinates[0],latest.coordinates[1]):null;
   const type=category.includes('wildfires')?'WILDFIRE':category.includes('severeStorms')?'SEVERE_STORM':
