@@ -8,7 +8,7 @@ async function request(path,body){
   const data=await response.json();return {http:response.status,data};
  }catch{return {http:null,data:null};}
 }
-const probes=await Promise.all(['alpaca','gdelt','federal-register','usgs-earthquakes','nasa-eonet','faa-nas'].map(async id=>{
+const probes=await Promise.all(['alpaca','gdelt','federal-register','usgs-earthquakes','nasa-eonet','faa-nas','nws-alerts'].map(async id=>{
  const {http,data}=await request('/api/v1/data/probe',{id});
  return {id,http,status:data?.status||'UNAVAILABLE',failureCategory:data?.failureCategory||null,observationDate:data?.observationDate??null,observedRecords:data?.observedRecords??null};
 }));

@@ -91,7 +91,7 @@ async function investigationEdit(req,store,id,owner){
 
 export function createPrivateWorkspaceApi({
  policyPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_POLICY,
- auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies,investigations,investigationEdits,investigationEvidence,sharedResearch,researchRuns,researchOperations,researchOperationsWrite,portfolioReads,portfolioWrites
+ auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies,investigations,investigationEdits,investigationEvidence,sharedResearch,researchRuns,researchOperations,researchOperationsWrite,portfolioReads,portfolioWrites,pulseAlertReads,pulseAlertWrites
 }={}) {
  let activeReads=0;
  const audit=auditPath?createPrivateWorkspaceAudit(auditPath):null;
@@ -109,6 +109,14 @@ export function createPrivateWorkspaceApi({
    const principal=workspacePrincipalAt(await loadPrivateWorkspacePolicy(policyPath),token,now());
    if(!principal){unauthorized();return true;}
    const route=url.pathname.slice(prefix.length);
+   if(route==='pulse-alerts'){
+    if(url.searchParams.size){reply(res,400,{error:'No alert query parameters accepted'});return true;}
+    const read=req.method==='GET',write=req.method==='POST',factory=read?pulseAlertReads:write?pulseAlertWrites:null;
+    if(!factory||!principal.scopes.has(read?'pulse-alert-read':'pulse-alert-write')){reply(res,403,{error:'Pulse alert permission required'});return true;}
+    const store=await factory({workspaceId:principal.workspaceId,ownerId:principal.pulseAlertOwnerId});
+    try{const body=read?await store.snapshot():await store.mutate(await privateJson(req));reply(res,200,body);return true;}
+    catch(e){if([400,404,409,413,415,503].includes(e.status)){reply(res,e.status,{error:e.message});return true;}throw e;}
+   }
    if(route==='portfolio'){
     if(url.searchParams.size){reply(res,400,{error:'No portfolio query parameters accepted'});return true;}
     const read=req.method==='GET',write=req.method==='POST';

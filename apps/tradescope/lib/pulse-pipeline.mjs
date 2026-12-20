@@ -1,3 +1,5 @@
+import {runCrisisStudies} from './crisis-event-study.mjs';
+import {evaluateScenarioCalibration} from './scenario-calibration.mjs';
 // Local single-writer processing journal. No automatic investment actions or external delivery.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -65,9 +67,9 @@ export async function precursorReplay({collector,asOf,windows=12}){
 }
 // Only prospectively registered, independently verified outcomes can qualify a calibration dataset.
 export async function calibrationReadiness(validation){
- try{const d=await validation.datasetRows({});const rows=Array.isArray(d.rows)?d.rows:[];const verified=rows.filter(r=>r.groundTruthVerified===true&&r.reviewerIdentityVerified===true&&r.sourceDocumentSemanticsVerified===true&&iso(r.registeredAt)&&iso(r.horizonEndsAt)&&iso(r.reviewCompletedAt)&&Date.parse(r.registeredAt)<Date.parse(r.horizonEndsAt)&&Date.parse(r.horizonEndsAt)<=Date.parse(r.reviewCompletedAt));return {status:verified.length?"ABSTAIN_INDEPENDENT_HOLDOUT_REQUIRED":"ABSTAIN_UNVERIFIED_OUTCOMES",registeredRows:rows.length,verifiedRows:verified.length,probability:null,reason:"Prospective probability records, independent chronology, calibration and holdout qualification required."};}catch{return {status:"ABSTAIN_DATASET_UNAVAILABLE",registeredRows:null,verifiedRows:null,probability:null};}
+ try{const d=await validation.datasetRows({});const rows=Array.isArray(d.rows)?d.rows:[];const verified=rows.filter(r=>r.groundTruthVerified===true&&r.reviewerIdentityVerified===true&&r.sourceDocumentSemanticsVerified===true&&iso(r.registeredAt)&&iso(r.horizonEndsAt)&&iso(r.reviewCompletedAt)&&Date.parse(r.registeredAt)<Date.parse(r.horizonEndsAt)&&Date.parse(r.horizonEndsAt)<=Date.parse(r.reviewCompletedAt));return {status:verified.length?"ABSTAIN_INDEPENDENT_HOLDOUT_REQUIRED":"ABSTAIN_UNVERIFIED_OUTCOMES",registeredRows:rows.length,verifiedRows:verified.length,holdout:evaluateScenarioCalibration(rows),probability:null,reason:"Prospective probability records, independent chronology, calibration and holdout qualification required."};}catch{return {status:"ABSTAIN_DATASET_UNAVAILABLE",registeredRows:null,verifiedRows:null,probability:null};}
 }
-export function createPulsePhase2Api({host,pipeline,collector,sources,desk,validation,earthquakes=createEarthquakeResearch(),entitlements=checkAlpacaEntitlements,providerProbe=null,marketEnabled=false}){
+export function createPulsePhase2Api({host,pipeline,collector,sources,desk,validation,earthquakes=createEarthquakeResearch(),entitlements=checkAlpacaEntitlements,providerProbe=null,longHistory=null,marketEnabled=false}){
  const prefix='/api/v1/local/pulse/';let busy=false;
  return async(req,res,u)=>{if(!u.pathname.startsWith(prefix))return false;let code=200,data;
   try{localRequest(req,host);const route=u.pathname.slice(prefix.length);
@@ -80,6 +82,7 @@ export function createPulsePhase2Api({host,pipeline,collector,sources,desk,valid
      else if(route==='study'&&marketEnabled&&Object.keys(b).every(k=>['eventId','symbol'].includes(k)))data=await historicalPulseStudy({collector,sources,...b});
      else if(route==='precursor-replay'&&Object.keys(b).every(k=>['asOf','windows'].includes(k)))data=await precursorReplay({collector,...b});
      else if(route==='analogues'&&Object.keys(b).length===1&&eventID(b.eventId)&&b.eventId.startsWith('USGS:')){await collector.detail(b.eventId);data=await earthquakes.findAnalogues({eventId:b.eventId.slice(5),limit:5});}
+     else if(route==='crisis-studies'&&marketEnabled&&Object.keys(b).length===0)data=await runCrisisStudies({sources,longHistory});
      else if(route==='gdelt-probe'&&providerProbe&&Object.keys(b).length===0)data=await providerProbe('gdelt');
      else if(route==='entitlements'&&marketEnabled&&Object.keys(b).length===0)data=await entitlements();
      else throw fail('Unsupported or disabled pulse operation',400);

@@ -123,6 +123,14 @@ async function boundedJson(url,{fetchImpl=globalThis.fetch,timeoutMs=8000,maxByt
  }catch(e){if(e?.status)throw e;if(e?.name==='AbortError'||e?.name==='TimeoutError')throw error('Provider timed out',504);throw diagnostic('Provider request failed',502,{diagnostic:'NETWORK_FAILURE'});}
  finally{clearTimeout(timer);}
 }
+// Official NWS active alerts diagnostic; sample is US-only, not a complete global feed.
+export async function probeNwsAlerts({fetchImpl=globalThis.fetch}={}){
+ const r=await boundedJson('https://api.weather.gov/alerts/active?status=actual&message_type=alert&limit=50',{fetchImpl,maxBytes:2200000});
+ if(r?.type!=='FeatureCollection'||!Array.isArray(r.features)||r.features.length>50||
+    r.features.some(f=>f?.type!=='Feature'||typeof f.properties?.id!=='string'||!iso(f.properties?.sent)))
+  throw Object.assign(error('Unexpected NWS alert schema',502),{diagnostic:'SCHEMA_MISMATCH'});
+ return {count:r.features.length,observationDate:r.features.map(f=>iso(f.properties.sent).slice(0,10)).sort().at(-1)??null};
+}
 export function createGlobalEventAdapters({fetchImpl=globalThis.fetch,faaLive=createFaaLiveService({fetchImpl})}={}){
  return Object.freeze({
   USGS:async()=>normalizeUsgs(await boundedJson(GLOBAL_EVENT_SOURCES[0].url,{fetchImpl})),

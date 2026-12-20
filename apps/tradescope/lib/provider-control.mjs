@@ -11,6 +11,7 @@ const SOURCES=Object.freeze([
  {id:'usgs-earthquakes',label:'USGS recent earthquakes',config:[],area:'Events',method:'Official API'},
  {id:'nasa-eonet',label:'NASA EONET open events',config:[],area:'Events',method:'Official API'},
  {id:'faa-nas',label:'FAA airport advisories',config:[],area:'Events',method:'Official API'},
+ {id:'nws-alerts',label:'NOAA NWS active US weather alerts (sample)',config:[],area:'Events',method:'Official API'},
  {id:'federal-register',label:'Federal Register documents',config:[],area:'Events',method:'Open API'},
  {id:'noaa-cpc',label:'NOAA CPC ENSO discussion',config:[],area:'Climate',method:'Public archive'},
  {id:'nasa-power',label:'NASA POWER monthly weather',config:[],area:'Climate',method:'Public API'},
