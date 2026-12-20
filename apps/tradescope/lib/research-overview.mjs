@@ -32,12 +32,12 @@ export function createResearchOverviewApi({host,globalEvents,corporatePrecursor,
   if(!u.pathname.startsWith(prefix)||!['radar','exposure','validation'].includes(op))return false;
   let status=200,data;try{
    localRequest(req,host);if(req.method!=='GET')throw fail('Read only',405);
-   const allowed=op==='radar'?['asOf']:op==='exposure'?['asOf','themeId']:[];
+   const allowed=op==='radar'?['asOf']:op==='exposure'?['asOf','themeId','symbol']:[];
    if([...u.searchParams.keys()].some(k=>!allowed.includes(k)||u.searchParams.getAll(k).length!==1))throw fail('Invalid query');
    const asOf=u.searchParams.get('asOf')||null;
    if(op==='radar')data=await researchRadar({globalEvents,corporatePrecursor,mechanismRadar,climateNumeric,asOf});
    else if(op==='validation')data={schemaVersion:1,...await validation.report()};
-   else {const graph=await dynamicExposure.view({asOf,themeId:u.searchParams.get('themeId')||null});const paths=graph.paths.slice(0,50),ids=new Set(paths.flatMap(p=>[p.originNodeId,p.siteNodeId,p.issuerNodeId]).filter(Boolean));data={schemaVersion:1,asOf:graph.asOf,metrics:graph.metrics,replayDigest:graph.replayDigest,antiAgent:graph.antiAgent,paths,nodes:(graph.nodes||[]).filter(n=>ids.has(n.id)).map(n=>({id:n.id,title:n.title,type:n.type,proofStatus:n.proofStatus})),partial:graph.paths.length>50};}
+   else {const graph=await dynamicExposure.view({asOf,themeId:u.searchParams.get('themeId')||null});const symbol=u.searchParams.get('symbol');if(symbol&&!/^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol))throw fail('Invalid issuer symbol');const candidates=symbol?graph.paths.filter(p=>graph.nodes.some(n=>n.id===p.issuerNodeId&&Array.isArray(n.tickers)&&n.tickers.includes(symbol))):graph.paths;const paths=candidates.slice(0,50),ids=new Set(paths.flatMap(p=>[p.originNodeId,p.siteNodeId,p.issuerNodeId]).filter(Boolean));data={schemaVersion:1,asOf:graph.asOf,metrics:graph.metrics,replayDigest:graph.replayDigest,antiAgent:graph.antiAgent,paths,nodes:(graph.nodes||[]).filter(n=>ids.has(n.id)).map(n=>({id:n.id,title:n.title,type:n.type,proofStatus:n.proofStatus})),partial:candidates.length>50,...(symbol?{symbol}: {})};}
   }catch(e){status=[400,403,405,409,503].includes(e.status)?e.status:503;data={error:status===503?'Local research archive unavailable':e.message};}
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));return true;
  };

@@ -12,7 +12,8 @@ with sync_playwright() as p:
         page.goto(legacy + "/market-hub.html#portfolio", wait_until="domcontentloaded")
         nav = page.get_by_role("navigation", name="Workspaces", exact=True)
         nav.wait_for()
-        assert nav.get_by_role("link").all_text_contents() == expected
+        assert nav.locator("details > summary").all_text_contents() == expected
+        assert nav.locator("details[open]").count() == 1
         assert page.locator("#portfolioRisk").evaluate("(e) => e.open")
         page.locator("#journalReload").click()
         expect(page.locator("#journalSummary")).to_contain_text("Revision")
@@ -24,6 +25,19 @@ with sync_playwright() as p:
         assert len(nav.get_by_role("button").all()) == 7
         assert nav.evaluate("(e) => getComputedStyle(e).flexDirection === 'column'")
         expect(page.get_by_role("heading", name="Market Pulse", exact=True)).to_be_visible()
+        assert nav.locator("button[aria-expanded=true]").count() == 0
+        nav.get_by_role("button", name="Markets", exact=False).click()
+        expect(nav.get_by_role("link", name="Company Explorer")).to_be_visible()
+        nav.get_by_role("button", name="Markets", exact=False).click()
+        assert not nav.get_by_role("link", name="Company Explorer").is_visible()
+        assert page.get_by_role("region", name="Company research results").count() == 0
+        page.get_by_role("searchbox", name="Research a company").fill("NVIDIA")
+        page.get_by_role("button", name="Run research", exact=True).click()
+        expect(page.get_by_role("heading", name="NVIDIA NVDA")).to_be_visible(timeout=30000)
+        expect(page.get_by_text("DISABLED", exact=True).first).to_be_visible()
+        page.get_by_role("button", name="Clear research").click()
+        assert page.get_by_role("heading", name="NVIDIA NVDA").count() == 0
+
         expect(page.get_by_role("heading", name="What could happen next?")).to_be_visible()
         for heading in ["Global Event Impact Map", "Dynamic Causal Network", "Market & Sector Heatmaps", "Emerging Trend Radar", "Forward Scenario Engine", "Precursor & Early-Warning Monitor", "Historical Analogue Visualizer", "Market Briefing", "Prediction Accuracy Tracker", "Event-Driven Alerts"]:
             expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()

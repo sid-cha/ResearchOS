@@ -183,6 +183,12 @@ export function createResearchApi({filename,sources=makeSources(),store=createRe
    const resource=url.pathname.slice('/api/research/'.length),parts=resource.split('/'),method=req.method;
    if(method==='GET'&&resource==='catalog'){const catalog=researchCatalog();respond(res,200,registeredUniverse?{...catalog,screenInstruments:await registeredUniverse.listInstruments()}:catalog);return true;}
    if(method==='GET'&&resource==='company'){respond(res,200,await company(checkedSymbol(url.searchParams.get('symbol'))));return true;}
+   if(method==='GET'&&resource==='conditions'){
+    if(url.searchParams.size!==1||url.searchParams.getAll('symbol').length!==1)throw fail('Choose a single issuer');
+    const symbol=checkedSymbol(url.searchParams.get('symbol')),record=await company(symbol);
+    const results=BUILTIN_RULES.map(rule=>({...evaluateRule(rule,{symbol,observations:record.observations,previousObservations:previousObservations(record),now:now(),mode:'LIVE'}),name:rule.name}));
+    respond(res,200,{schemaVersion:1,symbol,results,note:'Read-only research conditions; no alerts saved or trading activity.'});return true;
+   }
    if(method==='POST'&&resource==='evaluate'){const body=await readBody(req);respond(res,200,await evaluations(checkedSymbol(body.symbol)));return true;}
    if(method==='POST'&&resource==='screen'){respond(res,200,await runScreen(await readBody(req)));return true;}
    if(method==='POST'&&resource==='atlas'){respond(res,200,await atlas(await readBody(req)));return true;}
