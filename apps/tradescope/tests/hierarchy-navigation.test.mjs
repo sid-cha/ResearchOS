@@ -126,7 +126,7 @@ test('shared shell uses native links, an accessible ticker search and an always-
  vm.runInNewContext(js,{window,document,URL,URLSearchParams},{timeout:1000});
  const shell=header.inserted;
  const [row,sections]=shell.children;
- const [,primary,search,jump]=row.children;
+ const [,primary,search]=row.children;
  const [directory,content]=shell.inserted.children;
  assert.equal(primary.attributes['aria-label'],'Workspaces');
  assert.deepEqual(Array.from(primary.children,link=>link.textContent),['Markets','Intelligence','AI Research','Investigations','Quant Lab','Portfolio','Data Operations']);
@@ -136,9 +136,9 @@ test('shared shell uses native links, an accessible ticker search and an always-
  assert.equal(sections.children[0].attributes['aria-current'],'page');
  assert.equal(search.attributes.role,'search');
  assert.equal(directory.tag,'aside');
- assert.equal(jump.href,'#tradescope-tools');
+ assert.equal(directory.children[0],shell);
  assert.equal(content.id,'tradescope-content');
- const groups=directory.children[1].children;
+ const groups=directory.children[1].children[2].children;
  assert(groups.every(group=>group.tag==='section'));
  const links=groups.flatMap(group=>group.children.filter(child=>child.tag==='a'));
  assert.equal(links.length,model.tools.length);

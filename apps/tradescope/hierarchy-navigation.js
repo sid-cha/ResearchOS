@@ -215,6 +215,7 @@ for(let node=shell.nextElementSibling;node;){
 }
 frame.append(sidebar,content);
 shell.insertAdjacentElement('afterend',frame);
+sidebar.append(shell);
 let searchSequence=0;
 function navigate(event,anchor){
  const target=new URL(anchor.href,window.location.origin);
@@ -292,7 +293,9 @@ function renderDirectory(active){
   }
   list.append(section);
  }
- sidebar.replaceChildren(heading,list);
+ const catalog=create('details');catalog.className='ts-catalog-disclosure';
+ const summary=create('summary','All tools');catalog.append(summary,heading,list);
+ sidebar.replaceChildren(shell,catalog);
 }
 function workspaceViews(active,workspace,tab){
  const group=TREE.find(item=>item.id===active.group);
@@ -327,7 +330,7 @@ function render(){
    target.scrollIntoView({block:'start'});
   });
  }
- row.append(skip,primary,tickerSearch(),jump);
+ row.append(skip,primary,tickerSearch());
  shell.replaceChildren(row,workspaceViews(active,workspace,tab));
  if(tab?.related.length){
   const related=navigation(tab.label+' tools','ts-section-nav ts-related-nav');
