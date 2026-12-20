@@ -1,4 +1,4 @@
-export type PulseEvent={id:string;title:string;provider:string;category:string;observed:string;status:string;url:string|null;symbol?:string};
+export type PulseEvent={id:string;title:string;provider:string;category:string;observed:string;status:string;url:string|null;symbol?:string;location?:[number,number];revisionAt?:string;eventTime?:string};
 export type PulseRow={symbol:string;status:string;close:number|null;aboveSma20:boolean|null;relativeVolume:number|null;signals:string[];lastBarStart:string|null};
 export type PulseData={events:PulseEvent[];rows:PulseRow[];sources:{source:string;available:boolean;partial:boolean;count:number}[];eventStatus:"available"|"unavailable";evaluationStatus:"available"|"unavailable";transportStatus:string;asOf:string|null;partial:boolean};
 const text=(x:unknown,n=200)=>typeof x==="string"?x.slice(0,n):"";
@@ -10,7 +10,7 @@ export function normalizePulse(radar:unknown,evaluation:unknown):PulseData{
  const a=rec(radar),b=rec(evaluation),eventStatus=a.schemaVersion===1&&Array.isArray(a.items)?"available":"unavailable",evaluationStatus=b.schemaVersion===1&&Array.isArray(b.rows)?"available":"unavailable";
  const events=eventStatus==="available"?(a.items as unknown[]).slice(0,400).flatMap(raw=>{
   const x=rec(raw),observed=stamp(x.observed),id=text(x.id,240),title=text(x.title,300);
-  return observed&&id&&title?[{id,title,observed,provider:text(x.provider,70)||"Unknown",category:text(x.category,80)||"Other",status:text(x.status,80)||"Unverified",url:sourceLink(x.url),symbol:/^[A-Z][A-Z0-9.-]{0,11}$/.test(String(x.symbol))?String(x.symbol):undefined}]:[];
+  return observed&&id&&title?[{id,title,observed,provider:text(x.provider,70)||"Unknown",category:text(x.category,80)||"Other",status:text(x.status,80)||"Unverified",url:sourceLink(x.url),location:id.startsWith("official-events|")&&Array.isArray(x.location)&&x.location.length===2&&x.location.every(v=>typeof v==="number"&&Number.isFinite(v))&&Math.abs(x.location[0])<=180&&Math.abs(x.location[1])<=90?x.location as [number,number]:undefined,revisionAt:stamp(x.revisionAt)??undefined,eventTime:stamp(x.eventTime)??undefined,symbol:/^[A-Z][A-Z0-9.-]{0,11}$/.test(String(x.symbol))?String(x.symbol):undefined}]:[];
  }):[];
  const rows=evaluationStatus==="available"?(b.rows as unknown[]).slice(0,100).flatMap(raw=>{
   const x=rec(raw),symbol=text(x.symbol,12),status=text(x.status,40),ready=status==="READY";

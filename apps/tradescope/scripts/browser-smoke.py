@@ -25,6 +25,9 @@ with sync_playwright() as p:
         assert nav.evaluate("(e) => getComputedStyle(e).flexDirection === 'column'")
         expect(page.get_by_role("heading", name="Market Pulse", exact=True)).to_be_visible()
         expect(page.get_by_role("heading", name="What could happen next?")).to_be_visible()
+        for heading in ["Global Event Impact Map", "Dynamic Causal Network", "Market & Sector Heatmaps", "Emerging Trend Radar", "Forward Scenario Engine", "Precursor & Early-Warning Monitor", "Historical Analogue Visualizer", "Market Briefing", "Prediction Accuracy Tracker", "Event-Driven Alerts"]:
+            expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
+        expect(page.get_by_text("No geolocated observations", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         nav.get_by_role("button", name="Investigations", exact=False).click()
         nav.get_by_role("link", name="Investigations", exact=True).click()

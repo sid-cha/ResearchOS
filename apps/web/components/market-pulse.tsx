@@ -2,11 +2,13 @@
 import {useEffect,useState} from "react";
 import {useRouter} from "next/navigation";
 import {eventHypothesis,type PulseData} from "@/services/pulse-model";
+import PulseIntelligence from "@/components/pulse-intelligence";
+import type {IntelligenceData} from "@/services/intelligence-model";
 
 function when(value:string){return new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeStyle:"short",timeZone:"America/New_York"}).format(new Date(value))+" ET";}
-export default function MarketPulse({data,radar,evidence,atlas}:{data:PulseData;radar:string|null;evidence:string|null;atlas:string|null}){
+export default function MarketPulse({data,intelligence,marketReads,benchmark,radar,evidence,atlas,crisis,desk}:{data:PulseData;intelligence:IntelligenceData;marketReads:boolean;benchmark:boolean;radar:string|null;evidence:string|null;atlas:string|null;crisis:string|null;desk:string|null}){
  const router=useRouter();
- useEffect(()=>{if(data.eventStatus!=="available"&&data.evaluationStatus!=="available")return;const timer=setInterval(()=>{if(document.visibilityState==="visible")router.refresh();},30000);return()=>clearInterval(timer);},[router,data.eventStatus,data.evaluationStatus]);
+ useEffect(()=>{if(benchmark||(data.eventStatus!=="available"&&data.evaluationStatus!=="available"))return;const timer=setInterval(()=>{if(document.visibilityState==="visible")router.refresh();},30000);return()=>clearInterval(timer);},[router,data.eventStatus,data.evaluationStatus,benchmark]);
  const [filter,setFilter]=useState("all"),[selected,setSelected]=useState(data.events[0]?.id??"");
  const providers=Array.from(new Set(data.events.map(e=>e.provider))).sort();
  const shown=data.events.filter(e=>filter==="all"||e.provider===filter);
@@ -50,5 +52,6 @@ export default function MarketPulse({data,radar,evidence,atlas}:{data:PulseData;
     <p className="pulse-disclaimer">Counts describe captured records, not risk severity, likelihood or market impact.</p>
    </section>
   </div>
+  <PulseIntelligence data={data} intelligence={intelligence} event={event} onSelect={e=>{setFilter("all");setSelected(e.id);}} marketReads={marketReads} benchmark={benchmark} crisis={crisis} desk={desk}/>
  </main>;
 }

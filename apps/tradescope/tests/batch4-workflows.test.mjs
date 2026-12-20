@@ -39,10 +39,10 @@ test('local routes reject external hosts and cross-origin clients',()=>{
  assert.throws(()=>localRequest({...request,headers:{...request.headers,origin:'https://evil.invalid'}},'127.0.0.1'),{status:403});
 });
 test('radar shares cutoff and distinguishes missing sources and future capture',async()=>{
- const t='2026-12-01T00:00:00.000Z',future='2026-12-02T00:00:00Z',source={id:'id',source:'USGS',title:'Observed',family:'climate',firstObservedAt:t};
+ const t='2026-12-01T00:00:00.000Z',future='2026-12-02T00:00:00Z',source={id:'id',source:'USGS',title:'Observed',family:'climate',firstObservedAt:t,location:[-75,42],eventTime:t};
  const d=await researchRadar({asOf:t,now:future,globalEvents:{list:async x=>{assert.equal(x.asOf,t);return {events:[source,{...source,id:'future',firstObservedAt:future}]};}},
  corporatePrecursor:{view:async()=>{throw Error('unavailable');}},mechanismRadar:{view:async()=>({results:[]})},climateNumeric:{view:async()=>({metrics:[]})}});
- assert.equal(d.items.length,1);assert.equal(d.partial,true);assert.equal(d.sources[0].rejected,1);assert.equal(d.sources[1].available,false);
+ assert.equal(d.items.length,1);assert.deepEqual(d.items[0].location,[-75,42]);assert.equal(d.items[0].eventTime,t);assert.equal(d.partial,true);assert.equal(d.sources[0].rejected,1);assert.equal(d.sources[1].available,false);
 });
 test('saved desk run becomes a durable unverified case, without duplicates',async t=>{
  const file=join(await fixture(t),'cases.json'),store=createCaseStore(file);
