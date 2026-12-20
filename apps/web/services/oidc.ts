@@ -21,11 +21,13 @@ export function identityConfig(env = process.env) {
         [authorization, token, keys].some(u => u.origin !== issuer.origin) ||
         !env.STUDY_IDENTITY_AUDIENCE || !env.TRADESCOPE_OIDC_CLIENT_SECRET ||
         !/^[A-Za-z0-9_-]{43}$/.test(env.TRADESCOPE_SESSION_KEY ?? "")) throw Error("Identity not configured");
+    const registrationMode = env.TRADESCOPE_OIDC_REGISTRATION_MODE ?? "prompt-create";
+    if (!["prompt-create", "auth0-screen-hint"].includes(registrationMode)) throw Error("Unsupported registration mode");
     const key = Buffer.from(env.TRADESCOPE_SESSION_KEY!, "base64url");
     if (key.length !== 32) throw Error("Invalid session encryption key");
     return { issuer: env.STUDY_IDENTITY_ISSUER!, authorization, token, keys, app,
         clientId: env.STUDY_IDENTITY_AUDIENCE, secret: env.TRADESCOPE_OIDC_CLIENT_SECRET,
-        key, registration: env.TRADESCOPE_OIDC_REGISTRATION_ENABLED === "1" };
+        key, registrationMode, registration: env.TRADESCOPE_OIDC_REGISTRATION_ENABLED === "1" };
 }
 type Config = ReturnType<typeof identityConfig>;
 const seal = (payload: Record<string, unknown>, config: Config, kind: string, seconds: number) =>
@@ -40,7 +42,7 @@ export async function beginIdentity(config: Config, register = false) {
     url.search = new URLSearchParams({ response_type: "code", client_id: config.clientId, scope: "openid",
         redirect_uri: new URL("/auth/callback", config.app).href, state, nonce: challengeNonce,
         code_challenge: base64(createHash("sha256").update(verifier).digest()), code_challenge_method: "S256",
-        ...(register ? { prompt: "create" } : {}) }).toString();
+        ...(register ? config.registrationMode === "auth0-screen-hint" ? { screen_hint: "signup" } : { prompt: "create" } : {}) }).toString();
     return { url, cookie: await seal({ state, nonce: challengeNonce, verifier }, config, "oidc-transaction", 600) };
 }
 export async function completeIdentity(config: Config, cookie: string, code: string, state: string, fetcher = fetch) {
@@ -65,7 +67,7 @@ export async function completeIdentity(config: Config, cookie: string, code: str
     if (seconds < 1) throw Error("Expired identity");
     const session = await seal({ assertion: data.id_token }, config, "session", seconds);
     if (session.length > 3800) throw Error("Session too large");
-    return { session, seconds };
+    return { session, seconds, principal: { issuer: config.issuer, subject: payload.sub } };
 }
 export async function readSession(cookie: string | undefined, config: Config) {
     if (!cookie || cookie.length > 3800) return null;

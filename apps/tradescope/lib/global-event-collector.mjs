@@ -98,25 +98,35 @@ export function normalizeFaaCollection(data){
    iso(e.startAt),iso(e.endAt),'https://nasstatus.faa.gov/',null,'current_snapshot')];
  });
 }
-async function boundedJson(url,{fetchImpl=globalThis.fetch,timeoutMs=8000,maxBytes=1100000}={}){
+async function boundedJson(url,{fetchImpl=globalThis.fetch,timeoutMs=8000,maxBytes=1100000,allowMislabeledEonet=false}={}){
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),timeoutMs);
+ const diagnostic=(message,status,details)=>Object.assign(error(message,status),details);
  try{
   const response=await fetchImpl(url,{method:'GET',redirect:'error',signal:ctrl.signal,
    headers:{Accept:'application/json','User-Agent':'ResearchOS-LocalEventCollector/0.32 (public research; contact via project repository)'}});
-  if(!response?.ok)throw error('Provider unavailable',503);
+  if(!response?.ok){await response?.body?.cancel?.();throw diagnostic('Provider unavailable',response?.status===429?429:502,{upstreamStatus:response?.status,diagnostic:'UPSTREAM_HTTP_ERROR'});}
   const contentType=response.headers?.get?.('content-type')||'';
-  if(contentType&&!/json/i.test(contentType))throw error('Unexpected provider format',502);
-  if(Number(response.headers?.get?.('content-length')||0)>maxBytes)throw error('Provider data exceeded byte limit',502);
-  const text=await response.text();
-  if(Buffer.byteLength(text)>maxBytes)throw error('Provider data exceeded byte limit',502);
-  return JSON.parse(text);
- }catch{throw error('Provider response unavailable or invalid',503);}
+  // NASA EONET currently returns a JSON object with an RSS media type. Only
+  // its fixed official endpoint may use this exception; JSON/schema validation remains strict.
+  const mislabeled=allowMislabeledEonet&&/^application\/rss\+xml(?:;|$)/i.test(contentType);
+  if(contentType&&!/json/i.test(contentType)&&!mislabeled){await response.body?.cancel?.();throw diagnostic('Unexpected provider format',502,{diagnostic:'NON_JSON_RESPONSE'});}
+  if(Number(response.headers?.get?.('content-length')||0)>maxBytes){await response.body?.cancel?.();throw diagnostic('Provider data exceeded byte limit',502,{diagnostic:'SCHEMA_MISMATCH'});}
+  let text;
+  if(response.body?.getReader){
+   const reader=response.body.getReader(),chunks=[];let size=0;
+   try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
+    if(size>maxBytes){await reader.cancel();throw diagnostic('Provider data exceeded byte limit',502,{diagnostic:'SCHEMA_MISMATCH'});}chunks.push(Buffer.from(value));}}
+   finally{reader.releaseLock();}
+   text=Buffer.concat(chunks).toString('utf8');
+  }else{text=await response.text();if(Buffer.byteLength(text)>maxBytes)throw diagnostic('Provider data exceeded byte limit',502,{diagnostic:'SCHEMA_MISMATCH'});}
+  try{return JSON.parse(text);}catch{throw diagnostic('Invalid provider JSON',502,{diagnostic:'INVALID_JSON'});}
+ }catch(e){if(e?.status)throw e;if(e?.name==='AbortError'||e?.name==='TimeoutError')throw error('Provider timed out',504);throw diagnostic('Provider request failed',502,{diagnostic:'NETWORK_FAILURE'});}
  finally{clearTimeout(timer);}
 }
 export function createGlobalEventAdapters({fetchImpl=globalThis.fetch,faaLive=createFaaLiveService({fetchImpl})}={}){
  return Object.freeze({
   USGS:async()=>normalizeUsgs(await boundedJson(GLOBAL_EVENT_SOURCES[0].url,{fetchImpl})),
-  NASA_EONET:async()=>normalizeEonet(await boundedJson(GLOBAL_EVENT_SOURCES[1].url,{fetchImpl})),
+  NASA_EONET:async()=>normalizeEonet(await boundedJson(GLOBAL_EVENT_SOURCES[1].url,{fetchImpl,allowMislabeledEonet:true})),
   FAA_NAS_STATUS:async()=>normalizeFaaCollection(await faaLive())
  });
 }

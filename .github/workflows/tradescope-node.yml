@@ -49,12 +49,32 @@ jobs:
         env:
           RESEARCHOS_STUDY_TEST_DATABASE_URL: postgresql://postgres:test-only-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
         run: npm test
+      - name: Test encrypted backup and isolated restore
+        working-directory: apps/tradescope
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: test-only-password
+        run: bash scripts/test-backup-drill.sh
       - name: Verify static public-asset allowlist
         working-directory: apps/tradescope
         run: npm run build:static
   saved-studies-web:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only-password
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: apps/web
@@ -65,6 +85,8 @@ jobs:
           node-version: '24'
       - run: npm ci
       - run: npm test
+        env:
+          RESEARCHOS_STUDY_TEST_DATABASE_URL: postgresql://postgres:test-only-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
       - run: npx tsc --noEmit --incremental false
   quant-core:
     runs-on: ubuntu-latest
