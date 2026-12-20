@@ -1,4 +1,4 @@
-import { headers } from "next/headers";
+import { currentIdentity } from "@/services/current-identity";
 import { openPrivateResearch } from "@/services/private-research";
 import { changeOperation } from "../monitoring/actions";
 
@@ -17,8 +17,9 @@ const outcomes: Record<string, string> = {
     invalid: "The alert update was invalid.", unavailable: "The alert update is unavailable.",
 };
 
-export default async function AlertsPage({ searchParams }: { searchParams: { id?: string; outcome?: string } }) {
-    const assertion = headers().get("x-researchos-identity");
+export default async function AlertsPage({ searchParams: pendingSearchParams }: { searchParams: Promise<{ id?: string; outcome?: string }> }) {
+    const searchParams = await pendingSearchParams;
+    const assertion = await currentIdentity();
     const [access, writer] = await Promise.all([
         openPrivateResearch(assertion, "research-records"),
         openPrivateResearch(assertion, "research-operations", true),

@@ -1,3 +1,12 @@
+import {createPostgresPortfolioStore} from './lib/portfolio-postgres.mjs';
+import {hostedBoundary} from './lib/hosted-boundary.mjs';
+import {createPortfolioLedger,portfolioHistory} from './lib/portfolio-ledger.mjs';
+import {createLocalWorkflowApi,localRequest} from './lib/local-workflow-api.mjs';
+import {createPortfolioHoldings,createPortfolioHoldingsApi} from './lib/portfolio-holdings.mjs';
+import {createLiveSignalStore} from './lib/live-signal-store.mjs';
+import {createLiveEvaluation} from './lib/live-evaluation.mjs';
+import {createCompanyWorkspace} from './lib/company-workspace.mjs';
+import {createWorkspaceApi,resolveVersionedAlias} from './lib/workspace-api.mjs';
 import {createResearchJobQueue} from './lib/research-jobs.mjs';
 import {createResearchRunRegistry} from './lib/research-run-registry.mjs';
 import {createSharedResearchStore} from './lib/shared-research.mjs';
@@ -55,9 +64,10 @@ import {createExposureRegistry,createGeoExposureService,createGeoExposureApi} fr
 import {createEpaFrsLookup,createFacilityVerificationApi} from './lib/epa-frs.mjs';
 import {createSecRegistrantLookup} from './lib/sec-registrant.mjs';
 import {createEventIntelligenceApi} from './lib/event-intelligence.mjs';
-import {createGlobalEventCollector,createGlobalEventApi} from './lib/global-event-collector.mjs';
+import {createGlobalEventCollector,createGlobalEventApi,createGlobalEventAdapters} from './lib/global-event-collector.mjs';
 import {createPrecursorEngine,createPrecursorApi} from './lib/precursor-intelligence.mjs';
 import {createResearchAgentDesk,createResearchAgentDeskApi} from './lib/research-agent-desk.mjs';
+import {createResearchOverviewApi} from './lib/research-overview.mjs';
 import {createResearchValidation,createResearchValidationApi} from './lib/research-validation.mjs';
 import {createOutcomeEvidenceArchive,createOutcomeEvidenceApi} from './lib/outcome-evidence.mjs';
 import {createFacilityExposure,createFacilityExposureApi} from './lib/facility-exposure.mjs';
@@ -132,9 +142,12 @@ const defaultCommodityApi=createCommodityApi({service:defaultCommodityWorkbench}
 const defaultMarketHub=createMarketHub({companyFacts:sharedSources.companyFacts,validateSymbol:async symbol=>{
  try{await sharedUniverse.getInstrument(symbol);return true;}catch{return false;}
 }});
+const holdingsApi=createPortfolioHoldingsApi({value:createPortfolioHoldings({series:defaultMarketHub.series})});
 const defaultPortfolioRiskApi=createPortfolioRiskApi({series:defaultMarketHub.series});
 const defaultMarketHubApi=createMarketHubApi({service:defaultMarketHub});
 const defaultFredExplorerApi=createFredExplorerApi({service:createFredExplorer({ledger:defaultEvidenceLedger})});
+const officialEventProbes=createGlobalEventAdapters();
+const probeOfficialEvents=async id=>{const rows=await officialEventProbes[id]();return {count:rows.length,observationDate:rows.map(row=>row.eventTime?.slice(0,10)).filter(Boolean).sort().at(-1)||null};};
 const defaultProviderControl=createProviderControl({probes:{
  alpaca:async()=>{const r=await defaultMarketHub.series(['SPY'],'1M');const v=r.values.SPY;
   return {count:v.bars.length,observationDate:v.asOf};},
@@ -151,6 +164,9 @@ const defaultProviderControl=createProviderControl({probes:{
   return {count:r.rows.length};},
  gdelt:async()=>{const r=await defaultCommodityWorkbench.fundamentals.gdelt({commodity:'potash'});
   return {count:r.results.length};},
+ 'usgs-earthquakes':()=>probeOfficialEvents('USGS'),
+ 'nasa-eonet':()=>probeOfficialEvents('NASA_EONET'),
+ 'faa-nas':()=>probeOfficialEvents('FAA_NAS_STATUS'),
  'federal-register':async()=>{const r=await defaultCommodityWorkbench.feed('potash');
   return {count:r.results.length};}
 }});
@@ -205,10 +221,11 @@ const defaultGlobalEvents=createGlobalEventCollector({
  intervalMs:Math.max(60000,Math.min(3600000,(Number(process.env.GLOBAL_EVENT_POLL_SECONDS)||300)*1000))
 });
 
-export function createServer({marketStream = createMarketStream({key:KEY,secret:SECRET,symbols:DEFAULT_SYMBOLS}), deliveryOptions = {}, researchApi = createResearchApi({filename:researchFile,monitorFilename:monitorFile,sources:sharedSources}), intelligenceApi = handleIntelligence, caseStore = defaultCaseStore, regulatoryApi = defaultRegulatoryApi, discoveryApi=defaultDiscoveryApi, monitorChartApi=defaultMonitorChartApi, intradayChartApi=defaultIntradayChartApi, predictiveBaselineApi=defaultPredictiveBaselineApi, crisisAtlasApi=defaultCrisisAtlasApi, macroVintageApi=defaultMacroVintageApi,backtestApi=defaultBacktestApi,climateApi=defaultCpcEnsoApi,transmissionApi=defaultTransmissionApi,regionalClimateApi=defaultRegionalClimateApi,commodityApi=defaultCommodityApi,commodityWorkbench=defaultCommodityWorkbench,fundamentalsApi=defaultFundamentalsApi,marketHubApi=defaultMarketHubApi,portfolioRiskApi=defaultPortfolioRiskApi,quantLabApi=null,providerControlApi=defaultProviderControlApi,transmissionDossierApi=defaultTransmissionDossierApi,fredExplorerApi=defaultFredExplorerApi,evidenceLedgerApi=defaultEvidenceLedgerApi,geoExposureApi=defaultGeoExposureApi,facilityVerificationApi=defaultFacilityVerificationApi,exposureProofApi=defaultExposureProofApi,eventIntelligenceApi=defaultEventIntelligenceApi,captureService=null,globalEvents=defaultGlobalEvents,precursorApi=null,agentDesk=null,agentValidation=null,outcomeArchive=null,facilityExposure=null,relationshipVerifier=null,entityGraph=null} = {}){
+export function createServer({marketStream = createMarketStream({key:KEY,secret:SECRET,symbols:DEFAULT_SYMBOLS,updatedBars:process.env.MARKET_UPDATED_BARS_ENABLED==='1'}), deliveryOptions = {}, researchApi = createResearchApi({filename:researchFile,monitorFilename:monitorFile,sources:sharedSources,registeredUniverse:sharedUniverse}), intelligenceApi = handleIntelligence, caseStore = defaultCaseStore, regulatoryApi = defaultRegulatoryApi, discoveryApi=defaultDiscoveryApi, monitorChartApi=defaultMonitorChartApi, intradayChartApi=defaultIntradayChartApi, predictiveBaselineApi=defaultPredictiveBaselineApi, crisisAtlasApi=defaultCrisisAtlasApi, macroVintageApi=defaultMacroVintageApi,backtestApi=defaultBacktestApi,climateApi=defaultCpcEnsoApi,transmissionApi=defaultTransmissionApi,regionalClimateApi=defaultRegionalClimateApi,commodityApi=defaultCommodityApi,commodityWorkbench=defaultCommodityWorkbench,fundamentalsApi=defaultFundamentalsApi,marketHubApi=defaultMarketHubApi,portfolioRiskApi=defaultPortfolioRiskApi,quantLabApi=null,providerControlApi=defaultProviderControlApi,transmissionDossierApi=defaultTransmissionDossierApi,fredExplorerApi=defaultFredExplorerApi,evidenceLedgerApi=defaultEvidenceLedgerApi,geoExposureApi=defaultGeoExposureApi,facilityVerificationApi=defaultFacilityVerificationApi,exposureProofApi=defaultExposureProofApi,eventIntelligenceApi=defaultEventIntelligenceApi,captureService=null,globalEvents=defaultGlobalEvents,precursorApi=null,agentDesk=null,agentValidation=null,outcomeArchive=null,facilityExposure=null,relationshipVerifier=null,entityGraph=null} = {}){
  const studyReadDatabase=process.env.RESEARCHOS_STUDY_READ_DATABASE_URL;
  const investigationReadDatabase=process.env.RESEARCHOS_INVESTIGATION_READ_DATABASE_URL;
  const investigationWriteDatabase=process.env.RESEARCHOS_INVESTIGATION_WRITE_DATABASE_URL;
+ const portfolioReadDatabase=process.env.RESEARCHOS_PORTFOLIO_READ_DATABASE_URL,portfolioWriteDatabase=process.env.RESEARCHOS_PORTFOLIO_WRITE_DATABASE_URL;
  const readPools=new Map();
  function privateDatabasePool(connectionString,readOnly=true){
   const key=(readOnly?'read:':'write:')+connectionString;
@@ -223,6 +240,8 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   return readPools.get(key);
  }
  const privateWorkspaceApi=createPrivateWorkspaceApi({
+  portfolioReads:portfolioReadDatabase?async scope=>createPostgresPortfolioStore(await privateDatabasePool(portfolioReadDatabase),scope):undefined,
+  portfolioWrites:portfolioWriteDatabase?async scope=>createPostgresPortfolioStore(await privateDatabasePool(portfolioWriteDatabase,false),scope,{validateSymbol:async symbol=>{try{await sharedUniverse.getInstrument(symbol);return true;}catch{return false;}}}):undefined,
   savedStudies:studyReadDatabase?async scope=>
    createPostgresQuantRunStore(await privateDatabasePool(studyReadDatabase),scope):undefined,
   investigations:investigationReadDatabase?async scope=>
@@ -251,6 +270,12 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   rightsAcknowledged:process.env.MARKET_CAPTURE_RIGHTS_CONFIRMED==='true',
   onIdle:()=>{if(delivery.getClientCount()===0)marketStream.stop();}
  });
+ const liveLocal=['127.0.0.1','localhost','::1'].includes(HOST);
+ const livePersistence=liveLocal&&process.env.MARKET_SIGNAL_HISTORY_ENABLED==='1'&&process.env.MARKET_CAPTURE_RIGHTS_CONFIRMED==='true';
+ const liveEvaluation=createLiveEvaluation({stream:marketStream,
+  backfill:liveLocal&&process.env.MARKET_BACKFILL_ENABLED==='1'?sharedSources.recoveryBars:null,
+  signalStore:createLiveSignalStore({filename:livePersistence?path.join(ROOT,'.local-data','live-signal-history.json'):null})});
+ const workspaceApi=createWorkspaceApi({evaluation:liveEvaluation,stream:marketStream,providers:defaultProviderControl,company:createCompanyWorkspace({market:defaultMarketHub,sources:sharedSources})});
  const delivery=createMarketDelivery({...deliveryOptions,stream:marketStream,keepAlive:()=>capture.isRecording()});
  const captureApi=createMarketCaptureApi({service:capture,host:HOST});
  const globalEventApi=createGlobalEventApi({collector:globalEvents,host:HOST});
@@ -269,6 +294,12 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   filename:process.env.RESEARCH_AGENT_STORE_PATH||path.join(ROOT,'.local-data','agent-desk-runs.json'),
   enabled:['127.0.0.1','localhost','::1'].includes(HOST)});
  const handleAgentDesk=createResearchAgentDeskApi({desk:researchDesk,host:HOST});
+ const validateResearchIssuer=async symbol=>{try{await sharedUniverse.getInstrument(symbol);return true;}catch{return false;}};
+ const portfolioLedger=createPortfolioLedger({filename:path.join(researchDirectory,'portfolio-journal.json'),validateSymbol:validateResearchIssuer});
+ const localWorkflow=createLocalWorkflowApi({host:HOST,ledger:portfolioLedger,
+  history:inputs=>portfolioHistory({...inputs,ledger:portfolioLedger,sources:sharedSources}),
+  desk:researchDesk,cases:caseStore,validateSymbol:validateResearchIssuer});
+
  const validation=agentValidation||createResearchValidation({desk:researchDesk,
   filename:process.env.RESEARCH_VALIDATION_STORE_PATH||path.join(ROOT,'.local-data','agent-validation-journal.json'),
   enabled:['127.0.0.1','localhost','::1'].includes(HOST)});
@@ -347,10 +378,20 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
   enabled:['127.0.0.1','localhost','::1'].includes(HOST)
  });
  const handleDynamicExposure=createDynamicExposureApi({service:dynamicExposure});
+ const overviewApi=createResearchOverviewApi({host:HOST,globalEvents,corporatePrecursor,mechanismRadar,climateNumeric,dynamicExposure,validation});
  const handleCases=createCaseApi({store:caseStore}),handleAssistant=createAssistantApi({store:caseStore});
  const server=http.createServer(async(req,res)=>{
   try{
-    const u=new URL(req.url,`http://${HOST}:${PORT}`);
+    const u=resolveVersionedAlias(new URL(req.url,`http://${HOST}:${PORT}`),req.method);
+    const boundary=hostedBoundary(process.env.RESEARCHOS_HOSTED_PRIVATE_ONLY==='1'?'0.0.0.0':HOST,u.pathname);
+    if(boundary==='health'){json(res,200,{ready:true,scope:'authenticated-private-service'});return;}
+    if(boundary==='deny'){json(res,403,{error:'Local workstation route unavailable on hosted service'});return;}
+    if(boundary==='private'){if(!await privateWorkspaceApi(req,res,u))json(res,404,{error:'Unknown private route'});return;}
+    if(!u.pathname.startsWith('/api/private-research/')){try{localRequest(req,HOST);}catch{json(res,403,{error:'Local workstation host and origin required'});return;}}
+    if(await localWorkflow(req,res,u))return;
+    if(await overviewApi(req,res,u))return;
+    if(await holdingsApi(req,res,u))return;
+    if(await workspaceApi(req,res,u))return;
     if(delivery.handle(req,res,u))return;
     if(await captureApi(req,res,u))return;
     if(await monitorChartApi(req,res,u))return;
@@ -450,7 +491,7 @@ export function createServer({marketStream = createMarketStream({key:KEY,secret:
  server.once('close',()=>{
   for(const pending of readPools.values())void pending.then(pool=>pool.end()).catch(()=>console.error('Private workspace database shutdown failed'));
  });
- server.once('close',()=>{macroReleases.close();delivery.close();void capture.close();void globalEvents.close?.();void researchDesk.close?.();void validation.close?.();void officialArchive.close?.();void facilityService.close?.();void relationshipService.close?.();void entityGraphService.close?.();void hazardService.close?.();void shakeMapService.close?.();void corporatePrecursor.close?.();void mechanismRadar.close?.();void climateNumeric.close?.();void sourceMonitor.close?.();server.closeResearch();});
+ server.once('close',()=>{macroReleases.close();liveEvaluation.close();delivery.close();void capture.close();void globalEvents.close?.();void researchDesk.close?.();void validation.close?.();void officialArchive.close?.();void facilityService.close?.();void relationshipService.close?.();void entityGraphService.close?.();void hazardService.close?.();void shakeMapService.close?.();void corporatePrecursor.close?.();void mechanismRadar.close?.();void climateNumeric.close?.();void sourceMonitor.close?.();server.closeResearch();});
  return server;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

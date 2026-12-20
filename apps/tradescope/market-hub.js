@@ -188,7 +188,7 @@ function changeView(key){
  const load={overview, dashboard,compare,financials,watchlists, themes,macro};
  if(key==='compare'&&!state.comparison.includes(state.symbol))state.comparison=[state.symbol,...state.comparison.slice(0,9)];
  if(load[key])void load[key]();
- else if(key==='screener')setStatus('The screener covers registered pilot issuers; run it to fetch filed company metrics.');
+ else if(key==='screener')setStatus('Use Universal Screener for shared saved conditions and results.');
 }
 function groupRows(group,symLimit=10){
  const items=state.catalog.etfs.filter(x=>x.group===group).slice(0,symLimit);
@@ -490,33 +490,6 @@ async function deleteWatch(){
   newWatch();await watchlists();el('watchStatus').textContent='Watchlist deleted from local universe store.';
  }catch(e){el('watchStatus').textContent=e.message;}
 }
-async function screen(){
- const floorRevenue=Number(el('screenRevenue').value),floorGrowth=Number(el('screenGrowth').value),floorMargin=Number(el('screenMargin').value);
- if(![floorRevenue,floorGrowth,floorMargin].every(Number.isFinite)){el('screenStatus').textContent='Choose numeric screen limits.';return;}
- const symbols=state.catalog.equities.map(x=>x.symbol);let index=0,results=[];
- el('screenStatus').textContent='Checking '+symbols.length+' registered pilot issuers against SEC annual filings…';
- async function worker(){while(index<symbols.length){
-  const symbol=symbols[index++];
-  try{
-   const data=await fin(symbol),rev=recent(data.series.revenue)?.value,gr=recent(data.series.revenueGrowth)?.value,
-     margin=recent(data.series.netMargin)?.value;
-   results.push({symbol,name:data.company||symbol,rev,growth:gr,margin,
-    complete:validNum(rev)&&validNum(gr)&&validNum(margin)});
-  }catch(e){results.push({symbol,name:symbol,rev:null,growth:null,margin:null,error:e.message,complete:false});}
- }}
- await Promise.all([worker(),worker()]);
- const matched=results.filter(x=>x.complete&&x.rev/1e9>=floorRevenue&&x.growth>=floorGrowth&&x.margin>=floorMargin);
- const missing=results.filter(x=>!x.complete);
- const rows=matched.sort((a,b)=>b.rev-a.rev).map(x=>'<tr><td><button data-screen-symbol="'+esc(x.symbol)+'" class="symbol">'+
-  esc(x.symbol)+'</button> · '+esc(x.name)+'</td><td>$'+compact(x.rev)+'</td><td class="'+tone(x.growth)+'">'+
-  pct(x.growth)+'</td><td>'+pct(x.margin)+'</td></tr>').join('');
- el('screenResult').innerHTML='<table class="data-table"><thead><tr><th>Issuer</th><th>Annual Revenue</th><th>Revenue YoY</th>'+
-  '<th>Net Margin</th></tr></thead><tbody>'+rows+'</tbody></table>'+
-  (!rows?'<div class="empty">No complete-data issuers meet all three filters.</div>':'');
- el('screenStatus').textContent=matched.length+' of '+symbols.length+' pilot issuers met the criteria; '+
-  missing.length+' had incomplete or unavailable SEC fields and were excluded (not treated as zero).';
- setStatus('Screener evaluated only SEC-filing facts for the 8 seeded companies, not 5,000 public securities.');
-}
 const tablePerf=(item,data)=>{
  const bar=data?.values?.[item.symbol],r=bar?.returns||{},last=bar?.last;
  const stats=['d1','d5','m1','ytd','y1','y3'].map(k=>'<td class="'+tone(r[k])+'">'+pct(r[k])+'</td>').join('');
@@ -590,6 +563,7 @@ async function init(){
 
 function applyRoute(){
  const requested=window.location.hash.slice(1);
+ if(requested==='portfolio'){changeView('watchlists');el('portfolioRisk').open=true;return;}
  const symbol=window.TradeScopeNavigationModel?.readContext(window.location.search).symbol;
  if(symbol)state.symbol=symbol;
  renderTickers();
@@ -682,6 +656,62 @@ const easternDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',ye
 const riskDefaultDate=new Date(easternDay.format(new Date())+'T00:00:00Z');
 riskDefaultDate.setUTCDate(riskDefaultDate.getUTCDate()-1);
 el('riskAsOf').value=el('riskAsOf').max=riskDefaultDate.toISOString().slice(0,10);
+let journal=null,journalPending=false;
+const journalURL='/api/v1/local/portfolio/';
+const centsMoney=x=>validNum(x)?money(x/100):'—';
+let pendingTransaction=null;
+async function reloadJournal(){
+ try{
+  journal=await json(journalURL+'journal');el('journalFields').disabled=false;
+  el('journalSummary').textContent='Revision '+journal.revision+' · Cash '+centsMoney(journal.cashCents)+' · Net contributions '+centsMoney(journal.netContributionsCents)+' · FIFO realized P/L '+centsMoney(journal.realizedPLCents);
+  el('journalPositions').innerHTML='<h4>Open positions</h4>'+journal.positions.map(p=>'<p>'+esc(p.symbol)+' · '+esc(p.shares)+' shares · basis '+centsMoney(p.costBasisCents)+'</p>').join('');
+  el('journalToHoldings').disabled=!journal.positions.length;
+  el('journalTransactions').innerHTML='<h4>Recent transactions</h4>'+journal.entries.slice(-20).reverse().map(e=>'<p>'+esc(e.transaction.date)+' · '+esc(e.transaction.type)+' · '+esc(e.transaction.symbol||'USD')+' · '+(e.transaction.amountCents?centsMoney(e.transaction.amountCents):esc(e.transaction.shares)+' shares @ '+centsMoney(e.transaction.priceCents))+'</p>').join('');
+ }catch(e){el('journalSummary').textContent=e.message;}
+}
+el('journalReload')?.addEventListener('click',reloadJournal);
+el('journalForm')?.addEventListener('submit',async event=>{
+ event.preventDefault();if(!journal||journalPending)return;
+ const type=el('journalType').value,amount=Math.round(Number(el('journalAmount').value)*100);
+ const transaction={type,date:el('journalDate').value,...(['DEPOSIT','WITHDRAW'].includes(type)?{amountCents:amount}:{symbol:el('journalSymbol').value.trim().toUpperCase(),shares:Number(el('journalShares').value),priceCents:amount,feeCents:Math.round(Number(el('journalFee').value||0)*100)})};
+ const fingerprint=JSON.stringify(transaction);
+ if(!pendingTransaction||pendingTransaction.fingerprint!==fingerprint)pendingTransaction={fingerprint,id:crypto.randomUUID()};
+ journalPending=true;el('journalFields').disabled=true;
+ try{await json(journalURL+'journal',{method:'POST',headers:{'Content-Type':'application/json','X-TradeScope-Local-Workflow':'1'},body:JSON.stringify({id:pendingTransaction.id,expectedRevision:journal.revision,transaction})});pendingTransaction=null;await reloadJournal();}
+ catch(e){el('journalSummary').textContent=e.message+' · reload journal before retrying.';}finally{journalPending=false;el('journalFields').disabled=false;}
+});
+el('journalToHoldings')?.addEventListener('click',()=>{if(journal){el('portfolioShares').value=journal.positions.map(p=>p.symbol+', '+p.shares+', '+(p.costBasisCents/p.shares/100).toFixed(4)).join('\n');clearValuation();}});
+el('journalHistoryForm')?.addEventListener('submit',async event=>{
+ event.preventDefault();const status=el('journalHistoryStatus'),result=el('journalHistoryResult');result.replaceChildren();status.textContent='Requesting raw completed price history…';
+ try{const report=await json(journalURL+'history?'+new URLSearchParams({start:el('journalStart').value,end:el('journalEnd').value}));
+ status.textContent=report.note;result.innerHTML='<div class="table-panel"><table class="data-table"><thead><tr><th>Date</th><th>NAV</th><th>Net contributions</th><th>Economic P/L</th><th>Missing marks</th></tr></thead><tbody>'+report.points.map(p=>'<tr>'+[p.date,centsMoney(p.navCents),centsMoney(p.netContributionsCents),centsMoney(p.economicPLCents),p.missingSymbols.join(', ')||'—'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ }catch(e){status.textContent=e.message;}
+});
+let currentAllocation=null;
+function clearValuation(){currentAllocation=null;el('valueToRisk').disabled=true;el('portfolioValueResult').replaceChildren();el('portfolioValueStatus').textContent='';}
+el('portfolioValueForm').addEventListener('input',clearValuation);
+el('portfolioValueForm').addEventListener('submit',async event=>{
+ event.preventDefault();clearValuation();
+ const status=el('portfolioValueStatus'),input=el('portfolioShares'),original=input.value;
+ const holdings=original.trim().toUpperCase().split(/\r?\n/).map(row=>{const p=row.split(',').map(s=>s.trim());return {symbol:p[0],shares:Number(p[1]),costPerShare:Number(p[2])};});
+ status.textContent='Reading latest completed prices…';
+ try{
+  const report=await json('/api/v1/portfolio/holdings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({holdings})});
+  if(input.value!==original)return;
+  status.textContent=report.status+' · '+(report.asOf||'No shared completed session')+' · '+report.note;
+  el('portfolioValueResult').innerHTML='<p>Total value '+money(report.marketValue)+' · Unrealized P/L '+money(report.unrealizedPL)+'</p><div class="table-panel"><table class="data-table"><thead><tr><th>Symbol</th><th>Close</th><th>Value</th><th>Unrealized P/L</th><th>Allocation</th></tr></thead><tbody>'+report.rows.map(r=>'<tr>'+[r.symbol,money(r.close),money(r.marketValue),money(r.unrealizedPL),r.allocation===null?'—':fmt(r.allocation*100)+'%'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  if(report.status==='AVAILABLE'){currentAllocation=report.rows;el('valueToRisk').disabled=false;}
+ }catch(e){if(input.value===original)status.textContent=e.message;}
+});
+el('valueToRisk').addEventListener('click',()=>{
+ if(!currentAllocation)return;
+ const units=currentAllocation.map(r=>Math.floor(r.allocation*10000));
+ let remainder=10000-units.reduce((a,b)=>a+b,0);
+ const ranked=currentAllocation.map((r,i)=>({i,frac:r.allocation*10000-units[i]})).sort((a,b)=>b.frac-a.frac);
+ for(let n=0;n<remainder;n++)units[ranked[n%ranked.length].i]++;
+ if(units.some(v=>v<=0)){el('portfolioValueStatus').textContent='A holding is below 0.01%; enter more precise weights manually.';return;}
+ el('riskHoldings').value=currentAllocation.map((r,i)=>r.symbol+', '+(units[i]/100).toFixed(2)).join('\n');clearRisk();
+});
 el('portfolioRiskForm').addEventListener('submit',runRisk);
 el('riskHorizon').addEventListener('input',()=>{
  const block=el('riskBlockLength'),horizon=Number(el('riskHorizon').value);
@@ -694,8 +724,7 @@ el('watchReload').addEventListener('click',()=>void watchlists());el('watchDelet
 el('savedWatchlists').addEventListener('click',e=>{const id=e.target.closest('[data-watch]')?.dataset.watch;
  const w=state.watchlists.find(x=>x.id===id);if(!w)return;state.activeWatch=w;
  el('watchName').value=w.name;el('watchSymbols').value=w.symbols.join(', ');el('watchDelete').disabled=false;void watchlists();});
-el('screenRun').addEventListener('click',()=>void screen());el('screenResult').addEventListener('click',e=>{
- const symbol=e.target.closest('[data-screen-symbol]')?.dataset.screenSymbol;if(symbol)selectSymbol(symbol);});
+
 el('themeGroup').addEventListener('change',()=>void themes());el('themeRefresh').addEventListener('click',()=>void themes());
 el('macroGroup').addEventListener('change',()=>void macro());el('macroYears').addEventListener('change',()=>void macro());
 el('macroRefresh').addEventListener('click',()=>void macro());

@@ -1,4 +1,5 @@
-import { headers } from "next/headers";
+import { currentIdentity } from "@/services/current-identity";
+import Link from "next/link";
 import { isStudyId, readSavedStudies, type SavedStudy } from "@/services/saved-studies";
 
 export const dynamic = "force-dynamic";
@@ -39,9 +40,8 @@ function StudyFacts({ study }: { study: SavedStudy }) {
     </dl>;
 }
 
-export default async function SavedStudiesPage({
-    searchParams,
-}: { searchParams: { mode?: string | string[]; id?: string | string[]; compare?: string | string[] } }) {
+export default async function SavedStudiesPage({ searchParams: pendingSearchParams }: { searchParams: Promise<{ mode?: string | string[]; id?: string | string[]; compare?: string | string[] }> }) {
+    const searchParams = await pendingSearchParams;
     const mode = searchParams.mode === "stress" ? "stress" : "strategy";
     const id = searchParams.id;
     const selected = searchParams.compare;
@@ -52,13 +52,13 @@ export default async function SavedStudiesPage({
     const result = id !== undefined && (typeof id !== "string" || !isStudyId(id))
         ? { status: "missing" as const }
         : invalidComparison ? { status: "missing" as const } :
-            await readSavedStudies(headers().get("x-researchos-identity"), { mode, id, compare });
+            await readSavedStudies(await currentIdentity(), { mode, id, compare });
     const activeLink = "border-b-2 border-current pb-1 font-semibold";
     const study = result.status === "ok" ? result.study : undefined;
 
     return (
         <main className="mx-auto min-h-screen max-w-4xl px-6 py-12">
-            <a href="/" className="text-sm underline underline-offset-4">ResearchOS</a>
+            <Link href="/" className="text-sm underline underline-offset-4">ResearchOS</Link>
             <h1 className="mt-4 text-3xl font-semibold tracking-tight">Saved studies</h1>
             <nav aria-label="Study type" className="my-6 flex gap-6 border-b border-gray-500 pb-2">
                 <a href="/saved-studies?mode=strategy" aria-current={mode === "strategy" ? "page" : undefined}

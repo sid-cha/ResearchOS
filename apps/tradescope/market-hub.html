@@ -81,7 +81,20 @@
  <div class="form-actions"><button type="submit" class="primary">Save collection</button><button type="button" id="watchNew">New list</button><button type="button" id="watchDelete" class="danger" disabled>Delete selected</button></div>
  </form><div id="watchStatus" class="micro" role="status"></div></div></div>
  <details class="surface portfolio-risk" id="portfolioRisk">
-  <summary>Portfolio risk</summary>
+  <summary>Portfolio analytics &amp; risk</summary>
+  <section class="surface"><h3>Local transaction journal</h3><p class="micro">Whole shares and USD cash. Record deposits before purchases. FIFO realized P/L; no broker orders, dividend or split automation.</p>
+  <button id="journalReload" type="button">Load local journal</button><div id="journalSummary" role="status" class="micro">No journal loaded.</div>
+  <form id="journalForm"><fieldset id="journalFields" disabled><div class="risk-settings">
+   <label>Date<input id="journalDate" type="date" required></label><label>Type<select id="journalType"><option>DEPOSIT</option><option>WITHDRAW</option><option>BUY</option><option>SELL</option></select></label>
+   <label>USD cash amount or trade price<input id="journalAmount" type="number" min=".01" step=".01" required></label>
+   <label>Trade symbol<input id="journalSymbol" maxlength="12" placeholder="AAPL"></label><label>Whole shares<input id="journalShares" type="number" min="1" step="1"></label><label>Fee USD<input id="journalFee" type="number" min="0" step=".01" value="0"></label>
+  </div><button type="submit">Record transaction</button></fieldset></form>
+  <div id="journalPositions"></div><button id="journalToHoldings" type="button" disabled>Use open positions in valuation</button><div id="journalTransactions"></div>
+  <form id="journalHistoryForm"><div class="risk-settings"><label>History start<input id="journalStart" type="date" required></label><label>History end<input id="journalEnd" type="date" required></label></div><button type="submit">Load observed historical NAV</button></form>
+  <p id="journalHistoryStatus" role="status" class="micro"></p><div id="journalHistoryResult"></div></section>
+  <form id="portfolioValueForm"><label>Current holdings (symbol, shares, cost per share in USD)<textarea id="portfolioShares" rows="3" maxlength="500" required placeholder="AAPL, 10, 150&#10;MSFT, 5, 300"></textarea></label>
+  <div class="form-actions"><button class="primary" type="submit">Calculate holdings value</button><button id="valueToRisk" type="button" disabled>Use allocation in risk model</button></div></form>
+  <p id="portfolioValueStatus" role="status" class="micro"></p><div id="portfolioValueResult"></div>
   <p class="micro">Compare historical and simulated losses for a hypothetical allocation using split-adjusted IEX prices.</p>
   <form id="portfolioRiskForm">
    <fieldset id="riskFields">
@@ -109,11 +122,8 @@
 
 </section>
 <section id="view-screener" class="view" aria-labelledby="headScreener">
- <div class="section-heading"><div><h2 id="headScreener">Fundamental screener</h2><p>SEC annual-filing pilot universe only. This is not a 5,000-stock, 80-filter product.</p></div><button id="screenRun" class="primary" type="button">Run 8-issuer screen</button></div>
- <div class="screen-controls surface"><label>Revenue ≥ (USD billions)<input id="screenRevenue" type="number" min="0" max="10000" step="1" value="0"></label>
- <label>Revenue YoY ≥ (%)<input id="screenGrowth" type="number" min="-100" max="500" step="1" value="-100"></label>
- <label>Net margin ≥ (%)<input id="screenMargin" type="number" min="-100" max="100" step="1" value="-100"></label></div>
- <div id="screenStatus" class="pane-caption"></div><div class="surface table-panel" id="screenResult"></div>
+ <div class="section-heading"><div><h2 id="headScreener">Universal Screener</h2><p>The shared research screener evaluates technical and reported financial conditions, with reusable saved screens. The former annual-only screen is retired; financial metric definitions may differ.</p></div></div>
+ <div class="surface table-panel"><a class="primary" href="/#research/screener">Open Universal Screener</a></div>
 </section>
 <section id="view-themes" class="view" aria-labelledby="headThemes">
  <div class="section-heading"><div><h2 id="headThemes">ETF themes &amp; subsectors</h2><div class="ts-context-links"><a href="/market-hub.html#overview">Back to market overview</a></div><p>Comparable historical returns, price ranges and thematic fund proxies. All values require a supported live data entitlement.</p></div>

@@ -17,6 +17,7 @@ const TREE=[
    {id:'compare',label:'Compare',href:'/market-hub.html#compare'},
    {id:'financials',label:'Financials',href:'/market-hub.html#financials'},
    {id:'watchlists',label:'Watchlists',href:'/market-hub.html#watchlists'},
+   {id:'portfolio',label:'Portfolio positions',href:'/market-hub.html#portfolio'},
    {id:'etfs',label:'ETF Themes',href:'/market-hub.html#themes'},
    {id:'macro',label:'Macro',href:'/market-hub.html#macro'},
    {id:'data-coverage',label:'Historical Coverage',href:'/research-data.html#coverage'},
@@ -117,21 +118,38 @@ const byId=new Map(tools.map(tool=>[tool.id,tool]));
 const workspaces=[
  {id:'markets',label:'Markets',default:'overview',tabs:[
   {id:'overview',label:'Overview',related:['etfs']},
-  {id:'market-screener',label:'Screener',related:['screener','atlas']},
-  {id:'watchlists',label:'Watchlists',related:['signals','monitoring','quant-stress','quant-factors','quant-allocation']},
+  {id:'screener',label:'Universal Screener',related:['market-screener','atlas']},
+  {id:'watchlists',label:'Watchlists',related:[]},
   {id:'macro',label:'Macro',related:['vintage','cpi-releases','data-coverage','futures-statistics','quant-rates']},
-  {id:'monitor',label:'Intraday',related:['blotter','feed-health','replay','recordings','quant-strategy','mbo-replay']}
- ]},
- {id:'companies',label:'Companies',default:'dashboard',tabs:[
-  {id:'dashboard',label:'Price',related:['compare','option-chain','quant-options','quant-volatility','quant-pairs']},
+  {id:'monitor',label:'Live Terminal',related:['blotter','feed-health']},
+  {id:'dashboard',label:'Price & Compare',related:['compare','option-chain']},
   {id:'financials',label:'Financials',related:['company']},
   {id:'filings',label:'Filings & News',related:['discovery','corporate-precursors','news-first-seen']},
   {id:'facility-crosswalk',label:'Facilities',related:['facility-candidates','relationship-verification','effective-timeline','entity-graph','source-contracts','proof','source-corroboration','source-challenges']}
  ]},
- {id:'events',label:'Events & Climate',default:'global-feed',tabs:[
+ {id:'events',label:'Intelligence',default:'global-feed',tabs:[
   {id:'global-feed',label:'Active Events',related:['global-event-universe','terminal-events','precursor-radar','dynamic-exposure-graph','exposure-review-paths','exposure-proof-gates','geo-exposure','hazard-footprints','hazard-revisions','usgs-shakemap-mmi','usgs-mmi-history']},
   {id:'crisis',label:'Case Library',related:['analogues','aviation','quant-event-study']},
-  {id:'noaa-numerical-precursors',label:'Climate Signals',related:['noaa-precursor-vintages','mechanism-radar','mechanism-ensopath','transmission-lab','commodity']}
+  {id:'noaa-numerical-precursors',label:'Climate & Commodities',related:['noaa-precursor-vintages','mechanism-radar','mechanism-ensopath','transmission-lab','commodity']}
+ ]},
+ {id:'research',label:'AI Research',default:'agent-desk',tabs:[
+  {id:'agent-desk',label:'AI Research Desk',related:['anti-agent','agent-runs','assistant']},
+  {id:'agent-validation',label:'Research Validation',related:['prospective-review','outcome-evidence','dataset-export']}
+ ]},
+ {id:'investigations',label:'Investigations',default:'cases',tabs:[
+  {id:'cases',label:'Investigations & Evidence',related:['evidence-ledger']}
+ ]},
+ {id:'quant',label:'Quant Lab',default:'mbo-replay',tabs:[
+  {id:'mbo-replay',label:'MarketLab',related:['replay','recordings','quant-strategy']},
+  {id:'quant-factors',label:'Quant Lab',related:['quant-pairs','quant-volatility','quant-options']}
+ ]},
+ {id:'portfolio',label:'Portfolio',default:'portfolio',tabs:[
+  {id:'portfolio',label:'Positions & Ledger',related:[]},
+  {id:'quant-allocation',label:'Portfolio Analytics',related:['quant-stress']}
+ ]},
+ {id:'operations',label:'Data Operations',default:'source-control',tabs:[
+  {id:'source-control',label:'Data Operations',related:['source-monitor-audit']},
+  {id:'signals',label:'Signals & Monitoring',related:['monitoring','autonomous-source-monitor','source-monitor-inbox']}
  ]}
 ];
 const symbolPattern=/^[A-Z][A-Z0-9.-]{0,11}$/;
@@ -311,6 +329,11 @@ function render(){
  }
  row.append(skip,primary,tickerSearch(),jump);
  shell.replaceChildren(row,workspaceViews(active,workspace,tab));
+ if(tab?.related.length){
+  const related=navigation(tab.label+' tools','ts-section-nav ts-related-nav');
+  for(const id of tab.related)related.append(navLink(id,undefined,active.id===id));
+  shell.append(related);
+ }
  renderDirectory(active);
  if(isPreview&&['global-feed','global-event-universe','noaa-numerical-precursors','source-control',
     'autonomous-source-monitor','source-monitor-inbox','source-monitor-audit','cases','agent-desk','agent-runs'].includes(active.id)){

@@ -91,7 +91,7 @@ async function investigationEdit(req,store,id,owner){
 
 export function createPrivateWorkspaceApi({
  policyPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_POLICY,
- auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies,investigations,investigationEdits,investigationEvidence,sharedResearch,researchRuns,researchOperations,researchOperationsWrite
+ auditPath=process.env.RESEARCHOS_PRIVATE_WORKSPACE_AUDIT,now=Date.now,savedStudies,investigations,investigationEdits,investigationEvidence,sharedResearch,researchRuns,researchOperations,researchOperationsWrite,portfolioReads,portfolioWrites
 }={}) {
  let activeReads=0;
  const audit=auditPath?createPrivateWorkspaceAudit(auditPath):null;
@@ -109,6 +109,22 @@ export function createPrivateWorkspaceApi({
    const principal=workspacePrincipalAt(await loadPrivateWorkspacePolicy(policyPath),token,now());
    if(!principal){unauthorized();return true;}
    const route=url.pathname.slice(prefix.length);
+   if(route==='portfolio'){
+    if(url.searchParams.size){reply(res,400,{error:'No portfolio query parameters accepted'});return true;}
+    const read=req.method==='GET',write=req.method==='POST';
+    const factory=read?portfolioReads:write?portfolioWrites:null;
+    if(!factory||!principal.scopes.has(read?'portfolio-read':'portfolio-write')){reply(res,403,{error:'Portfolio permission required'});return true;}
+    const store=await factory({workspaceId:principal.workspaceId,ownerId:principal.portfolioOwnerId});
+    try{
+     if(read){reply(res,200,await store.snapshot());return true;}
+     const input=await privateJson(req);
+     if(!input||Array.isArray(input)||typeof input!=='object'||Object.keys(input).some(k=>!['id','expectedRevision','transaction'].includes(k))){
+      reply(res,400,{error:'Invalid portfolio transaction'});return true;
+     }
+     reply(res,200,await store.append(input));return true;
+    }catch(e){if([400,409,413,415,422,503].includes(e.status)){reply(res,e.status,{error:e.message});return true;}throw e;}
+   }
+
    if(route==='investigation-edit'&&req.method==='POST'&&investigationEdits&&principal.scopes.has('investigation-edit')){
     const id=url.searchParams.get('id');
     if(url.searchParams.size!==1||!investigationId.test(id??'')){

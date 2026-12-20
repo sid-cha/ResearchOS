@@ -145,7 +145,7 @@
     const selectedGroup=$('researchMetricGroup').value||'ALL';
     $('researchMetricGroup').innerHTML='<option value="ALL">All groups</option>'+groups.map(group=>'<option value="'+esc(group)+'">'+esc(group)+'</option>').join('');
     $('researchMetricGroup').value=groups.includes(selectedGroup)?selectedGroup:'ALL';
-    $('researchScreenSymbols').innerHTML=instruments.map(item=>'<label><input type="checkbox" data-research-symbol="'+esc(item.symbol)+'" '+(state.selectedSymbols.has(item.symbol)?'checked':'')+'>'+esc(item.symbol)+'</label>').join('');
+    $('researchScreenSymbols').innerHTML=(Array.isArray(state.catalog?.screenInstruments)?state.catalog.screenInstruments:instruments).map(item=>'<label><input type="checkbox" data-research-symbol="'+esc(item.symbol)+'" '+(state.selectedSymbols.has(item.symbol)?'checked':'')+'>'+esc(item.symbol)+'</label>').join('');
     renderCompany();renderConditions();renderScreenChoices();
   }
   function metricDetail(obs,def) {
@@ -341,7 +341,7 @@
   async function loadScreens() {
     return action('screens','global','Loading saved screens and presets…',async context=>{
       await ensureCatalog();guard(context);
-      const data=await read('/api/research/screens',{key:'screens',context});state.screens=array(data.screens);if(Array.isArray(data.presets))state.presets=data.presets;
+      const data=await read('/api/v1/research/screens',{key:'screens',context});state.screens=array(data.screens);if(Array.isArray(data.presets))state.presets=data.presets;
       renderScreenChoices();status('Saved screens and presets loaded.','success');
     });
   }
@@ -374,7 +374,7 @@
       const payload=screenPayload();payload.symbols=[...state.selectedSymbols];
       const selected=state.selectedScreen;
       const body=selected?{screen:{...payload,id:selected.id},expectedRevision:selected.revision}:payload;
-      const data=await read('/api/research/screens',{method:'POST',body,key:'saveScreen',context});
+      const data=await read('/api/v1/research/screens',{method:'POST',body,key:'saveScreen',context});
       const saved=data.screen||data;state.screens=[...state.screens.filter(item=>item.id!==saved.id),saved];state.selectedScreen=saved;
       renderScreenChoices();$('researchScreenSelect').value='screen:'+saved.id;status('Screen saved locally. It contains criteria, not a raw market-data archive.','success');
     });
@@ -382,7 +382,7 @@
   async function deleteScreen() {
     const selected=state.selectedScreen;if(!selected)return;
     return action('deleteScreen','screen','Deleting the selected saved screen…',async context=>{
-      await read('/api/research/screens/'+encodeURIComponent(selected.id),{method:'DELETE',body:{expectedRevision:selected.revision},key:'deleteScreen',context});
+      await read('/api/v1/research/screens/'+encodeURIComponent(selected.id),{method:'DELETE',body:{expectedRevision:selected.revision},key:'deleteScreen',context});
       state.screens=state.screens.filter(item=>item.id!==selected.id);state.selectedScreen=null;renderScreenChoices();status('Saved screen deleted.','success');
     });
   }
@@ -404,10 +404,10 @@
       (array(state.screenResults.errors).length?'<div class="research-source-errors"><ul>'+state.screenResults.errors.map(error=>'<li>'+esc((error.symbol?error.symbol+': ':'')+message(error))+'</li>').join('')+'</ul></div>':'');
   }
   async function runScreen() {
-    return action('scan','screen','Screening selected pilot symbols. Provider requests may take a moment…',async context=>{
+    return action('scan','screen','Screening selected registered symbols. Provider requests may take a moment…',async context=>{
       await ensureCatalog();guard(context);const screen=screenPayload(),symbols=[...state.selectedSymbols];
       if(!symbols.length||symbols.length>10)throw Error('Select between one and ten supported symbols.');
-      const data=await read('/api/research/screen',{method:'POST',body:{symbols,screen},key:'scan',context,timeoutMs:120000});
+      const data=await read('/api/v1/research/screen',{method:'POST',body:{symbols,screen},key:'scan',context,timeoutMs:120000});
       state.screenResults=data;renderScreenResults();status('Screen complete. Review non-matches and unavailable inputs alongside positive matches.','success');
     });
   }
@@ -599,7 +599,7 @@
     }
   }
   on('researchConditions','change',updateCondition);on('researchConditions','input',event=>{if(event.target.dataset?.conditionValue!==undefined)updateCondition(event);});
-  on('researchScreenSymbols','change',event=>{const symbol=event.target.dataset?.researchSymbol;if(!symbol)return;if(event.target.checked)state.selectedSymbols.add(symbol);else state.selectedSymbols.delete(symbol);clearScreenResults();});
+  on('researchScreenSymbols','change',event=>{const symbol=event.target.dataset?.researchSymbol;if(!symbol)return;if(event.target.checked){if(state.selectedSymbols.size>=10&&!state.selectedSymbols.has(symbol)){event.target.checked=false;status('Choose up to ten registered symbols per run.','error');return;}state.selectedSymbols.add(symbol);}else state.selectedSymbols.delete(symbol);clearScreenResults();});
   on('researchSaveScreen','click',saveScreen);on('researchDeleteScreen','click',deleteScreen);on('researchRunScreen','click',runScreen);
   delegated('researchScreenResults',data=>{if(data.researchInvestigateScreen!==undefined)createInvestigation('screen',Number(data.researchInvestigateScreen));});
   on('researchLoadFilings','click',loadFilings);delegated('researchFilingList',data=>{if(data.researchFiling!==undefined)void loadFiling(Number(data.researchFiling));});

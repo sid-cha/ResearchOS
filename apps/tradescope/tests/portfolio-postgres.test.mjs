@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID,randomBytes,createHash} from 'node:crypto';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import http from 'node:http';
+import pg from 'pg';
+import {preparePortfolioSchema,createPostgresPortfolioStore} from '../lib/portfolio-postgres.mjs';
+import {createPrivateWorkspaceApi} from '../lib/private-workspace-api.mjs';
+import {parsePrivateWorkspacePolicy} from '../lib/private-workspace-policy.mjs';
+const database=process.env.RESEARCHOS_STUDY_TEST_DATABASE_URL;
+const token=()=>randomBytes(32).toString('base64url');
+const digest=t=>createHash('sha256').update(t).digest('hex');
+const principal=(t,owner,scopes)=>({tokenSha256:digest(t),scopes,portfolioOwnerId:owner});
+test('portfolio scope requires its own explicit owner and does not grant investigation permission',()=>{
+ const raw={schemaVersion:1,workspaces:[{id:'test',dataRoot:'/tmp',runRoot:'/tmp',grants:[],credentials:[principal(token(),'alice',['portfolio-read'])]}]};
+ const parsed=[...parsePrivateWorkspacePolicy(raw).values()][0];assert.equal(parsed.portfolioOwnerId,'alice');assert(!parsed.scopes.has('investigations'));
+ delete raw.workspaces[0].credentials[0].portfolioOwnerId;assert.throws(()=>parsePrivateWorkspacePolicy(raw));
+});
+test('PostgreSQL portfolio HTTP authorization isolates two owners and locks competing writes',{skip:!database},async t=>{
+ const pool=new pg.Pool({connectionString:database}),workspaceId=randomUUID(),root=await mkdtemp(join(tmpdir(),'portfolio-db-'));
+ const policy=join(root,'policy.json'),alice=token(),bob=token(),readonly=token();
+ const document={schemaVersion:1,workspaces:[{id:workspaceId,dataRoot:root,runRoot:root,grants:[],
+ credentials:[principal(alice,'alice',['portfolio-read','portfolio-write']),principal(bob,'bob',['portfolio-read','portfolio-write']),principal(readonly,'alice',['portfolio-read'])]}]};
+ await writeFile(policy,JSON.stringify(document),{mode:0o600});await preparePortfolioSchema(pool);
+ const factory=scope=>createPostgresPortfolioStore(pool,scope,{validateSymbol:async()=>true});
+ const api=createPrivateWorkspaceApi({policyPath:policy,portfolioReads:factory,portfolioWrites:factory});
+ const server=http.createServer((req,res)=>void api(req,res,new URL(req.url,'http://localhost')));
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ t.after(async()=>{await new Promise(r=>server.close(r));await pool.query('DELETE FROM researchos_portfolio_journals WHERE workspace=$1',[workspaceId]);await pool.end();await rm(root,{recursive:true,force:true});});
+ const base='http://127.0.0.1:'+server.address().port+'/api/private-research/portfolio';
+ const req=async(t,input)=>{const r=await fetch(base,{headers:{authorization:'Bearer '+t,...(input?{'Content-Type':'application/json'}:{})},...(input?{method:'POST',body:JSON.stringify(input)}:{})});return {status:r.status,body:await r.json()};};
+ const entry={id:randomUUID(),expectedRevision:0,transaction:{date:'2026-01-02',type:'DEPOSIT',amountCents:10000}};
+ assert.equal((await req(readonly,entry)).status,403);assert.equal((await req(alice,{...entry,ownerId:'bob'})).status,400);
+ assert.equal((await req(alice,entry)).status,200);assert.equal((await req(alice,entry)).body.duplicate,true);
+ assert.equal((await req(bob)).body.cashCents,0);assert.equal((await req(alice)).body.cashCents,10000);
+ const races=await Promise.all([req(alice,{...entry,id:randomUUID(),expectedRevision:1}),req(alice,{...entry,id:randomUUID(),expectedRevision:1})]);
+ assert.deepEqual(races.map(x=>x.status).sort(),[200,409]);
+ assert.equal((await req(bob,entry)).status,200);assert.equal((await req(bob)).body.revision,1);assert.equal((await req(alice)).body.revision,2);
+});

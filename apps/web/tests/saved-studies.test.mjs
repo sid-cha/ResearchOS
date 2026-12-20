@@ -76,6 +76,14 @@ test("private research routes require a signed, mapped identity before calling t
     assert.deepEqual(await readSavedStudies(await sign("other"), selection), { status: "forbidden" });
     assert.equal(apiCalls, 0);
     const mapped = await sign("researcher");
+    process.env.STUDY_SUBJECT_CREDENTIALS = JSON.stringify({ researcher: credential, other: credential });
+    assert.deepEqual(await readSavedStudies(mapped, selection), { status: "unavailable" });
+    process.env.STUDY_SUBJECT_CREDENTIALS = JSON.stringify({ researcher: credential });
+    process.env.INVESTIGATION_EDIT_SUBJECT_CREDENTIALS = JSON.stringify({ editor: credential });
+    assert.deepEqual(await readSavedStudies(mapped, selection), { status: "unavailable" });
+    process.env.INVESTIGATION_EDIT_SUBJECT_CREDENTIALS = JSON.stringify({ editor: writeCredential });
+    assert.equal(apiCalls, 0);
+
     assert.deepEqual(await readSavedStudies(mapped, selection), { status: "ok", runs: [{ id }] });
     assert.deepEqual(await readSavedStudies(mapped, { ...selection, id }), { status: "ok", study: { id, mode: "strategy", report: {} } });
     assert.deepEqual(await readSavedStudies(mapped, { ...selection, compare: [id, secondId] }), {

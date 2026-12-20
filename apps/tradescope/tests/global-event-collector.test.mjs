@@ -202,3 +202,12 @@ test('portal exposes user-initiated refresh, as-of filter and L1/L2/L3 deep link
  assert(css.includes('.collector-grid'));
  assert(!html.includes('API_SECRET_KEY'));
 });
+test('EONET permits actual JSON mislabeled as RSS only on its fixed official endpoint',async()=>{
+ const a=createGlobalEventAdapters({fetchImpl:async()=>new Response(JSON.stringify({events:[eonet()]}),{headers:{'content-type':'application/rss+xml; charset=utf-8'}})});
+ assert.equal((await a.NASA_EONET()).length,1);
+ await assert.rejects(a.USGS(),{diagnostic:'NON_JSON_RESPONSE'});
+ const b=createGlobalEventAdapters({fetchImpl:async()=>new Response('<rss>not JSON</rss>',{headers:{'content-type':'application/rss+xml'}})});
+ await assert.rejects(b.NASA_EONET(),{diagnostic:'INVALID_JSON'});
+ const c=createGlobalEventAdapters({fetchImpl:async()=>new Response('unavailable',{status:503})});
+ await assert.rejects(c.NASA_EONET(),{diagnostic:'UPSTREAM_HTTP_ERROR',upstreamStatus:503});
+});

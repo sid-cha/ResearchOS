@@ -1,4 +1,4 @@
-import { headers } from "next/headers";
+import { currentIdentity } from "@/services/current-identity";
 import { openPrivateResearch } from "@/services/private-research";
 import { changeOperation } from "./actions";
 
@@ -17,8 +17,9 @@ const outcomes: Record<string, string> = {
     unavailable: "Monitoring change unavailable.", missing: "The schedule or job is unavailable.", conflict: "Refresh and try again.",
 };
 
-export default async function MonitoringPage({ searchParams }: { searchParams: { outcome?: string } }) {
-    const assertion = headers().get("x-researchos-identity");
+export default async function MonitoringPage({ searchParams: pendingSearchParams }: { searchParams: Promise<{ outcome?: string }> }) {
+    const searchParams = await pendingSearchParams;
+    const assertion = await currentIdentity();
     const [access, catalog, writer] = await Promise.all([
         openPrivateResearch(assertion, "research-operations"),
         openPrivateResearch(assertion, "research-records"),

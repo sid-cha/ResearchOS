@@ -37,8 +37,22 @@
    <div id="globalEventList" class="collector-list"><div class="empty">No saved source events loaded.</div></div>
    <aside id="globalEventDetail" class="collector-detail" tabindex="-1" aria-label="Selected event"><strong>Event detail</strong><p>Open a captured event to review its timeline, exposure, and research options.</p></aside>
   </div>
+  <div class="collector-detail" id="mediaCandidates">
+   <h3>Commodity and geopolitical media candidates</h3>
+   <p>Current GDELT reports are unverified leads, not part of the historical captured-event archive. Select a commodity to load classified headlines.</p>
+   <div class="case-controls"><label>Commodity<select id="mediaCommodity"><option value="potash">Potash</option><option value="urea">Urea</option><option value="phosphate">Phosphate</option></select></label><button type="button" class="action outline" id="loadMediaCandidates">Load current media</button></div>
+   <p class="live-status" id="mediaCandidateStatus" role="status">No current media requested.</p><div id="mediaCandidateList" class="collector-list"></div>
+   <a href="/source-control.html">Provider diagnostics</a> · <a href="/commodity.html">Commodity evidence workspace</a>
+  </div>
  </section>
 
+ <section id="unified-radar" class="library-section">
+ <div class="section-title"><div><h2>Cross-source Intelligence Radar</h2><p>Official events, corporate leads, climate captures and mechanism hypotheses at a shared local knowledge cutoff.</p></div></div>
+ <div class="case-controls"><button id="combinedRadar" class="action">Load unified radar</button><button id="exposureSummary" class="action outline">Review exposure paths</button><button id="validationSummary" class="action outline">Review validation readiness</button></div>
+ <p id="overviewStatus" class="live-status" role="status">Uses the Active Events cutoff above; no collection is triggered. Validation readiness is current, not historical.</p>
+ <div id="overviewResults" class="collector-list"></div>
+ <p><a href="/dynamic-exposure.html">Full exposure graph</a> · <a href="/agent-validation.html">Prospective review registry</a> · <a href="/#research/crisis">Crisis Atlas</a></p>
+ </section>
  <section id="precursor-radar" class="library-section precursor-section">
   <div class="section-title"><div><p class="eyebrow">02 / PRECURSOR INTELLIGENCE</p>
    <h2>Precursor Radar · observed activity</h2>

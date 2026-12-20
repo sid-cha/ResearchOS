@@ -1,0 +1,26 @@
+[Unit]
+Description=TradeScope private licensed market workstation
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=tradescope
+Group=tradescope
+WorkingDirectory=/srv/researchos/apps/tradescope
+EnvironmentFile=/etc/tradescope/market.env
+Environment=HOST=127.0.0.1
+Environment=PORT=8001
+Environment=CASE_STORE_PATH=/var/lib/tradescope/cases.json
+Environment=RESEARCH_STORE_PATH=/var/lib/tradescope/research.json
+Environment=MARKET_CAPTURE_PATH=/var/lib/tradescope/captures
+ExecStart=/usr/bin/node server.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/tradescope /srv/researchos/apps/tradescope/.local-data
+UMask=0077
+[Install]
+WantedBy=multi-user.target

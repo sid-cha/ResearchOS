@@ -64,7 +64,10 @@ function list(parent,title,items,refs=[]){
   append(ul,'li',line+tail);
  }
 }
+let currentRun=null;
 function displayRun(run){
+ currentRun=run;
+ if(el('deskCaseForm')){el('deskCaseForm').hidden=false;el('deskCaseLink').hidden=true;text('deskCaseStatus','');}
  text('runDisposition',run.debate.arbiter.disposition);
  text('runSummary','Run '+run.id+' · event '+run.debate.focusEventId+
   ' · archive as-of '+run.asOf+' · '+run.mode+' · SHA-256 '+run.integrity.slice(0,16)+'…'+
@@ -113,6 +116,18 @@ async function run(){
  }catch(e){text('deskStatus','Research run could not complete: '+e.message);}
  finally{active=false;el('deskRun').disabled=!ready||!el('deskEvent').value;}
 }
+el('deskCaseForm')?.addEventListener('submit',async event=>{
+ event.preventDefault();if(!currentRun)return;
+ const runId=currentRun.id,button=event.target.querySelector('button');button.disabled=true;
+ text('deskCaseStatus','Saving verified run provenance and unresolved questions…');
+ try{
+  const response=await fetch('/api/v1/local/research/investigation',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-TradeScope-Local-Workflow':'1'},body:JSON.stringify({runId,symbol:el('deskCaseSymbol').value.trim().toUpperCase()})});
+  const record=await response.json();if(!response.ok)throw Error(record.error||'Unable to save case');
+  if(currentRun.id!==runId)return;
+  text('deskCaseStatus','Saved '+record.id+' · issuer relationship remains unverified.');
+  const link=el('deskCaseLink');link.href='/?case='+encodeURIComponent(record.id)+'#cases';link.hidden=false;
+ }catch(e){text('deskCaseStatus',e.message);}finally{button.disabled=false;}
+});
 let quantitativeReview;
 const decisionForm=el('deskQuantDecision'), reviewId=el('deskQuantReviewId');
 const quantConfig=el('deskQuantConfig');

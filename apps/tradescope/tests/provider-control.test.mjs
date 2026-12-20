@@ -12,14 +12,14 @@ const date=()=>new Date('2026-11-13T20:00:00Z');
 const env={APCA_API_KEY_ID:'demo-key',APCA_API_SECRET_KEY:'demo-secret',SEC_USER_AGENT:'ResearchOS test@example.com',
  FRED_API_KEY:'f'.repeat(32),EIA_API_KEY:'e'.repeat(32),USDA_FAS_API_KEY:'u'.repeat(32),
  EODHD_API_TOKEN:'private-token',EODHD_INTERNAL_RESEARCH_ENABLED:'false',NVIDIA_API_KEY:'future-only-token'};
-test('catalog shows 14 source integrations, separates configured and supported, never includes secrets',()=>{
+test('catalog shows 17 source integrations, separates configured and supported, never includes secrets',()=>{
  const svc=createProviderControl({env,now:date,probes:{
   alpaca:async()=>({count:2,observationDate:'2026-11-12'}),
   sec:async()=>({count:4}),
   gdelt:async()=>({count:0})
  }});
  const x=svc.catalog();
- assert.equal(x.sources.length,14);
+ assert.equal(x.sources.length,17);
  const by=new Map(x.sources.map(s=>[s.id,s]));
  assert.equal(by.get('eia').configured,true);
  assert.equal(by.get('alpaca').status,'NOT_PROBED');
@@ -28,6 +28,7 @@ test('catalog shows 14 source integrations, separates configured and supported, 
  assert.equal(by.get('gdelt').status,'NOT_PROBED');
  assert.equal(by.get('fred').status,'NOT_IMPLEMENTED');
  assert.equal(by.get('usgs').method,'Manual local capture');
+ assert(["usgs-earthquakes","nasa-eonet","faa-nas"].every(id=>by.has(id)));
  assert(x.checksNeverAutomatic);
  assert(!JSON.stringify(x).includes('demo-secret'));
  assert(!JSON.stringify(x).includes('future-only-token'));
@@ -126,4 +127,15 @@ test('source control frontend assets are syntax valid, controls exist, no client
  assert(html.includes('src="/source-control.js"'));
  assert(!js.includes('api.eia.gov'));assert(!js.includes('api.stlouisfed.org'));assert(!js.includes('data.alpaca.markets'));
  assert(css.includes('.status.SUCCESS'));
+});
+test('provider diagnostics report probe latency and observation age independently',async()=>{
+ let clock=Date.parse('2026-11-13T20:00:00Z');
+ const svc=createProviderControl({env:{},now:()=>new Date(clock),probes:{gdelt:async()=>{
+  clock+=125;return {count:3,observationDate:'2026-11-12'};
+ }}});
+ const result=await svc.probe('gdelt');
+ assert.equal(result.latencyMs,125);
+ assert.equal(result.successAt,'2026-11-13T20:00:00.125Z');
+ const source=svc.catalog().sources.find(x=>x.id==='gdelt');
+ assert.equal(source.latencyMs,125);assert.equal(source.observationAgeDays,1);
 });

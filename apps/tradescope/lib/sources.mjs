@@ -21,7 +21,7 @@ export function makeSources({fetchImpl=fetch,env=process.env,instrumentResolver}
  }
  async function get(url,{headers={},maxBytes=12000000}={}){
    const ctrl=new AbortController();const timeout=setTimeout(()=>ctrl.abort(),12000);
-   try{const response=await fetchImpl(url,{headers:{Accept:'application/json',...headers},signal:ctrl.signal,redirect:'error'});if(!response.ok){await cancelBody(response);throw Object.assign(new Error(`Upstream returned HTTP ${response.status}`),{status:response.status===429?429:502});}
+   try{const response=await fetchImpl(url,{headers:{Accept:'application/json',...headers},signal:ctrl.signal,redirect:'error'});if(!response.ok){await cancelBody(response);throw Object.assign(new Error(`Upstream returned HTTP ${response.status}`),{status:response.status===429?429:502,upstreamStatus:[401,403,429].includes(response.status)?response.status:null});}
      const raw=await readBounded(response,maxBytes);try{return JSON.parse(raw)}catch{throw Object.assign(new Error('Upstream did not return JSON'),{status:502})}}
    catch(e){if(e.name==='AbortError')throw Object.assign(new Error('External data provider timed out'),{status:504});throw e}finally{clearTimeout(timeout)}
  }
@@ -147,6 +147,15 @@ export function makeSources({fetchImpl=fetch,env=process.env,instrumentResolver}
     tokens.add(next);token=next;
    }
    throw sourceError('Corporate-action response was truncated; narrow the process-date range',502);
+  },
+  async recoveryBars(symbol,{start,end}={}){
+   await requireInstrument(symbol);
+   const first=Date.parse(start),last=Date.parse(end);
+   if(!Number.isFinite(first)||!Number.isFinite(last)||first%60000||last%60000||last<=first||last-first>240*60000||last>Date.now())throw sourceError('Recovery requires a completed bounded minute range');
+   const params=new URLSearchParams({timeframe:'1Min',start:new Date(first).toISOString(),end:new Date(last).toISOString(),feed:'iex',adjustment:'raw',limit:'300',sort:'asc'});
+   const data=await alpaca('/v2/stocks/'+encodeURIComponent(symbol)+'/bars?'+params);
+   if(!Array.isArray(data.bars)||data.bars.length>300||data.next_page_token)throw sourceError('Recovery response incomplete or malformed',502);
+   return {symbol,feed:'iex',adjustment:'raw',bars:data.bars,source:'ALPACA_IEX',fetchedAt:new Date().toISOString()};
   },
   async intradayBars(symbol,{interval='5Min',days=7,feed='iex',adjustment='split'}={}){
    const intervals=new Set(['1Min','5Min','15Min','1Hour']);

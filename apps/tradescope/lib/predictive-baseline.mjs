@@ -314,6 +314,15 @@ export function evaluatePredictiveBaseline(bars,{symbol=null,interval='5Min',fee
    limitations:['At least 2 completed bars are required.']};
  }
 
+ // Reject non-chronological input rather than letting input order influence folds.
+ if(bars.some((bar,i)=>!Number.isFinite(Date.parse(bar?.time))||(i>0&&Date.parse(bar.time)<=Date.parse(bars[i-1].time)))){
+  return {schemaVersion:1,modelVersion:PREDICTIVE_MODEL_VERSION,symbol,interval,feedScope,
+   abstained:true,abstentionReason:'Completed bars must have strictly increasing timestamps.',
+   featureAsOf:null,latestPattern:null,neutralBandBps,minSamples,
+   coverage:{totalBars:bars.length,contiguousPairs:0,discontinuities:0},horizons:[],
+   walkForward:{abstained:true,abstentionReason:'Non-chronological input',horizons:[]},
+   limitations:['Rejects duplicate or reversed timestamps before model fitting.']};
+ }
  let contiguousPairs=0;
  for(let i=1;i<bars.length;i++){
   if(isContiguousBar(bars[i-1],bars[i],stepMs))contiguousPairs++;

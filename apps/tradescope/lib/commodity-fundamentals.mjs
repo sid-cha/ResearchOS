@@ -52,7 +52,7 @@ const dayBetween=(a,b)=>Math.abs((Date.parse(a.slice(0,10))-Date.parse(b.slice(0
 export function normalizeGdeltCommodityFeed(payload,{commodity,fetchedAt=nowIso(),today=fetchedAt.slice(0,10)}={}){
  requireCommodity(commodity);
  if(!day(today))throw err('Malformed request metadata',502);
- if(!payload||!Array.isArray(payload.articles))throw err('Malformed GDELT response',502);
+ if(!payload||!Array.isArray(payload.articles))throw Object.assign(err('Malformed GDELT response',502),{diagnostic:'SCHEMA_MISMATCH'});
  const seen=new Set(),items=[];
  for(const article of payload.articles.slice(0,30)){
   const url=typeof article?.url==='string'?article.url:'',domain=safe(article?.domain,120);
@@ -94,6 +94,7 @@ export function gdeltUrl(commodity){
  url.searchParams.set('query',GDELT_QUERIES[commodity]);
  url.searchParams.set('mode','artlist');url.searchParams.set('maxrecords','30');
  url.searchParams.set('format','json');url.searchParams.set('sort','datedesc');
+ url.searchParams.set('timespan','1week');
  return url.href;
 }
 
@@ -319,7 +320,7 @@ async function responseJson(res,limit=420000){
   finally{reader.releaseLock();}
   text=Buffer.concat(buffers).toString('utf8');
  }else{text=await res.text();if(Buffer.byteLength(text)>limit)throw err('Provider response exceeds size limit',502);}
- try{return JSON.parse(text)}catch{throw err('Provider response is not JSON',502);}
+ try{return JSON.parse(text)}catch{throw Object.assign(err('Provider response is not JSON',502),{diagnostic:'INVALID_JSON'});}
 }
 async function providerFetch(url,{fetchImpl=fetch,headers={},timeoutMs=12000,label='Provider'}={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
@@ -327,23 +328,25 @@ async function providerFetch(url,{fetchImpl=fetch,headers={},timeoutMs=12000,lab
   const res=await fetchImpl(url,{method:'GET',redirect:'error',signal:controller.signal,
    headers:{Accept:'application/json',...headers}});
   if(!res.ok){await res.body?.cancel?.();
-   throw err(res.status===429?label+' rate limited this request':label+' is unavailable',res.status===429?429:502);}
+   throw Object.assign(err(res.status===429?label+' rate limited this request':label+' is unavailable',res.status===429?429:502),{upstreamStatus:res.status,diagnostic:'UPSTREAM_HTTP_ERROR'});}
   const type=res.headers?.get?.('content-type')||'';
-  if(type&&!type.toLowerCase().includes('json')){await res.body?.cancel?.();throw err(label+' returned unsupported content type',502);}
+  if(type&&!type.toLowerCase().includes('json')){await res.body?.cancel?.();throw Object.assign(err(label+' returned unsupported content type',502),{diagnostic:'NON_JSON_RESPONSE'});}
   return await responseJson(res);
  }catch(e){if(e?.name==='AbortError')throw err(label+' timed out',504);if(e?.status)throw e;
-  throw err(label+' request failed',502);}
+  throw Object.assign(err(label+' request failed',502),{diagnostic:'NETWORK_FAILURE'});}
  finally{clearTimeout(timer);}
 }
 export function createCommodityFundamentals({env=process.env,fetchImpl=fetch,clock=nowIso,
  usgsFile,officialDocuments=()=>[],cacheMs=300000}={}){
- const cache=new Map();
+ const cache=new Map(),pending=new Map();
  const cached=async(key,fn)=>{
   const hit=cache.get(key);
   if(hit?.expires>Date.now())return copy(hit.value);
-  const value=await fn();
-  cache.set(key,{expires:Date.now()+cacheMs,value:copy(value)});
-  return copy(value);
+  if(!pending.has(key)){
+   const task=Promise.resolve().then(fn).then(value=>{cache.set(key,{expires:Date.now()+cacheMs,value:copy(value)});return value;});
+   pending.set(key,task);task.finally(()=>pending.delete(key)).catch(()=>{});
+  }
+  return copy(await pending.get(key));
  };
  const usgs=createUsgsLedger({filename:usgsFile,clock});
  return {
@@ -357,8 +360,15 @@ export function createCommodityFundamentals({env=process.env,fetchImpl=fetch,clo
    requireCommodity(commodity);
    return cached('gdelt:'+commodity,async()=>{
     const today=clockIso(clock);
-    const payload=await providerFetch(gdeltUrl(commodity),{fetchImpl,label:'GDELT'});
-    const normalized=normalizeGdeltCommodityFeed(payload,{commodity,today,fetchedAt:today});
+    let payload;
+    try{payload=await providerFetch(gdeltUrl(commodity),{fetchImpl,label:'GDELT',timeoutMs:12000});}
+    catch(e){
+     // One bounded retry for explicit upstream 5xx only, never a quota or auth rejection.
+     if(![500,502,503,504].includes(e.upstreamStatus))throw e;
+     await new Promise(resolve=>setTimeout(resolve,250));
+     payload=await providerFetch(gdeltUrl(commodity),{fetchImpl,label:'GDELT',timeoutMs:6000});
+    }
+    const normalized=normalizeGdeltCommodityFeed(payload,{commodity,today:today.slice(0,10),fetchedAt:today});
     return {...normalized,corroboration:corroborateDocuments(normalized.results,officialDocuments())};
    });},
   async eia({indicatorId='henry_hub_spot'}={}){
