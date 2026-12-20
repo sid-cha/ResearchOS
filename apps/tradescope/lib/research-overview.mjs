@@ -6,7 +6,7 @@ export async function researchRadar({globalEvents,corporatePrecursor,mechanismRa
  const cutoff=asOf||now;
  if(!utc(cutoff)||Date.parse(cutoff)>Date.parse(now))throw fail('Choose a nonfuture UTC cutoff');
  const t=new Date(cutoff).toISOString(),sources=[
-  ['official-events',()=>globalEvents.list({asOf:t,limit:100}),d=>d.events.map(e=>({id:e.id,provider:e.source,title:e.title,category:e.family,observed:e.firstObservedAt,revisionAt:e.lastRevisionCapturedAt,url:e.sourceUrl,status:'OFFICIAL_SOURCE_OBSERVATION'})),d=>d.isPartial],
+  ['official-events',()=>globalEvents.list({asOf:t,limit:100}),d=>d.events.map(e=>({id:e.id,provider:e.source,title:e.title,category:e.family,observed:e.firstObservedAt,revisionAt:e.lastRevisionCapturedAt,url:e.sourceUrl,status:'OFFICIAL_SOURCE_OBSERVATION',location:Array.isArray(e.location)&&e.location.length===2&&e.location.every(Number.isFinite)&&Math.abs(e.location[0])<=180&&Math.abs(e.location[1])<=90?e.location:null,eventTime:utc(e.eventTime)&&Date.parse(e.eventTime)<=Date.parse(t)?e.eventTime:null})),d=>d.isPartial],
   ['corporate',()=>corporatePrecursor.view({asOf:t}),d=>d.items.map(e=>({id:e.symbol+'|'+e.id,provider:e.source,title:e.headline,category:e.categories.join(', ')||'corporate',observed:e.localFirstObservedAt,revisionAt:e.localLastObservedAt,url:e.url,status:e.sourceClaimStatus,symbol:e.symbol}))],
   ['mechanisms',()=>mechanismRadar.view({asOf:t}),d=>d.results.flatMap(g=>g.observations.map(e=>({id:g.id+'|'+e.id,provider:e.provider,title:e.title||e.label||g.title,category:g.id,observed:e.localFirstSeenAt,url:e.sourceUrl,status:'MECHANISM_LEAD_ONLY'})))],
   ['climate',()=>climateNumeric.view({asOf:t}),d=>d.metrics.map(e=>({id:e.metricId,provider:'NUMERIC_CLIMATE',title:e.label,category:e.signal,observed:e.capturedAt,url:e.sourceUrl,status:'CLIMATE_CAPTURE_ONLY'}))]
@@ -37,7 +37,7 @@ export function createResearchOverviewApi({host,globalEvents,corporatePrecursor,
    const asOf=u.searchParams.get('asOf')||null;
    if(op==='radar')data=await researchRadar({globalEvents,corporatePrecursor,mechanismRadar,climateNumeric,asOf});
    else if(op==='validation')data={schemaVersion:1,...await validation.report()};
-   else {const graph=await dynamicExposure.view({asOf,themeId:u.searchParams.get('themeId')||null});data={schemaVersion:1,asOf:graph.asOf,metrics:graph.metrics,replayDigest:graph.replayDigest,antiAgent:graph.antiAgent,paths:graph.paths.slice(0,50),partial:graph.paths.length>50};}
+   else {const graph=await dynamicExposure.view({asOf,themeId:u.searchParams.get('themeId')||null});const paths=graph.paths.slice(0,50),ids=new Set(paths.flatMap(p=>[p.originNodeId,p.siteNodeId,p.issuerNodeId]).filter(Boolean));data={schemaVersion:1,asOf:graph.asOf,metrics:graph.metrics,replayDigest:graph.replayDigest,antiAgent:graph.antiAgent,paths,nodes:(graph.nodes||[]).filter(n=>ids.has(n.id)).map(n=>({id:n.id,title:n.title,type:n.type,proofStatus:n.proofStatus})),partial:graph.paths.length>50};}
   }catch(e){status=[400,403,405,409,503].includes(e.status)?e.status:503;data={error:status===503?'Local research archive unavailable':e.message};}
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));return true;
  };

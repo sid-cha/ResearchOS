@@ -4,7 +4,7 @@ import {boundedRead,privateRoot} from './private-mbo-store.mjs';
 
 const identifier=/^[a-z0-9][a-z0-9-]{0,63}$/;
 const sha256=/^[a-f0-9]{64}$/;
-const scopes=['catalog','report-summary','saved-studies','investigations','investigation-edit','research-records','research-operations','portfolio-read','portfolio-write'];
+const scopes=['catalog','report-summary','saved-studies','investigations','investigation-edit','research-records','research-operations','portfolio-read','portfolio-write','pulse-alert-read','pulse-alert-write'];
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&
  Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const bounded=(value,min,max)=>Array.isArray(value)&&value.length>=min&&value.length<=max;
@@ -36,7 +36,8 @@ export function parsePrivateWorkspacePolicy(data) {
    const owned=credential&&Object.hasOwn(credential,'studyOwnerId');
    const investigator=credential&&Object.hasOwn(credential,'investigationOwnerId');
    const portfolio=credential&&Object.hasOwn(credential,'portfolioOwnerId');
-   if(!exact(credential,['tokenSha256','scopes',...(timed?['window']:[]),...(owned?['studyOwnerId']:[]),...(investigator?['investigationOwnerId']:[]),...(portfolio?['portfolioOwnerId']:[])])||typeof credential.tokenSha256!=='string'||
+   const pulse=credential&&Object.hasOwn(credential,'pulseAlertOwnerId');
+   if(!exact(credential,['tokenSha256','scopes',...(timed?['window']:[]),...(owned?['studyOwnerId']:[]),...(investigator?['investigationOwnerId']:[]),...(portfolio?['portfolioOwnerId']:[]),...(pulse?['pulseAlertOwnerId']:[])])||typeof credential.tokenSha256!=='string'||
       !sha256.test(credential.tokenSha256)||principals.has(credential.tokenSha256)||
       !bounded(credential.scopes,1,scopes.length)||credential.scopes.some(scope=>!scopes.includes(scope))||
       new Set(credential.scopes).size!==credential.scopes.length||
@@ -46,6 +47,8 @@ export function parsePrivateWorkspacePolicy(data) {
       (investigator&&(typeof credential.investigationOwnerId!=='string'||!identifier.test(credential.investigationOwnerId)))||
       credential.scopes.some(scope=>['portfolio-read','portfolio-write'].includes(scope))!==Boolean(portfolio)||
       (portfolio&&(typeof credential.portfolioOwnerId!=='string'||!identifier.test(credential.portfolioOwnerId)))||
+      credential.scopes.some(scope=>['pulse-alert-read','pulse-alert-write'].includes(scope))!==Boolean(pulse)||
+      (pulse&&(typeof credential.pulseAlertOwnerId!=='string'||!identifier.test(credential.pulseAlertOwnerId)))||
       (!grants.size&&credential.scopes.some(scope=>['catalog','report-summary'].includes(scope))))throw invalid();
    let window=null;
    if(timed){
@@ -55,7 +58,7 @@ export function parsePrivateWorkspacePolicy(data) {
     window={activeFrom,expiresAt};
    }
    principals.set(credential.tokenSha256,{workspaceId:workspace.id,dataRoot:workspace.dataRoot,runRoot:workspace.runRoot,
-    grants,scopes:new Set(credential.scopes),window,studyOwnerId:credential.studyOwnerId,investigationOwnerId:credential.investigationOwnerId,portfolioOwnerId:credential.portfolioOwnerId});
+    grants,scopes:new Set(credential.scopes),window,studyOwnerId:credential.studyOwnerId,investigationOwnerId:credential.investigationOwnerId,portfolioOwnerId:credential.portfolioOwnerId,pulseAlertOwnerId:credential.pulseAlertOwnerId});
   }
  }
  return principals;

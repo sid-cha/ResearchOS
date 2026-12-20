@@ -13,6 +13,8 @@ Environment=PORT=8001
 Environment=CASE_STORE_PATH=/var/lib/tradescope/cases.json
 Environment=RESEARCH_STORE_PATH=/var/lib/tradescope/research.json
 Environment=MARKET_CAPTURE_PATH=/var/lib/tradescope/captures
+Environment=GLOBAL_EVENT_STORE_PATH=/var/lib/tradescope/global-events.json
+Environment=PULSE_PIPELINE_STORE_PATH=/var/lib/tradescope/pulse-pipeline.json
 ExecStart=/usr/bin/node server.mjs
 Restart=on-failure
 RestartSec=5

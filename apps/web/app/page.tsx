@@ -1,22 +1,12 @@
-import { workspaceGroups } from "@/services/workspaces";
-import { workstationLink } from "@/services/market-lab";
+import {loadPulse,parsePlaybackCutoff} from "@/services/pulse";
+import {workstationLink} from "@/services/market-lab";
+import MarketPulse from "@/components/market-pulse";
 
-export default function Home() {
-    return <main className="mx-auto max-w-6xl px-4 sm:px-6 py-8">
-        <h1 className="text-3xl font-semibold tracking-tight">Research workspace</h1>
-        <div className="workspace-overview">
-            {workspaceGroups.map(group => <section className="workspace-card" id={group.id} key={group.id}>
-                <h2 className="text-xl font-semibold">{group.name}</h2>
-                <p className="mt-2 text-sm">{group.description}</p>
-                <ul className="workspace-links">
-                    {group.links.map(item => {
-                        const href = item.workstation ? workstationLink(item.path) : item.path;
-                        return <li key={item.path}>{href ?
-                            <a href={href}>{item.label} <span aria-hidden="true">→</span></a> :
-                            <span className="workspace-unavailable">{item.label} <small>Workstation not configured</small></span>}</li>;
-                    })}
-                </ul>
-            </section>)}
-        </div>
-    </main>;
+export default async function Home({searchParams}:{searchParams:Promise<{benchmark?:string;asOf?:string}>}){
+ const params=await searchParams;
+ const requested=typeof params.asOf==="string"?params.asOf:null;
+ const asOf=parsePlaybackCutoff(requested);
+ const benchmark=!asOf&&params.benchmark==="1";
+ const {pulse,intelligence,marketReads,phase2}=await loadPulse(benchmark,requested&&!asOf?"invalid":asOf);
+ return <MarketPulse asOf={asOf} invalidCutoff={!!requested&&!asOf} phase2={phase2} data={pulse} intelligence={intelligence} marketReads={marketReads} benchmark={benchmark} radar={workstationLink("/event-portal.html#global-feed")} evidence={workstationLink("/dynamic-exposure.html")} atlas={workstationLink("/#research/analogues")} crisis={workstationLink("/#research/crisis")} desk={workstationLink("/agent-desk.html")}/>;
 }

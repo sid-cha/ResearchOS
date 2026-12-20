@@ -71,7 +71,7 @@ export function normalizeEonet(payload){
  for(const e of payload.events.slice(0,150)){
   const id=strId(e?.id);if(!id)continue;
   const category=Array.isArray(e.categories)?e.categories.map(x=>clean(x?.id||x?.title,32)).filter(Boolean):[];
-  const latest=Array.isArray(e.geometry)?e.geometry.filter(x=>iso(x?.date)).at(-1):null;
+  const latest=Array.isArray(e.geometry)?e.geometry.filter(x=>iso(x?.date)).reduce((latest,entry)=>!latest||Date.parse(entry.date)>Date.parse(latest.date)?entry:latest,null):null;
   const point=latest?.type==='Point'&&Array.isArray(latest.coordinates)?
    validCoord(latest.coordinates[0],latest.coordinates[1]):null;
   const type=category.includes('wildfires')?'WILDFIRE':category.includes('severeStorms')?'SEVERE_STORM':
@@ -122,6 +122,14 @@ async function boundedJson(url,{fetchImpl=globalThis.fetch,timeoutMs=8000,maxByt
   try{return JSON.parse(text);}catch{throw diagnostic('Invalid provider JSON',502,{diagnostic:'INVALID_JSON'});}
  }catch(e){if(e?.status)throw e;if(e?.name==='AbortError'||e?.name==='TimeoutError')throw error('Provider timed out',504);throw diagnostic('Provider request failed',502,{diagnostic:'NETWORK_FAILURE'});}
  finally{clearTimeout(timer);}
+}
+// Official NWS active alerts diagnostic; sample is US-only, not a complete global feed.
+export async function probeNwsAlerts({fetchImpl=globalThis.fetch}={}){
+ const r=await boundedJson('https://api.weather.gov/alerts/active?status=actual&message_type=alert&limit=50',{fetchImpl,maxBytes:2200000});
+ if(r?.type!=='FeatureCollection'||!Array.isArray(r.features)||r.features.length>50||
+    r.features.some(f=>f?.type!=='Feature'||typeof f.properties?.id!=='string'||!iso(f.properties?.sent)))
+  throw Object.assign(error('Unexpected NWS alert schema',502),{diagnostic:'SCHEMA_MISMATCH'});
+ return {count:r.features.length,observationDate:r.features.map(f=>iso(f.properties.sent).slice(0,10)).sort().at(-1)??null};
 }
 export function createGlobalEventAdapters({fetchImpl=globalThis.fetch,faaLive=createFaaLiveService({fetchImpl})}={}){
  return Object.freeze({

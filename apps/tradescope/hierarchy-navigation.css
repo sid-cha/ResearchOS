@@ -270,3 +270,20 @@ body.ts-shell-active{
  .ts-shell-active main :is(input:not([type]),input[type=search],input[type=text],input[type=number],input[type=date],input[type=datetime-local],select,textarea){font-size:16px;min-height:44px}
  .ts-shell-active main .ts-workspace-tabs > :is(button,a){min-height:44px}
 }
+/* Single vertical workspace rail; both primary sections and contextual links
+   share the same left column. Catalog remains available below the rail. */
+.ts-shell-active .ts-hierarchy { padding:12px; border:0; }
+.ts-shell-active .ts-hierarchy-row,.ts-shell-active .ts-hierarchy-nav,.ts-shell-active .ts-section-nav {
+ display:flex; flex-direction:column; align-items:stretch; flex-wrap:nowrap; gap:3px;
+}
+.ts-shell-active .ts-hierarchy-row { min-height:0; }
+.ts-shell-active .ts-hierarchy-tab { width:100%; white-space:normal; justify-content:flex-start; }
+.ts-shell-active .ts-ticker-search { flex:none; margin:8px 0; max-width:none; }
+.ts-shell-active .ts-ticker-search .ts-hierarchy-tab { width:auto; }
+.ts-shell-active .ts-tool-directory { padding:0; }
+.ts-shell-active .ts-tool-directory-list { display:block; padding:8px; }
+.ts-shell-active .ts-catalog-disclosure { margin:6px 12px 15px; padding:8px 4px; border-top:1px solid var(--ts-border); }
+.ts-shell-active .ts-catalog-disclosure summary { cursor:pointer; font-weight:600; }
+.ts-shell-active .ts-workspace-tabs { flex-direction:column; align-items:stretch; overflow-x:visible; }
+.ts-shell-active .ts-workspace-tabs > :is(button,a) { white-space:normal; text-align:left; }
+@media(max-width:900px){.ts-shell-active .ts-tool-directory{max-height:none}.ts-shell-active .ts-jump-tools{display:none}}

@@ -39,7 +39,7 @@ export default async function CompanyPage({params,searchParams}:{params:Promise<
     const native=workstationLink("/market-hub.html?"+new URLSearchParams({symbol})+"#dashboard");
     return <main className="mx-auto max-w-6xl px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm opacity-80">Company Explorer</p><h1 className="text-3xl font-semibold">{financial?.company||symbol}</h1></div>
-      <nav aria-label="Company selection" className="flex flex-wrap gap-3 text-sm">{["AAPL","NVDA","MSFT","TSLA","AMZN","META","AMD","PLTR"].map(s=><a className="underline" href={"/company/"+s} key={s}>{s}</a>)}</nav></div>
+      </div>
       <section className="workspace-card mt-5">
         <form className="flex flex-wrap gap-2 items-end" method="GET"><label className="flex-1">Issuer search<input className="block w-full rounded border bg-transparent p-2" name="q" maxLength={80} defaultValue={query} placeholder="Company name or ticker"/></label><button type="submit" className="rounded border px-4 py-2">Search</button></form>
         {query&&<div className="mt-3">{issuers?<><p className="text-sm">{issuers.source}{issuers.directoryUnavailable?" · Directory unavailable; local matches only":""}</p><ul className="divide-y divide-gray-500/30">{issuers.results.map(i=><li key={i.symbol} className="py-2 flex justify-between gap-2"><span>{i.symbol} · {i.name}</span>{i.registered?<a className="underline" href={"/company/"+i.symbol}>Open</a>:discovery?<a className="underline" href={discovery}>Register in workstation</a>:<span>Registration required</span>}</li>)}</ul>{!issuers.results.length&&<p>No eligible issuer matches.</p>}</>:<p>Issuer search unavailable.</p>}</div>}

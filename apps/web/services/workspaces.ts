@@ -12,14 +12,17 @@ export const workspaceGroups: { id: string; name: string; description: string; l
         {label:"Corporate news",path:"/corporate-precursor.html",workstation:true},
     ]},
     { id: "intelligence", name: "Intelligence", description: "Global events, economic releases, historical crises and climate intelligence.", links: [
-        {label:"Global radar",path:"/event-portal.html#global-feed",workstation:true},
+        {label:"Global event radar",path:"/event-portal.html#global-feed",workstation:true},
         {label:"Crisis & historical atlas",path:"/#research/crisis",workstation:true},
         {label:"Climate signals",path:"/climate-numeric.html",workstation:true},
         {label:"Commodity disruptions",path:"/commodity.html",workstation:true},
-        {label:"Economic transmission",path:"/transmission-lab.html",workstation:true},
+        {label:"Event impact & transmission",path:"/transmission-lab.html",workstation:true},
+        {label:"Exposure & causal graph",path:"/dynamic-exposure.html",workstation:true},
+        {label:"Precursor monitoring",path:"/mechanism-radar.html",workstation:true},
     ]},
     { id: "research", name: "AI Research", description: "Evidence-backed agent research and review.", links: [
         {label:"AI Research Desk",path:"/agent-desk.html",workstation:true},
+        {label:"Anti-Agent validation",path:"/agent-validation.html",workstation:true},
         {label:"Research runs",path:"/research-runs"},
     ]},
     { id:"investigations",name:"Investigations",description:"Cases, evidence and research records.",links:[
