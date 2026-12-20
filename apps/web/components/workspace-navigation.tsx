@@ -10,7 +10,8 @@ export default function WorkspaceNavigation({groups}:{groups:Group[]}) {
     const pathname = usePathname();
     const activeGroup=groups.find(g=>g.links.some(l=>!l.workstation&&(l.path===pathname||(l.path.startsWith("/company/")&&pathname.startsWith("/company/")))))?.id;
     const [mobileOpen,setMobileOpen]=useState(false);
-    const [expanded,setExpanded]=useState<string|null>(activeGroup??"intelligence");
+    const [choice,setChoice]=useState<{path:string;group:string|null}>({path:pathname,group:activeGroup??null});
+    const expanded=choice.path===pathname?choice.group:activeGroup??null;
     return <aside className="workspace-shell">
         <a href="#workspace-content" className="workspace-skip">Skip to workspace</a>
         <Link href="/" className="workspace-brand"><span className="brand-mark" aria-hidden="true">∿</span><span>TradeScope<small>RESEARCH TERMINAL</small></span></Link>
@@ -20,11 +21,11 @@ export default function WorkspaceNavigation({groups}:{groups:Group[]}) {
             {groups.map(group => {
                 const open=expanded===group.id;
                 return <div key={group.id} className="workspace-nav-group">
-                    <button type="button" className="workspace-group-toggle" aria-expanded={open} aria-controls={"nav-"+group.id} onClick={()=>setExpanded(open?null:group.id)}>
+                    <button type="button" className="workspace-group-toggle" data-active={activeGroup===group.id} aria-expanded={open} aria-controls={"nav-"+group.id} onClick={()=>setChoice({path:pathname,group:open?null:group.id})}>
                         <span aria-hidden="true" className="workspace-nav-mark">{marks[group.id]}</span><span>{group.name}</span><span aria-hidden="true" className="workspace-chevron">{open?"−":"+"}</span>
                     </button>
                     <div id={"nav-"+group.id} hidden={!open} className="workspace-child-links">
-                        {group.links.map(l=>l.href?<a href={l.href} key={l.path} aria-current={!l.workstation&&(l.path===pathname||(l.path.startsWith("/company/")&&pathname.startsWith("/company/")))?"page":undefined}>{l.label}</a>:<span key={l.path} title="Local workstation not configured">{l.label}<small>Offline</small></span>)}
+                        {group.links.map(l=>l.href?<Link href={l.href} key={l.path} prefetch={false} onClick={()=>setMobileOpen(false)} aria-current={!l.workstation&&(l.path===pathname||(l.path.startsWith("/company/")&&pathname.startsWith("/company/")))?"page":undefined}>{l.label}</Link>:<span key={l.path} title="Local workstation not configured">{l.label}<small>Offline</small></span>)}
                     </div>
                 </div>
             })}

@@ -3,6 +3,7 @@ import {useEffect,useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {eventHypothesis,type PulseData} from "@/services/pulse-model";
+import StockResearch from "@/components/stock-research";
 import PulsePhase2 from "@/components/pulse-phase2";
 import PulseIntelligence from "@/components/pulse-intelligence";
 import type {IntelligenceData} from "@/services/intelligence-model";
@@ -23,6 +24,7 @@ export default function MarketPulse({data,intelligence,marketReads,benchmark,rad
  const max=Math.max(1,...counts.map(x=>x.count));
  return <main className="pulse-page">
   <div className="pulse-header"><div><p className="pulse-kicker"><i/> MARKET INTELLIGENCE</p><h1>Market Pulse</h1><p>Track global events, their economic transmission and emerging market signals.</p></div><div className="pulse-header-actions"><span className="pulse-status"><i data-live={data.transportStatus==="streaming"}/>{data.transportStatus==="streaming"?"Streaming IEX":"Market feed "+data.transportStatus}</span><button type="button" onClick={()=>router.refresh()}>Refresh <span aria-hidden="true">↻</span></button></div></div>
+  {!asOf&&!invalidCutoff&&<StockResearch/>}
   <div className="pulse-card pulse-playback"><form method="GET"><label>Historical playback (UTC) <input type="datetime-local" name="asOf" required defaultValue={asOf?.slice(0,16)}/></label><button type="submit">Replay as of cutoff</button>{asOf&&<Link href="/">Return to current observations</Link>}</form>{invalidCutoff&&<p role="alert">Invalid or future cutoff; no historical data loaded.</p>}{asOf&&<p>Historical archive as of {asOf}. Current market, outcome review and alert data are suppressed to prevent look-ahead.</p>}</div>
   <section className="pulse-metrics" aria-label="Data coverage">
    <article><span>Captured event observations</span><strong>{data.eventStatus==="available"?data.events.length:"—"}</strong><small>{data.eventStatus==="available"?(data.partial?"Partial source coverage":"Local captured sources"):"Archive unavailable"}</small></article>

@@ -314,10 +314,22 @@ function render(){
  const {workspace,tab}=workspaceSelection(active.id);
  const primary=navigation('Workspaces','ts-hierarchy-nav');
  for(const area of workspaces){
-  const link=navLink(area.default,area.label,workspace?.id===area.id);
-  link.dataset.workspace=area.id;
-  if(workspace?.id===area.id)link.setAttribute('aria-current','location');
-  primary.append(link);
+  const disclosure=create('details');disclosure.className='ts-workspace-disclosure';
+  disclosure.open=workspace?.id===area.id;
+  const summary=create('summary',area.label);summary.dataset.workspace=area.id;
+  disclosure.append(summary);
+  const activeArea=workspace?.id===area.id;
+  const views=navigation(area.label+' views','ts-section-nav');
+  for(const item of area.tabs){
+   const current=activeArea&&(item.id===active.id?'page':item.id===tab?.id?'location':false);
+   views.append(navLink(item.id,item.label,current));
+   if(activeArea&&item.id===tab?.id&&item.related.length){
+    const related=navigation(item.label+' tools','ts-section-nav ts-related-nav');
+    for(const id of item.related)related.append(navLink(id,undefined,active.id===id));
+    views.append(related);
+   }
+  }
+  disclosure.append(views);primary.append(disclosure);
  }
  const row=create('div');row.className='ts-hierarchy-row';
  const jump=create('a','All tools');jump.href='#tradescope-tools';jump.className='ts-hierarchy-tab ts-jump-tools';
@@ -331,12 +343,7 @@ function render(){
   });
  }
  row.append(skip,primary,tickerSearch());
- shell.replaceChildren(row,workspaceViews(active,workspace,tab));
- if(tab?.related.length){
-  const related=navigation(tab.label+' tools','ts-section-nav ts-related-nav');
-  for(const id of tab.related)related.append(navLink(id,undefined,active.id===id));
-  shell.append(related);
- }
+ shell.replaceChildren(row);
  renderDirectory(active);
  if(isPreview&&['global-feed','global-event-universe','noaa-numerical-precursors','source-control',
     'autonomous-source-monitor','source-monitor-inbox','source-monitor-audit','cases','agent-desk','agent-runs'].includes(active.id)){

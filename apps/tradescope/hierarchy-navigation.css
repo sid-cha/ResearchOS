@@ -287,3 +287,8 @@ body.ts-shell-active{
 .ts-shell-active .ts-workspace-tabs { flex-direction:column; align-items:stretch; overflow-x:visible; }
 .ts-shell-active .ts-workspace-tabs > :is(button,a) { white-space:normal; text-align:left; }
 @media(max-width:900px){.ts-shell-active .ts-tool-directory{max-height:none}.ts-shell-active .ts-jump-tools{display:none}}
+.ts-workspace-disclosure { min-width:0; border-radius:var(--ts-radius); }
+.ts-workspace-disclosure summary { cursor:pointer; padding:10px 8px; font-weight:650; font-size:13px; color:var(--ts-ink); }
+.ts-workspace-disclosure[open] > summary { color:var(--ts-accent); background:var(--ts-selected); }
+.ts-workspace-disclosure > .ts-section-nav { margin:0 0 7px 10px; padding:3px 0 3px 7px;border-left:1px solid var(--ts-border); }
+.ts-workspace-disclosure .ts-related-nav { padding-left:9px; border-left:1px solid var(--ts-border); margin-left:8px; }
